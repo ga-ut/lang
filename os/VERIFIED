@@ -37,6 +37,18 @@ Native host migration (2026-11-29)
 4. A controlling terminal received the ready marker, ran help and exited
    cleanly. A missing preload and an overlong input line exited with failure.
 5. The POSIX release verifier passed its 25 regressions on this Mac as well.
+6. A clean sparse checkout of 1e94980 physically excluded all 32 .sh files.
+   On macOS 26.5.2 and QEMU 11.1.0, dist/gaut-host verify checked the three
+   SHA-256 entries, reproduced all three artifacts byte-for-byte, built the
+   same two-unit program on all four profiles and passed all 25 cases. The
+   default boot returned from both high-memory children. Immediate, stored
+   and rebooted-workspace fixed points passed inside the networkless guest.
+7. The delayed serial input test measured 0.00 CPU seconds over two seconds,
+   woke the guest, checked its transcript and exited zero. The checkout
+   remained clean and no qemu-system-aarch64 process remained after the suite.
+8. A modified guest verdict and an empty case both failed. The full checkout
+   measured 193724 Gaut bytes (68.8%) and 87724 Shell bytes (31.2%).
+   The sparse checkout counted only the physically present Gaut sources.
 
 Gaut port of host code-generation checks (2026-11-28)
 1. Both original shell entry points passed before and after the port. Gaut
