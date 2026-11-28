@@ -275,6 +275,19 @@ host driver also rebuilds itself, runs selected regressions, launches the
 reference machine and measures source share through Git. See the
 [host tool contract](HOST-TOOLS.md).
 
+### Removing the separate host launcher
+
+On AArch64 macOS and Linux, a retained Gaut compiler must accept a source
+file directly, produce a native executable and run it with only the host OS
+present. On Gaut OS the operator must be able to submit readable source at
+the serial console, store it, run it, test it and shut down. Keep the binary
+serial protocol for existing clients and compiler fixed-point checks.
+
+Migrate the repository Shell entry points and the retained macOS launcher
+after their replacement passes on the selected hosts. Keep the reference
+machine regressions in Gaut, including hardware and boot checks in QEMU.
+Keep earlier sources and bootstraps in Git history.
+
 The next product gate is milestone 2, durable settings and retry identity
 across an interrupted write. Module and source-location diagnostics remain
 part of milestone 4. Installing, upgrading and restoring a product on its
