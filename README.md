@@ -3,11 +3,25 @@
 Gaut is a small readable systems language that directly emits AArch64 machine
 code, followed by an operating system written in the same language.
 
-The maintained compiler is the seven readable source units in
+The maintained compiler is the eight readable source units in
 [`gaut/compiler/`](gaut/compiler/). It has
 one runtime value type (`word`), named functions and values, structured
 conditions and loops, fixed memory, explicit platform effects, and no hidden
 allocation or foreign runtime.
+
+## Source language share
+
+Measured on 2026-11-28 across this checkout's `.gaut` and `.sh` files,
+including tests and examples. Run `./tools/source-share.sh` to print the
+current table. It counts regular files and includes non-ignored new sources.
+GitHub's Languages sidebar uses its own registry. [Linguist language detection](https://github.com/github-linguist/linguist/blob/main/docs/overrides.md#detectable)
+
+| Language | Files | Bytes | Share |
+| --- | ---: | ---: | ---: |
+| Gaut | 76 | 128218 | 59.4% |
+| Shell | 32 | 87724 | 40.6% |
+
+## Compiler
 
 Unsigned `word` literals use ordinary decimal notation for quantities and a
 lowercase `0x` hexadecimal notation for addresses, masks, flags, and instruction
@@ -25,9 +39,10 @@ for both without changing the language or parser. The compiler does not invoke
 C, Rust, LLVM, an assembler, a linker, libc, or a dynamic loader.
 
 Every function is parsed and validated. After calls and local storage resolve,
-the compiler retains only `main` and its transitive callees in the final image.
-This removes unused profile and module code without adding imports, annotations,
-runtime reachability tables, or a second lowering path.
+the compiler lays out and writes only `main` and its transitive callees. One
+parser pass validates and records sizes; the same parser writes the resolved layout.
+This removes both retained and temporary unreachable code without adding
+imports, annotations, runtime reachability tables, or a second lowering path.
 
 ```sh
 ./gaut/request.sh linux program.gaut program.request
@@ -41,11 +56,12 @@ Passing a directory frames every `.gaut` file below it as one named source
 unit. A relative path such as `math/vector.gaut` becomes module `math.vector`;
 source still contains no `module` or `import` declaration.
 
-Profiles `1` and `2` also supply ordinary `platform` and `verification` source
-units from `gaut/adapters/`. `platform.run()`, `platform.ready()`, and the
-byte-comparison helpers are therefore Gaut functions, not compiler-reserved
-effects. The only lower execution operation is `call_image(address)`, which
-calls an image and returns its `main()` word.
+Profiles `1` and `2` also supply ordinary `platform`, `cell`, and `verification`
+source units from `gaut/adapters/`. `platform.run()`, the fixed-slot cell
+lifecycle, `platform.ready()`, and the byte-comparison helpers are therefore
+Gaut functions, not compiler-reserved effects. `call_image(address)` transfers
+control to a retained compiler; `enter_image(address, tables)` enters a child
+under the platform's MMU permissions and returns its word or a fault result.
 
 Gaut OS also accepts external `store`, `run`, `test`, `fixed-point`,
 `workspace-test`, and `workspace-fixed-point` commands. Stored-source metadata
@@ -109,12 +125,70 @@ GAUT_WORKSPACE_FLASH="$PWD/workspace.flash" ./os/boot.sh requests.stream
 The file is host transport. Gaut validates slot headers, lengths, exact bytes,
 and checksums and decides whether the restored workspace is usable.
 
+## Run a stateful cell
+
+With `qemu-system-aarch64` installed, run this from the repository root.
+The owner keeps a 64-bit counter. Each client sends one increment and prints
+the owner's reply. The first two totals are `0x0000000000000001` and
+`0x0000000000000002`. Both requests run in one guest boot.
+
+```sh
+(
+  set -eu
+  session=$(mktemp -d)
+  trap 'rm -rf "$session"' EXIT
+  ./gaut/request.sh cell-owner-v2 os/examples/counter/owner.gaut "$session/owner"
+  ./gaut/request.sh cell-request-v2 os/examples/counter/increment.gaut "$session/client"
+  cat "$session/owner" "$session/client" "$session/client" > "$session/input"
+  dd if=/dev/zero bs=16 count=1 >> "$session/input" 2>/dev/null
+  ./os/boot.sh "$session/input"
+)
+```
+
+The OS clears the counter when it installs a new owner. See the
+[owner](os/examples/counter/owner.gaut), [client](os/examples/counter/increment.gaut)
+and [cell ABI](docs/OS.md#bounded-cell-requests).
+
+Install [the limit policy](os/examples/counter/limit.gaut) with the
+`cell-approver` request to require approval for every increment in that boot.
+The policy runs in a third isolated cell and permits increments up to ten.
+Clients can also propose a value and apply the approved proposal later.
+[Approval protocol](docs/OS.md#three-cell-approval)
+
+## Run the Gaut shell
+
+```sh
+./os/run.sh --shell os/examples/work.gaut
+```
+
+At the ready marker, enter these lines. `run work` compiles and runs the
+stored Gaut program. `test` builds the stored workspace and checks its return
+word inside the guest.
+
+```text
+run work
+test
+exit
+```
+
+`help` lists the commands. The same launcher reads command lines from
+standard input for a batch session. The host starts QEMU, loads the selected
+files and frames each terminal line. The [shell interpreter](gaut/compiler/shell.gaut)
+does command lookup and uses the resident compiler to execute Gaut programs.
+
+## Verify the reference release
+
+Run `./tools/verify-release.sh` to rebuild the retained OS image and Linux
+ELF, compare their bytes, check the checksum manifest and run the QEMU
+acceptance suite. The [production milestones](docs/ROADMAP.md#route-to-a-first-production-deployment)
+describe the work from this reference build to an installable application.
+
 `tests/self-host-qemu.sh` sends the compiler request twice in one serial stream.
 The first generated compiler is retained in a third machine arena and builds
 the second. Gaut compares both images and emits the final verdict; the script
 does not use `cmp`, a hash, or artifact extraction to decide success.
 
-`tests/self-host-workspace-qemu.sh` stores the nine compiler, platform, and
+`tests/self-host-workspace-qemu.sh` stores the eleven compiler, platform, cell, and
 verification units once. Two following 24-byte workspace requests rebuild the
 compiler from the resident inventory, and Gaut OS judges the following
 generations byte-identical without receiving the source bytes again.
@@ -128,9 +202,12 @@ retransmitting them.
 replaces the eleventh record, and checks wrong-index and checksum rejection
 across reboot.
 
-`tests/codegen-baseline.sh` records deterministic generated instruction and
-evaluation-stack counts for small Gaut programs. `tests/capacity-baseline.sh`
-checks the accepted and rejected sides of the current request, module, function,
+`tests/codegen-baseline.sh` builds four programs and compares the measured
+rows with the checked-in table. Gaut reads the generated ELF bytes, counts
+instructions and evaluation-stack operations, and checks the stack limits
+for `tests/direct-expression-lowering.sh`. [Measurement source](tests/support/codegen_metrics.gaut)
+
+`tests/capacity-baseline.sh` checks the accepted and rejected sides of the current request, module, function,
 local, fixed-memory, and output-image bounds. These are implementation and
 platform capacities rather than new Gaut syntax; see `docs/PERFORMANCE.md`.
 `tests/direct-expression-lowering.sh` builds the current compiler source with
@@ -145,6 +222,24 @@ chain and call cycles are rejected, and the resident compiler recovers.
 `tests/unreachable-functions.sh` verifies byte-identical clean/dead images,
 forward and backward cross-module calls, moved structured control flow, the
 256-function reachability boundary, and full validation of unreachable source.
+`tests/staged-emission.sh` verifies that a 105890-byte, two-module source with
+two functions and a 5040-statement unreachable body produces the same 4096-byte
+image as a clean `main`, while the ordinary 5039/5040 reachable output boundary and
+compile-rejection recovery remain unchanged.
+`tests/cell-lifecycle.sh` verifies fixed-slot install, state versioning, remove,
+same-slot generation reuse, stale-handle rejection, and success/failure/success
+resident child reuse. `tests/cell-enforcement.sh` verifies cross-cell access
+rejection, protected code/tables/vectors/context/devices, non-executable data,
+checked output buffers, target-state preservation, fresh installation, and
+following execution in both physical slots.
+
+`tests/cell-exchange.sh` runs the counter, checks state lifetime and exchanges
+requests between version 1 and version 2 cells in either direction.
+`tests/cell-approval.sh` checks three-party decisions, stale and altered
+proposals and single application. `tests/gaut-shell.sh` exercises interactive
+commands through the same launcher used for batch input.
+`tests/serial-framing.sh` checks malformed-frame recovery, bounded reads into
+byte buffers, delayed input, idle CPU use and termination on oversized frames.
 `tests/build-rejection.sh` verifies that the host build adapter accepts only the
 documented page-framed artifact and never saves Gaut's rejection diagnostic as
 an output file.
@@ -194,7 +289,11 @@ register and uses the previous evaluation stack only when that bounded contract
 is insufficient. The compiler now assigns fixed local ranges from its acyclic
 call graph, so non-overlapping functions reuse storage without runtime work. The
 bounded catalog now keeps source payloads out of resident RAM and supports the
-full 64-unit request inventory. The final image now removes unreachable
-functions from profile-selected modules after full validation. The next gate
-measures whole-workspace rebuild work before retaining any reusable module
-artifact; see `docs/ROADMAP.md` for the exact contract.
+full 64-unit request inventory. Full validation now precedes reachable-only
+layout and emission, so unreachable source consumes parser work but no output
+workspace. The first uniform-cell lifecycle now gives an installed image a
+fixed slot, generation handle, and state version without syntax or dynamic
+allocation. AArch64 MMU permissions now enforce the cell arena boundary and
+recover from child access faults. A sender can exchange a word with an owner,
+and an installed third cell approves each change before it reaches the owner.
+See `docs/ROADMAP.md` for the exact boundary.

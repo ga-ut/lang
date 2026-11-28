@@ -8,15 +8,18 @@ Gaut-native fixed point.
 
 ## Deterministic code-generation baseline
 
-`tests/codegen-baseline.sh` builds four small programs with the retained Gaut OS
-compiler. It records the padded image size, the last used image byte, emitted
-AArch64 instruction words, and evaluation-stack cursor movements. Counting
-instructions and stack movements gives a repeatable first baseline without
-using host wall-clock time, which varies with QEMU and host load.
+`tests/codegen-baseline.sh` builds four small programs with the selected Gaut OS
+compiler. The host sends each emitted ELF file over serial to a standalone
+Gaut program. It reports the padded length, the position of the last nonzero
+byte, the instruction count after the 120-byte ELF headers, and the two
+evaluation-stack counts. The shell compares the rows against `EXPECTED.tsv`.
+The direct-expression test uses the same Gaut program to check that pushes
+are below 43 and pops are below 46. [Gaut measurement source](../tests/support/codegen_metrics.gaut)
 
-The current Linux profile includes the ordinary `platform` and `verification`
-modules in every image. The rows therefore measure complete build artifacts,
-not isolated primitive latency.
+The current Linux profile includes the ordinary `platform`, `cell`, and
+`verification` modules in every request. Reachable-only emission removes module
+functions not called by the selected `main`, so the rows measure complete final
+artifacts without charging unused adapter code.
 
 | program | image bytes | used bytes | instructions | pushes | pops |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -63,10 +66,11 @@ now use hexadecimal notation while quantities and capacity limits remain
 decimal.
 
 The local-slot lifetime gate also left all four generated-program rows
-unchanged. Functions first emit relative local slots. After calls resolve, the
-compiler topologically assigns one fixed range per activation depth, using the
-largest function at that depth. Functions at the same depth cannot reach one
-another and share that range; every caller and reachable callee remain disjoint.
+unchanged. After calls resolve, the compiler topologically assigns one fixed
+range per activation depth, using the largest function at that depth. Final
+emission adds that fixed base to each function-relative local slot. Functions at
+the same depth cannot reach one another and share that range; every caller and
+reachable callee remain disjoint.
 This first allocator is deliberately conservative: unrelated functions at
 different depths do not yet share a range. A more exact reachability allocator
 requires a separate failing program before adding that complexity.
@@ -105,7 +109,75 @@ execute under profile 3, and a 256-function reachable chain exercises the queue
 boundary. Unresolved calls and call cycles inside unreachable functions still
 reject before a following passing request.
 
+Staged emission removes the remaining temporary output cost of unreachable
+functions. One parser now performs two bounded passes over the same request.
+Complete validation and call-graph construction record each function's
+instruction size; those sizes determine reachable layout without reparsing.
+The second parser pass writes final bytes. This retains one syntax path and one
+lowering implementation while allowing final branch targets and fixed local
+bases to be known before bytes are written.
+
+`tests/staged-emission.sh` records the deterministic boundary without host
+timing:
+
+| fixture | source bytes | functions | statements | result/image bytes |
+| --- | ---: | ---: | ---: | ---: |
+| clean `main` | 24 | 1 | 0 | 4096 |
+| large unreachable, two modules | 105890 | 2 | 5040 unreachable | 4096 |
+| reachable at limit | 105845 | 1 | 5039 reachable | 4096 |
+| reachable over limit | 105866 | 1 | 5040 reachable | rejected |
+
+The large unreachable image is byte-identical to the clean image. Invalid
+unreachable calls and cycles still reject during analysis, and a rejected
+reachable overflow still recovers to a following passing request. Generated
+program instruction and evaluation-stack rows do not move. The retained
+freestanding and hosted compilers remain within 86016-byte and 77824-byte
+padding boundaries at this gate.
+
+The cell-lifecycle v0a gate leaves all four generated-program rows unchanged.
+The common module performs fixed-record lookup only when `platform.run` installs
+or removes a child; child instructions gain no per-load bounds check, allocator,
+dispatch, or background work. The QEMU adapter adds one 32-byte static record
+and bounded lifecycle calls at child entry and return. This moves the retained
+freestanding compiler from 86016 to 90112 padded bytes. The Linux compiler stays
+at 77824 bytes because its reachable path does not use the QEMU run adapter.
+
 ## Capacity baseline
+
+MMU enforcement adds work at cell installation and return: clearing one 1 MiB
+data arena, copying a 256 KiB executable arena, rebuilding five 4 KiB tables,
+and switching CPU state. Platform metadata, vectors and an exception stack
+reserve 32 KiB at a fixed board address outside compiler memory. Ordinary
+child loads/stores gain no inserted software comparisons. Output now crosses
+one checked exception per `host.write` call. No wall-clock speedup is claimed;
+entry latency and hardware translation costs differ from instruction counts.
+The existing Linux instruction/stack baselines and capacity limits are retained.
+The freestanding compiler grows from 90112 to 98304 padded bytes and the hosted
+compiler from 77824 to 86016 bytes. Both compile the new hardware lowering;
+ordinary Linux programs do not gain its execution machinery.
+
+A cell exchange uses a 32-byte record in each participant's arena. A
+successful exchange enters the sender twice and the owner once. The retained
+OS compiler grows from 98304 to 102400 padded bytes at this gate. The hosted
+compiler still occupies 86016 bytes.
+
+In exchange ABI v2 the adapter reserves those 32 bytes plus 16 bytes of
+installation-lifetime state per cell. The remaining ordinary fixed memory
+accepts 917456 bytes and rejects 917457. The original child profile still
+accepts 917504 bytes. Both retained compilers stay within the same padding
+sizes after the lifetime and serial-framing changes.
+
+Installing an approval cell adds one EL0 entry to a direct change. Its 256 KiB
+code window and 1 MiB private arena use the same layout as the other cells.
+The supervisor stores one 32-byte approval record. The retained OS compiler
+with approval and the text shell occupies 106496 bytes. The static Linux
+compiler occupies 90112 bytes.
+
+The expanded compiler exceeded the old 64-entry forward-call table. The
+analysis pass now keeps a source address, a 32-bit name length and 32 bits of
+call metadata per pending site. Final layout supplies branch addresses. The
+same 2048 bytes now hold 128 pending calls. `tests/unreachable-functions.sh`
+executes 128 forward calls, rejects a 129th and runs a following valid request.
 
 `tests/capacity-baseline.sh` verifies both sides of the current fixed bounds:
 
@@ -120,12 +192,10 @@ reject before a following passing request.
 - 5039 retained nested-expression statements fit below the 262144-byte rounded
   image boundary, while the 5040th is rejected.
 
-The last boundary remains an emission-workspace limit: the current one-pass
-compiler lowers every validated function before post-validation compaction.
-Unreachable functions reduce the retained artifact but still consume temporary
-output space while the request is checked. Removing that transient cost requires
-a separate staged or retained-module acceptance program rather than weakening
-whole-source validation.
+The last boundary is now a final-image limit. Complete validation still visits
+unreachable source, but only reachable functions consume the 262144-byte output
+workspace. The staged fixture crosses the former temporary boundary with 5040
+unreachable statements while retaining a 4096-byte image.
 
 Every guest-side rejection is followed by a valid Gaut test in the same boot.
 This proves that a capacity failure does not create a second recovery path or

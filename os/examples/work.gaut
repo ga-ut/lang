@@ -1,13 +1,9 @@
 # Named in-memory source acceptance child.
 
 fn uart_write(byte) {
-  let uart = 150994944;
-  let transmit_full = 32;
-
-  while bitand(load32(add(uart, 24)), transmit_full) {
-  }
-
-  store32(byte, uart);
+  memory output 1;
+  store8(byte, output);
+  drop host.write(1, output, 1);
   return 0;
 }
 

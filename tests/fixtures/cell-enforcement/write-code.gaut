@@ -1,0 +1,4 @@
+fn main() {
+  store32(0, 0x47c00000);
+  return 0;
+}

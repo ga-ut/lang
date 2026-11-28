@@ -16,28 +16,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 CANDIDATE="$TEST_TEMP/compiler.img"
-BINARY="$TEST_TEMP/binary.elf"
 REQUEST="$TEST_TEMP/direct-expression.request"
 STREAM="$TEST_TEMP/direct-expression.stream"
 
 "$ROOT/os/build.sh" "$BOOTSTRAP" gaut-os "$ROOT/gaut/compiler" "$CANDIDATE" >/dev/null
-"$ROOT/os/build.sh" "$CANDIDATE" linux \
-    "$ROOT/tests/fixtures/codegen-baseline/binary.gaut" "$BINARY" >/dev/null
-
-PUSHES=$(
-    /usr/bin/od -An -tu4 -v "$BINARY" \
-        | /usr/bin/awk '{ for (field = 1; field <= NF; field++) if ($field == 2432705172) count++ } END { print count + 0 }'
-)
-POPS=$(
-    /usr/bin/od -An -tu4 -v "$BINARY" \
-        | /usr/bin/awk '{ for (field = 1; field <= NF; field++) if ($field == 3506446996) count++ } END { print count + 0 }'
-)
-
-if [ "$PUSHES" -ge 43 ] || [ "$POPS" -ge 46 ]; then
-    echo "Direct expression lowering did not reduce binary evaluation-stack traffic." >&2
-    echo "pushes=$PUSHES pops=$POPS; previous baseline was pushes=43 pops=46" >&2
-    exit 1
-fi
+GAUT_OS_IMAGE="$CANDIDATE" "$ROOT/tests/codegen-baseline.sh" --check-stack-traffic
 
 "$ROOT/gaut/request.sh" test "$ROOT/tests/fixtures/direct-expression" "$REQUEST"
 /bin/cp "$REQUEST" "$STREAM"

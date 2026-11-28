@@ -1,0 +1,7 @@
+fn main() {
+  let total = exchange.state();
+  let sum = add(load64(total), exchange.value());
+  store64(sum, total);
+  drop exchange.reply(sum);
+  return 0;
+}

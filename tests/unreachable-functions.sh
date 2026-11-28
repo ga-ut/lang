@@ -93,9 +93,19 @@ while [ "$INDEX" -ge 0 ]; do
 done
 /usr/bin/printf 'fn main() { return f0(); }\n' >> "$CHAIN"
 
+for COUNT in 128 129; do
+    awk -v n="$COUNT" 'BEGIN {
+        print "fn main() { let total = 0;"
+        for (i=0; i<n; i++) print "total = later(total);"
+        print "return sub(total," n "); }"
+        print "fn later(value) { return add(value, 1); }"
+    }' > "$TEST_TEMP/calls$COUNT.gaut"
+done
+
 STREAM="$TEST_TEMP/serial.stream"
 : > "$STREAM"
-for SOURCE in "$FORWARD_DEAD" "$BACKWARD_DEAD" "$CHAIN" "$UNRESOLVED" "$CYCLE" "$SUCCESS"; do
+for SOURCE in "$FORWARD_DEAD" "$BACKWARD_DEAD" "$CHAIN" "$UNRESOLVED" "$CYCLE" \
+    "$TEST_TEMP/calls128.gaut" "$TEST_TEMP/calls129.gaut" "$SUCCESS"; do
     REQUEST="$TEST_TEMP/$(basename "$SOURCE").request"
     "$ROOT/gaut/request.sh" test "$SOURCE" "$REQUEST"
     /bin/cat "$REQUEST" >> "$STREAM"
@@ -117,6 +127,12 @@ gaut-os: received 4
 gaut: invalid source
 gaut-os: ready
 gaut-os: received 1
+gaut: invalid source
+gaut-os: ready
+gaut-os: received 1
+gaut-os: test passed
+gaut-os: ready
+gaut-os: received 2
 gaut: invalid source
 gaut-os: ready
 gaut-os: received 1

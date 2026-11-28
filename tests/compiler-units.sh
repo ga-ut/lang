@@ -9,7 +9,7 @@ if [ ! -d "$SOURCE_ROOT" ]; then
     exit 1
 fi
 
-for UNIT in compiler emitter lexer parser request storage symbols; do
+for UNIT in compiler emitter lexer parser request shell storage symbols; do
     if [ ! -f "$SOURCE_ROOT/$UNIT.gaut" ]; then
         echo "Missing compiler source unit: $UNIT.gaut" >&2
         exit 1
@@ -26,6 +26,10 @@ if [ ! -f "$ROOT/gaut/adapters/common/verification.gaut" ]; then
     echo "Missing common verification module." >&2
     exit 1
 fi
+if [ ! -f "$ROOT/gaut/adapters/common/cell.gaut" ]; then
+    echo "Missing common cell module." >&2
+    exit 1
+fi
 
 TEST_TEMP=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/gaut-compiler-units.XXXXXX")
 cleanup() {
@@ -37,8 +41,8 @@ REQUEST="$TEST_TEMP/compiler.request"
 "$ROOT/gaut/request.sh" gaut-os "$SOURCE_ROOT" "$REQUEST"
 
 UNIT_COUNT=$(/usr/bin/od -An -tu8 -j24 -N8 "$REQUEST" | /usr/bin/tr -d ' ')
-if [ "$UNIT_COUNT" -ne 9 ]; then
-    echo "Expected 7 compiler units, 1 platform adapter, and 1 verification module, got $UNIT_COUNT." >&2
+if [ "$UNIT_COUNT" -ne 11 ]; then
+    echo "Expected 8 compiler units, 1 platform adapter, 1 cell module, and 1 verification module, got $UNIT_COUNT." >&2
     exit 1
 fi
 

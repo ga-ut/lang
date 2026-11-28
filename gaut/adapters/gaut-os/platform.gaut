@@ -1,10 +1,95 @@
-fn run(address) {
-  return call_image(address);
+fn cell_records() {
+  # Three boot-lifetime records in privileged RAM above the exception stack.
+  return 0x47808000;
 }
 
-fn retained_compiler_base() {
-  # Gaut OS retained compiler arena base: 0x47d00000.
-  return 0x47d00000;
+fn retire_cell(handle) {
+  return cell.remove(cell_records(), 3, handle);
+}
+
+fn installed_cell(slot) {
+  return cell.installed_handle(cell_records(), 3, slot);
+}
+
+fn cell_version(handle) {
+  return cell.state_version(cell_records(), 3, handle);
+}
+
+fn data_arena(slot) {
+  let base = 0x47e00000;
+  if eq(slot, 1) {
+    base = 0x47a00000;
+  }
+  if eq(slot, 2) {
+    base = 0x47600000;
+  }
+  return base;
+}
+
+fn code_arena(slot) {
+  let base = 0x47c00000;
+  if eq(slot, 1) {
+    base = 0x47900000;
+  }
+  if eq(slot, 2) {
+    base = 0x47500000;
+  }
+  return base;
+}
+
+fn cell_tables(slot) {
+  # Tables, vectors, buffer bounds and an exception stack are EL1-only.
+  let root = 0x47800000;
+  let ram = add(root, 4096);
+  let data = add(root, 8192);
+  let code = add(root, 12288);
+  let devices = add(root, 16384);
+  let index = 0;
+  let physical = 0;
+  let descriptor = 0;
+  let data_base = data_arena(slot);
+  let code_base = code_arena(slot);
+
+  while lt(index, 28672) {
+    store64(0, add(root, index));
+    index = add(index, 8);
+  }
+  store64(bitor(devices, 3), root);
+  store64(0x47e00000, add(root, 24576));
+  store64(0x47f00000, add(root, 24584));
+  store64(bitor(ram, 3), add(root, 8));
+  index = 0;
+  while lt(index, 64) {
+    physical = add(0x40000000, mul(index, 0x200000));
+    store64(bitor(physical, 0x0040000000000701), add(ram, mul(index, 8)));
+    index = add(index, 1);
+  }
+  # EL1 device blocks: CFI banks, GIC and UART. EL0 has no device access.
+  index = 32;
+  while lt(index, 65) {
+    store64(bitor(mul(index, 0x200000), 0x0060000000000405), add(devices, mul(index, 8)));
+    index = add(index, 1);
+  }
+  store64(0x0060000009000405, add(devices, 576));
+  store64(bitor(data, 3), add(ram, 504));
+  store64(bitor(code, 3), add(ram, 496));
+  index = 0;
+  while lt(index, 512) {
+    physical = add(0x47e00000, mul(index, 4096));
+    descriptor = bitor(physical, 0x0040000000000703);
+    if lt(index, 256) {
+      descriptor = bitor(add(data_base, mul(index, 4096)), 0x0060000000000743);
+    }
+    store64(descriptor, add(data, mul(index, 8)));
+    physical = add(0x47c00000, mul(index, 4096));
+    descriptor = bitor(physical, 0x0040000000000703);
+    if lt(index, 64) {
+      descriptor = bitor(add(code_base, mul(index, 4096)), 0x00200000000007c3);
+    }
+    store64(descriptor, add(code, mul(index, 8)));
+    index = add(index, 1);
+  }
+  return root;
 }
 
 fn maximum_image_size() {
@@ -20,6 +105,183 @@ fn copy_image(source, destination, size) {
   }
 
   return 0;
+}
+
+fn install_slot(address, slot) {
+  let destination = code_arena(slot);
+  let handle = 0;
+  let data = data_arena(slot);
+  let offset = 0;
+
+  if lt(slot, 3) {
+    handle = cell.install(cell_records(), 3, slot, destination);
+    if handle {
+      while lt(offset, 0x100000) {
+        store64(0, add(data, offset));
+        offset = add(offset, 8);
+      }
+      drop copy_image(address, destination, maximum_image_size());
+    }
+  }
+  return handle;
+}
+
+fn enter_cell(handle) {
+  let result = 0xffffffffffffffff;
+  if cell.resolve(cell_records(), 3, handle) {
+    result = enter_image(0x47c00000, cell_tables(cell.handle_slot(handle)));
+  }
+  return result;
+}
+
+fn run_slot(address, slot) {
+  let handle = install_slot(address, slot);
+  let result = 0xffffffffffffffff;
+  if handle {
+    result = enter_cell(handle);
+    drop retire_cell(handle);
+  }
+  return result;
+}
+
+fn run(address) {
+  return run_slot(address, 0);
+}
+
+fn approval_record() {
+  # Required flag, approved owner, expected version and proposed value.
+  return add(cell_records(), 96);
+}
+
+fn replace_service(address, slot) {
+  let previous = installed_cell(slot);
+  if previous {
+    drop retire_cell(previous);
+  }
+  store64(0, add(approval_record(), 8));
+  return eq(install_slot(address, slot), 0);
+}
+
+fn install_owner(address) {
+  return replace_service(address, 1);
+}
+
+fn install_approver(address) {
+  let result = replace_service(address, 2);
+  if eq(result, 0) {
+    store64(1, approval_record());
+  }
+  return result;
+}
+
+fn inbox_for(slot) {
+  return add(data_arena(slot), 0x10000);
+}
+
+fn handle_request(handler, owner, version, value) {
+  let inbox = inbox_for(cell.handle_slot(handler));
+  store64(0, inbox);
+  store64(owner, add(inbox, 8));
+  store64(version, add(inbox, 16));
+  store64(value, add(inbox, 24));
+  return enter_cell(handler);
+}
+
+fn review_change(owner, version, value) {
+  let approver = installed_cell(2);
+  let decision = 0;
+  if approver {
+    decision = handle_request(approver, owner, version, value);
+    if lt(1, decision) {
+      drop retire_cell(approver);
+      store64(0, add(approval_record(), 8));
+      decision = 0;
+    }
+  }
+  return decision;
+}
+
+fn route_request(sender, owner, command) {
+  let expected = load64(add(sender, 16));
+  let payload = load64(add(sender, 24));
+  let target = load64(add(sender, 8));
+  let approval = approval_record();
+  let valid = 0;
+  let apply = 0;
+
+  store64(2, sender);
+  store64(0, add(sender, 16));
+  store64(0, add(sender, 24));
+  if owner {
+    valid = bitand(eq(target, owner), eq(expected, cell_version(owner)));
+  }
+  if bitand(valid, lt(expected, 0xffffffffffffffff)) {
+    if eq(command, 12) {
+      # One outstanding proposal. A fresh decision supersedes the previous one.
+      store64(0, add(approval, 8));
+      if review_change(owner, expected, payload) {
+        store64(owner, add(approval, 8));
+        store64(expected, add(approval, 16));
+        store64(payload, add(approval, 24));
+        store64(3, sender);
+        store64(expected, add(sender, 16));
+        store64(payload, add(sender, 24));
+      }
+    } else {
+      if eq(command, 13) {
+        apply = bitand(eq(owner, load64(add(approval, 8))), eq(expected, load64(add(approval, 16))));
+        apply = bitand(apply, eq(payload, load64(add(approval, 24))));
+      } else {
+        apply = 1;
+        if load64(approval) {
+          apply = review_change(owner, expected, payload);
+        }
+      }
+    }
+  }
+  if apply {
+    # Consume before entering the owner, including a handler that fails.
+    store64(0, add(approval, 8));
+    if handle_request(owner, owner, expected, payload) {
+      drop retire_cell(owner);
+    } else {
+      store64(1, sender);
+      store64(cell.advance_state(cell_records(), 3, owner), add(sender, 16));
+      store64(load64(add(inbox_for(1), 24)), add(sender, 24));
+    }
+  }
+  return 0;
+}
+
+fn deliver_request(sender, owner) {
+  return route_request(sender, owner, 10);
+}
+
+fn exchange_owner(address, command) {
+  let handle = install_slot(address, 0);
+  let owner = installed_cell(1);
+  let sender = inbox_for(0);
+  let result = 1;
+  if handle {
+    store64(owner, add(sender, 8));
+    store64(cell_version(owner), add(sender, 16));
+    result = enter_cell(handle);
+    if eq(result, 0) {
+      drop route_request(sender, owner, command);
+      result = enter_cell(handle);
+    }
+    drop retire_cell(handle);
+  }
+  return result;
+}
+
+fn request_owner(address) {
+  return exchange_owner(address, 10);
+}
+
+fn retained_compiler_base() {
+  # Gaut OS retained compiler arena base: 0x47d00000.
+  return 0x47d00000;
 }
 
 fn fixed_point(address, size) {
@@ -274,4 +536,39 @@ fn ready() {
   drop uart_write(121);
   drop uart_write(10);
   return 0;
+}
+
+fn invalid_frame() {
+  memory diagnostic 24;
+  # "gaut: invalid frame" followed by LF.
+  store64(0x6e69203a74756167, diagnostic);
+  store64(0x72662064696c6176, add(diagnostic, 8));
+  store32(0x0a656d61, add(diagnostic, 16));
+  drop host.write(2, diagnostic, 20);
+  return 0;
+}
+
+fn read_request(source, capacity) {
+  let size = 0;
+  let complete = 0;
+  while eq(complete, 0) {
+    drop platform.ready();
+    size = host.read(0, source, capacity);
+    if lt(capacity, size) {
+      # An oversized declaration gives no trustworthy next header.
+      drop invalid_frame();
+      host.exit(0);
+    }
+    if lt(size, 24) {
+      if eq(size, 16) {
+        if eq(bitor(load64(source), load64(add(source, 8))), 0) {
+          host.exit(0);
+        }
+      }
+      drop invalid_frame();
+    } else {
+      complete = 1;
+    }
+  }
+  return size;
 }

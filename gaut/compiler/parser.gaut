@@ -5,12 +5,17 @@ fn emit_callable(state, info, address, length, arguments) {
 
   if eq(info, 0) {
     entry = symbols.function_resolve(state, address, length, compiler.state_get(state, 176));
+    if bitand(eq(eq(compiler.state_get(state, 216), 1), 0), eq(entry, 0)) {
+      drop compiler.fail(state);
+    }
     drop emitter.flush_pending(state);
     branch = emitter.emit_word(state, 0x94000000);
     if entry {
       drop emitter.patch_branch(state, branch, load64(add(entry, 24)), 1);
     }
-    drop symbols.call_add(state, address, length, compiler.state_get(state, 176), arguments, branch, entry);
+    if eq(compiler.state_get(state, 216), 1) {
+      drop symbols.call_add(state, address, length, compiler.state_get(state, 176), arguments, entry);
+    }
   } else {
     if eq(id, 16) {
       drop emitter.emit_binary(state, 0x8b010000);
@@ -72,7 +77,7 @@ fn emit_callable(state, info, address, length, arguments) {
                                       }
                                     } else {
                                       if eq(id, 65) {
-                                        if compiler.state_get(state, 160) {
+                                        if eq(compiler.state_get(state, 160), 1) {
                                           drop emitter.emit_qemu_write(state);
                                         } else {
                                           drop emitter.emit_host_call(state, 64, 1);
@@ -84,7 +89,8 @@ fn emit_callable(state, info, address, length, arguments) {
                                           } else {
                                             if eq(compiler.state_get(state, 160), 2) {
                                               drop emitter.emit_pop(state, 0);
-                                              drop emitter.emit_qemu_halt(state);
+                                              drop emitter.emit_move(state, 8, 93);
+                                              drop emitter.emit_word(state, 0xd4000001);
                                             } else {
                                               drop emitter.emit_pop(state, 0);
                                               drop emitter.emit_move(state, 8, 93);
@@ -100,7 +106,11 @@ fn emit_callable(state, info, address, length, arguments) {
                                               drop compiler.fail(state);
                                             }
                                           } else {
-                                            drop compiler.fail(state);
+                                            if bitand(eq(id, 70), eq(compiler.state_get(state, 160), 1)) {
+                                              drop emitter.emit_enter_image(state);
+                                            } else {
+                                              drop compiler.fail(state);
+                                            }
                                           }
                                         }
                                       }
@@ -393,8 +403,10 @@ fn parse_function(state) {
   if symbols.canonical_find(state, function_address, function_length) {
     drop compiler.fail(state);
   }
-  if symbols.function_find(state, function_address, function_length) {
-    drop compiler.fail(state);
+  if eq(compiler.state_get(state, 216), 1) {
+    if symbols.function_find(state, function_address, function_length) {
+      drop compiler.fail(state);
+    }
   }
 
   if eq(function_length, 4) {
@@ -460,14 +472,33 @@ fn parse_function(state) {
   }
 
   code_start = compiler.state_get(state, 136);
-  function_index = symbols.function_add(
-    state,
-    function_address,
-    function_length,
-    parameter_count,
-    code_start,
-    compiler.state_get(state, 176)
-  );
+  if eq(compiler.state_get(state, 216), 1) {
+    function_index = symbols.function_add(
+      state,
+      function_address,
+      function_length,
+      parameter_count,
+      code_start,
+      compiler.state_get(state, 176)
+    );
+  } else {
+    entry = symbols.function_find(state, function_address, function_length);
+    if eq(entry, 0) {
+      drop compiler.fail(state);
+    }
+    if eq(eq(load64(add(entry, 16)), parameter_count), 0) {
+      drop compiler.fail(state);
+    }
+    function_index = shr(sub(entry, add(state, 8192)), 5);
+    drop compiler.state_set(
+      state,
+      224,
+      eq(load64(add(add(state, 45056), mul(function_index, 8))), 0)
+    );
+    if eq(eq(load64(add(entry, 24)), code_start), 0) {
+      drop compiler.fail(state);
+    }
+  }
   drop compiler.state_set(state, 184, function_index);
   if is_main {
     drop compiler.state_set(state, 144, code_start);
@@ -734,6 +765,8 @@ fn parse_function(state) {
     }
   }
 
-  drop symbols.function_locals_set(state, function_index, compiler.state_get(state, 80));
+  if eq(compiler.state_get(state, 216), 1) {
+    drop symbols.function_locals_set(state, function_index, compiler.state_get(state, 80));
+  }
   return 0;
 }

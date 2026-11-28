@@ -1,0 +1,129 @@
+fn exchange_prefix_size() {
+  # Four message words followed by two installation-lifetime state words.
+  return 48;
+}
+
+fn record_address(records, slot) {
+  return add(records, mul(slot, 32));
+}
+
+fn handle_slot(handle) {
+  return bitand(handle, 0xff);
+}
+
+fn handle_generation(handle) {
+  return shr(handle, 8);
+}
+
+fn handle_for(slot, generation) {
+  return add(slot, shl(generation, 8));
+}
+
+fn installed_handle(records, capacity, slot) {
+  let handle = 0;
+  let record = 0;
+
+  if bitand(lt(slot, capacity), lt(slot, 256)) {
+    record = record_address(records, slot);
+    if load64(record) {
+      handle = handle_for(slot, load64(add(record, 8)));
+    }
+  }
+  return handle;
+}
+
+fn matching_record(records, capacity, handle) {
+  let slot = handle_slot(handle);
+  let record = 0;
+
+  if bitand(lt(slot, capacity), lt(slot, 256)) {
+    record = record_address(records, slot);
+    if load64(record) {
+      if eq(load64(add(record, 8)), handle_generation(handle)) {
+      } else {
+        record = 0;
+      }
+    } else {
+      record = 0;
+    }
+  }
+
+  return record;
+}
+
+fn install(records, capacity, slot, image) {
+  let handle = 0;
+  let record = 0;
+  let generation = 0;
+
+  if bitand(lt(slot, capacity), lt(slot, 256)) {
+    record = record_address(records, slot);
+    if eq(load64(record), 0) {
+      generation = add(load64(add(record, 8)), 1);
+      if lt(0x00ffffffffffffff, generation) {
+        generation = 1;
+      }
+      if eq(generation, 0) {
+        generation = 1;
+      }
+      store64(1, record);
+      store64(generation, add(record, 8));
+      store64(1, add(record, 16));
+      store64(image, add(record, 24));
+      handle = handle_for(slot, generation);
+    }
+  }
+
+  return handle;
+}
+
+fn resolve(records, capacity, handle) {
+  let record = matching_record(records, capacity, handle);
+  let image = 0;
+
+  if record {
+    image = load64(add(record, 24));
+  }
+
+  return image;
+}
+
+fn state_version(records, capacity, handle) {
+  let record = matching_record(records, capacity, handle);
+  let version = 0;
+
+  if record {
+    version = load64(add(record, 16));
+  }
+
+  return version;
+}
+
+fn advance_state(records, capacity, handle) {
+  let record = matching_record(records, capacity, handle);
+  let version = 0;
+
+  if record {
+    version = add(load64(add(record, 16)), 1);
+    if eq(version, 0) {
+      version = 1;
+    }
+    store64(version, add(record, 16));
+  }
+
+  return version;
+}
+
+fn remove(records, capacity, handle) {
+  let record = matching_record(records, capacity, handle);
+  let removed = 0;
+
+  if record {
+    store64(0, record);
+    store64(0, add(record, 16));
+    store64(0, add(record, 24));
+    removed = 1;
+  }
+
+  return removed;
+}

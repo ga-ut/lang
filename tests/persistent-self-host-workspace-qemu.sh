@@ -25,7 +25,7 @@ run_with_flash() {
 STORE_STREAM="$TEST_TEMP/store.stream"
 : > "$STORE_STREAM"
 INDEX=1
-for UNIT in compiler emitter lexer parser request storage symbols; do
+for UNIT in compiler emitter lexer parser request shell storage symbols; do
     REQUEST="$TEST_TEMP/store.$INDEX"
     "$ROOT/gaut/request.sh" store "$ROOT/gaut/compiler/$UNIT.gaut" "$REQUEST"
     /bin/cat "$REQUEST" >> "$STORE_STREAM"
@@ -33,6 +33,7 @@ for UNIT in compiler emitter lexer parser request storage symbols; do
 done
 for UNIT in \
     "$ROOT/gaut/adapters/gaut-os/platform.gaut" \
+    "$ROOT/gaut/adapters/common/cell.gaut" \
     "$ROOT/gaut/adapters/common/verification.gaut"; do
     REQUEST="$TEST_TEMP/store.$INDEX"
     "$ROOT/gaut/request.sh" store "$UNIT" "$REQUEST"
@@ -53,11 +54,15 @@ gaut-os: stored parser
 gaut-os: ready
 gaut-os: stored request
 gaut-os: ready
+gaut-os: stored shell
+gaut-os: ready
 gaut-os: stored storage
 gaut-os: ready
 gaut-os: stored symbols
 gaut-os: ready
 gaut-os: stored platform
+gaut-os: ready
+gaut-os: stored cell
 gaut-os: ready
 gaut-os: stored verification
 gaut-os: ready'

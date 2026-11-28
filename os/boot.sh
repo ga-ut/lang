@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 <serial-stream>" >&2
+    echo "usage: $0 <serial-stream|->" >&2
     exit 2
 fi
 
@@ -14,9 +14,12 @@ if [ ! -f "$COMPILER" ]; then
     echo "Freestanding Gaut compiler not found: $COMPILER" >&2
     exit 2
 fi
-if [ ! -f "$STREAM" ]; then
-    echo "Gaut serial stream not found: $STREAM" >&2
-    exit 2
+if [ "$STREAM" != - ]; then
+    if [ ! -f "$STREAM" ]; then
+        echo "Gaut serial stream not found: $STREAM" >&2
+        exit 2
+    fi
+    exec < "$STREAM"
 fi
 if ! command -v qemu-system-aarch64 >/dev/null 2>&1; then
     echo "qemu-system-aarch64 is required to boot Gaut OS." >&2
@@ -43,7 +46,7 @@ if [ -n "${GAUT_WORKSPACE_FLASH:-}" ]; then
         exit 2
     fi
 
-    qemu-system-aarch64 \
+    exec qemu-system-aarch64 \
         -machine virt,virtualization=off,pflash1=workspace-flash \
         -blockdev driver=file,filename="$GAUT_WORKSPACE_FLASH",node-name=workspace-file \
         -blockdev driver=raw,file=workspace-file,node-name=workspace-flash \
@@ -54,10 +57,9 @@ if [ -n "${GAUT_WORKSPACE_FLASH:-}" ]; then
         -serial stdio \
         -nic none \
         -no-reboot \
-        -kernel "$COMPILER" \
-        < "$STREAM"
+        -kernel "$COMPILER"
 else
-    qemu-system-aarch64 \
+    exec qemu-system-aarch64 \
         -machine virt,virtualization=off \
         -cpu cortex-a53 \
         -m 128M \
@@ -66,6 +68,5 @@ else
         -serial stdio \
         -nic none \
         -no-reboot \
-        -kernel "$COMPILER" \
-        < "$STREAM"
+        -kernel "$COMPILER"
 fi

@@ -34,7 +34,8 @@ The resident compiler:
 4. reports the received request number;
 5. parses Gaut and emits a raw AArch64 child image into its output region;
 6. calls the Gaut module function `platform.run(address)`, whose QEMU adapter
-   wraps the lower `call_image(address)` operation;
+   installs and resolves one fixed cell record around the lower
+   `enter_image(address, tables)` operation, then removes it after return or fault;
 7. restores its own runtime and repeats from the ready marker; and
 8. on the zero terminator, requests
    machine shutdown through PSCI `SYSTEM_OFF`.
@@ -104,8 +105,8 @@ after completion fails this contract.
 - the profile `2` supervisor owns `0x47f00000` through `0x47ffffff`;
 - a profile `3` child owns `0x47e00000` through `0x47efffff`;
 - a retained profile `2` generation owns `0x47d00000` through `0x47dfffff`;
-- the supervisor output image remains in the supervisor region while executing;
-- `call_image` preserves the supervisor stack, local base, evaluation stack,
+- the supervisor output is copied into the selected code arena before execution;
+- `enter_image` preserves the supervisor stack, local base, evaluation stack,
   return stack, and request cursor across the child call, and returns the
   child's `main()` word through the Gaut `platform.run` module function; and
 - one child finishes before the next image replaces the output buffer.
@@ -125,9 +126,134 @@ copy or comparison loop, stores the returned words in locals, and derives the
 metadata addresses from them. This keeps the machine layout behind the platform
 boundary without global storage, new syntax, or per-byte function calls.
 
-These arenas prevent ordinary Gaut locals and fixed memory in a child from
-overwriting compiler state. There is still no MMU, fault containment, or
-malicious-child isolation.
+Profile-3 children execute at EL0 under MMU permissions. The same virtual data
+arena maps to the selected slot's physical arena, and copied code is readable
+and executable but not writable. Other cells, supervisor memory, translation
+tables, vectors and devices are inaccessible to EL0. Data pages cannot execute.
+The EL1 exception continuation uses a separate protected stack, never the top
+of the child's arena. A fault returns the all-ones word, removes the cell record,
+and leaves the serial supervisor ready for the following request.
+
+## Uniform cell lifecycle v0a
+
+The common `cell` module uses caller-supplied fixed 32-byte records. A record
+contains occupied state, a generation, a state version, and an image address.
+Its handle packs an eight-bit slot with the generation, so removing and
+reinstalling the same slot produces a different handle and rejects the previous
+one. Installation starts state version `1`; explicit advancement increments it;
+removal clears owned state while retaining the generation for the next reuse.
+
+The QEMU adapter holds three such records. Ordinary `platform.run` uses slot 0. It installs the compiled image, resolves the handle, invokes the existing
+`enter_image` effect, and removes the record after return or fault. The table
+lookup and lifecycle occur only at install/run/return boundaries, not inside
+the child program. Lifecycle v0a used no new effect; enforcement v0b adds one
+irreducible CPU-entry effect while preserving the grammar and primitives.
+
+The QEMU adapter maps one of the three physical slots for each entry.
+
+| Region | Virtual address | Sender (slot 0) | Owner (slot 1) | Approver (slot 2) |
+| --- | --- | --- | --- | --- |
+| Code, 256 KiB | `0x47c00000` | `0x47c00000` | `0x47900000` | `0x47500000` |
+| Data/runtime, 1 MiB | `0x47e00000` | `0x47e00000` | `0x47a00000` | `0x47600000` |
+
+The platform supplies tables at `0x47800000`, vectors at `0x47805000`, output
+buffer bounds at `0x47806000`, and a protected exception stack ending at
+`0x47808000`. Three 32-byte supervisor cell records begin there. The following
+32 bytes hold the approval requirement and one outstanding decision. These
+records start zeroed at cold boot and survive compiler rejection and re-entry.
+All are privileged-only. Normal serial execution selects slot 0;
+`platform.run_slot` verifies the same path for slot 1. Compiler-generation
+handoff continues through `call_image` with the original supervisor contract.
+Installation clears the selected data arena. Compilation clears the unused
+executable tail so a new cell cannot read the previous cell's retained bytes.
+This does not initialize function-local regions on each function invocation.
+
+Profile-3 `host.write` uses a CPU exception instead of direct device access.
+The adapter checks the complete buffer against platform-supplied data bounds
+before reading any byte; subtraction avoids address/length overflow. The
+source spelling, returned byte count, and serial output stay unchanged.
+
+## Bounded cell requests
+
+In one resident boot, send a `cell-owner-v2` frame to compile and install the
+owner in slot 1. Each `cell-request-v2` frame compiles a sender into slot 0,
+runs one synchronous exchange, then removes the sender. Each cell sees the
+same virtual addresses in its private arena. The adapter copies message words
+between these arenas while the cells are stopped.
+
+| Version 2 region | Cell virtual address | Lifetime |
+| --- | --- | --- |
+| 32-byte message | `0x47e10000` | The adapter supplies input on entry. The active cell sets request or reply fields before returning. |
+| 16-byte state | `0x47e10020` | Zeroed at installation, retained across entries of this generation, invalid on removal. |
+| Ordinary fixed memory | From `0x47e10030` | Each declaration belongs to one function invocation. Up to 917456 bytes fit. |
+
+Use `exchange.state()` to access the two state words. Use `exchange.status()`,
+`target()`, `version()` and `value()` (all in the `exchange` module) to read the
+message. The sender calls `exchange.request(owner, expected, payload)`. The
+owner calls `exchange.reply(value)`. A validated replacement starts a fresh
+generation at version 1 with cleared state. A rejected replacement source
+leaves the installed owner available.
+
+| Byte offset | Sender prepares | Owner handles | Sender receives |
+| --- | --- | --- | --- |
+| 0 | 0 | 0 | 1 accepted, 2 rejected |
+| 8 | Advertised owner handle, writable as target | Validated handle | Requested handle |
+| 16 | Advertised version, writable as expected version | Validated version | Advanced version, or 0 on rejection |
+| 24 | One request word written by sender | Request word, overwritten with reply | One reply word, or 0 on rejection |
+
+The sender's first `main()` prepares the request and returns zero to deliver it.
+The adapter checks the target generation and expected version before entering
+the owner. An absent owner advertises handle and version zero. A missing or
+stale target, stale version, or exhausted version rejects delivery. Each
+successful owner return consumes exactly one version, so a replay of the
+accepted record cannot apply twice within that generation.
+
+The owner changes its own state and returns zero to accept. A nonzero return
+or access fault retires the owner, because its private state may already have
+changed. The adapter re-enters the sender with the response. That return word
+determines the serial test verdict. A failed receive leaves an accepted owner
+change committed. A failed prepare skips delivery. The existing explicit
+`host.exit` still shuts down the guest.
+
+Commands 9 and 10 select this layout and accept ordinary profile-3 source
+records. The client adapter occupies one of the 64 source-unit slots. Earlier frames (`cell-owner` / 7 and `cell-request` / 8) keep their
+original layout, where the first fixed declaration locates the message. Both
+formats exchange the same four words, so either side can upgrade first.
+`tests/cell-exchange.sh` runs both combinations and the public counter example.
+
+## Three-cell approval
+
+Installing `cell-approver` (command 11) in slot 2 makes approval mandatory
+for direct exchanges for the rest of the boot, including legacy senders and
+replaced owners. The approver receives a copy of the validated owner handle,
+version and proposed word in its private inbox. Its `main()` returns 1 to
+approve or 0 to deny. A denial preserves both installed cells and the owner's
+version. A different return word or a fault retires the approver and revokes
+any outstanding decision. Requests then reject until a new approver is installed.
+
+| Client request | Success receipt | Effect on the owner |
+| --- | --- | --- |
+| Direct (8 or 10) | Status 1, advanced version, owner's reply | Review and apply in one exchange when approval is required. |
+| `cell-propose` (12) | Status 3, current version, proposed word | Record one approval. A valid new proposal supersedes the previous decision. |
+| `cell-apply` (13) | Status 1, advanced version, owner's reply | Apply the exact approved owner generation, version and value once. |
+
+Rejection returns status 2 and zeroes the version and reply. An altered apply
+leaves the matching approval available. Every applied change and every
+successful owner or approver replacement clears it. A rejected replacement
+source leaves the installed service and decision available. The supervisor
+uses the original proposal even if the approver edits its own copy. Authority
+to install these cells belongs to the operator of the reference serial port.
+
+## Gaut shell
+
+The host forwards a terminal line as profile 3 command 14 with the command
+word followed by the exact line bytes. A trailing CR is accepted for CRLF
+input. The guest interprets `help`, `run NAME`, `test` and `exit`. Names use
+the catalog's existing 1–64 byte module name rules. A blank line returns to
+ready. Unknown commands or missing names diagnose and return to ready.
+`run` reuses the named-source command and `test` reuses the native workspace
+test. `exit` requests guest shutdown. Host EOF sends the regular zero frame.
+The command interpreter, lookup, compilation and test verdict all run in Gaut.
 
 ## Named source storage contract
 
@@ -176,18 +302,33 @@ A delayed-input acceptance run must remain at `gaut-os: ready` with no
 measurable QEMU CPU use, then accept a request, run its child, return to ready,
 and shut down through the existing zero terminator.
 
+## Serial frame errors
+
+The receiver checks capacity before storing the header and compares the
+unsigned payload length with remaining bytes before computing the total.
+The all-zero header requests shutdown. Any other complete frame shorter than
+a command emits `gaut: invalid frame`, then `gaut-os: ready` at the next
+known boundary. A workspace command with trailing bytes uses the ordinary
+source diagnostic and recovers. A declaration exceeding the receiver capacity
+emits the frame diagnostic and ends the session through PSCI. A truncated
+in-range frame waits for its missing bytes because PL011 carries no EOF.
+`tests/serial-framing.sh` checks the exact transcripts, idle wait and wake-up.
+
 ## Current limitations
 
-A malformed serial length that cannot be safely framed and a child hardware
-fault do not yet recover. Persistent records are deliberately capped at 64,
+Interrupted in-range frames need a transport reset or bounded cancellation
+policy for deployments that accept disconnected senders.
+There is no preemptive scheduling: an infinite loop can monopolize execution.
+The explicit `host.exit` effect retains its machine-shutdown contract.
+Persistent records are deliberately capped at 64,
 each source remains capped at 32680 bytes, and the selected workspace must fit
 the existing 131072-byte request region. This catalog is not a filesystem. The
 current CFI adapter assumes the documented QEMU `virt` flash address, bank
 width, sector size, and buffered-write contract.
 
-## Later kernel boundary
+## Next application boundary
 
-After the current compiler optimization gate, Gaut OS adds explicit exception
-vectors, EL0 task isolation, an MMU-backed page allocator, timer interrupts,
-scheduling, rendering, networking, and higher-level services in that order as
-concrete programs demand them.
+An acknowledged application change currently lives in its owner's RAM. The
+next acceptance test interrupts a settings write, reboots the reference board
+and retries the same request. The last acknowledged value must survive and a
+retry must apply the change only once. See the [production milestones](ROADMAP.md#route-to-a-first-production-deployment).

@@ -31,6 +31,28 @@ fn report_test(state, result) {
   return 0;
 }
 
+fn next_request(source, capacity, catalog, state) {
+  let reading = 1;
+  let size = 0;
+  while reading {
+    reading = 0;
+    size = platform.read_request(source, capacity);
+    if size {
+      if eq(size, 16) {
+        if eq(bitor(load64(source), load64(add(source, 8))), 0) { host.exit(0); }
+      }
+      if bitor(lt(size, 24), lt(capacity, size)) { drop fail(state); }
+      if eq(eq(load64(add(source, 8)), sub(size, 16)), 0) { drop fail(state); }
+      if eq(load64(add(source, 16)), 14) {
+        if eq(eq(load64(source), 3), 0) { drop fail(state); }
+        size = shell.translate(source, size, catalog);
+        reading = eq(size, 0);
+      }
+    }
+  }
+  return size;
+}
+
 fn main() {
   memory source 131072;
   memory output 262144;
@@ -43,6 +65,11 @@ fn main() {
   let test_mode = 0;
   let fixed_point_mode = 0;
   let workspace_mode = 0;
+  let install_owner = 0;
+  let request_owner = 0;
+  let approval_command = 0;
+  let cell_command = 0;
+  let fixed_prefix = 0;
   let result = 0;
 
   store64(7955925652160733543, add(state, 65000));
@@ -51,23 +78,26 @@ fn main() {
 
   drop storage.clear(catalog_memory);
   drop storage.load_catalog(catalog_memory, source);
-  drop platform.ready();
-  input_size = host.read(0, source, 131072);
+  input_size = next_request(source, 131072, catalog_memory, state);
   while input_size {
-    if bitand(eq(input_size, 16), bitand(eq(load64(source), 0), eq(load64(add(source, 8)), 0))) {
-      host.exit(0);
-    }
-
-    if lt(input_size, 24) {
-      drop fail(state);
-    }
     command = load64(add(source, 16));
     named_run = 0;
-    test_mode = eq(command, 4);
+    install_owner = bitor(eq(command, 7), eq(command, 9));
+    request_owner = bitor(eq(command, 8), eq(command, 10));
+    approval_command = bitand(lt(10, command), lt(command, 14));
+    cell_command = bitor(bitor(install_owner, request_owner), approval_command);
+    fixed_prefix = 0;
+    if bitand(lt(8, command), lt(command, 14)) {
+      fixed_prefix = cell.exchange_prefix_size();
+    }
+    test_mode = bitor(eq(command, 4), cell_command);
     fixed_point_mode = eq(command, 5);
     workspace_mode = eq(command, 6);
 
     if workspace_mode {
+      if eq(eq(input_size, 24), 0) {
+        drop fail(state);
+      }
       if eq(load64(source), 3) {
         test_mode = 1;
       } else {
@@ -102,7 +132,7 @@ fn main() {
         named_run = 1;
       }
 
-      if bitand(eq(load64(source), 3), eq(named_run, 0)) {
+      if bitand(eq(load64(source), 3), eq(bitor(named_run, cell_command), 0)) {
         store64(4211832317539606887, add(state, 64944));
         store64(7311146929262785056, add(state, 64952));
         store8(100, add(state, 64960));
@@ -113,7 +143,21 @@ fn main() {
         received = add(received, 1);
       }
 
-      result = request.compile_request(source, input_size, output, state, fixed_point_mode);
+      result = request.compile_with_prefix(source, input_size, output, state,
+        bitor(fixed_point_mode, cell_command), fixed_prefix);
+      if install_owner {
+        result = platform.install_owner(output);
+      }
+      if request_owner {
+        result = platform.request_owner(output);
+      }
+      if approval_command {
+        if eq(command, 11) {
+          result = platform.install_approver(output);
+        } else {
+          result = platform.exchange_owner(output, command);
+        }
+      }
       if test_mode {
         drop report_test(state, result);
       }
@@ -122,8 +166,7 @@ fn main() {
         drop report_test(state, result);
       }
     }
-    drop platform.ready();
-    input_size = host.read(0, source, 131072);
+    input_size = next_request(source, 131072, catalog_memory, state);
   }
 
   return 0;

@@ -1,0 +1,12 @@
+fn main() {
+  memory data 917504;
+  # Probe installation clearing; this is not per-function initialization.
+  let previous_owner = load64(0x47e80000);
+  previous_owner = bitor(previous_owner, host.write(1, 0x47f00000, 0));
+  # The top of the cell arena must never hold the OS exception continuation.
+  store64(0xffffffffffffffff, 0x47efff60);
+  store64(0xffffffffffffffff, 0x47effff8);
+  store64(42, data);
+  store64(84, add(data, 917496));
+  return bitor(previous_owner, sub(add(load64(data), load64(add(data, 917496))), 126));
+}

@@ -1,0 +1,4 @@
+fn main() {
+  host.exit(2);
+  return 0;
+}

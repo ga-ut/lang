@@ -1,0 +1,37 @@
+# ABI supplied only when a build requests version 2 of the cell exchange.
+fn record() {
+  return 0x47e10000;
+}
+
+fn state() {
+  return add(record(), 32);
+}
+
+fn status() {
+  return load64(record());
+}
+
+fn target() {
+  return load64(add(record(), 8));
+}
+
+fn version() {
+  return load64(add(record(), 16));
+}
+
+fn value() {
+  return load64(add(record(), 24));
+}
+
+fn request(owner, expected, payload) {
+  let message = record();
+  store64(owner, add(message, 8));
+  store64(expected, add(message, 16));
+  store64(payload, add(message, 24));
+  return 0;
+}
+
+fn reply(payload) {
+  store64(payload, add(record(), 24));
+  return 0;
+}

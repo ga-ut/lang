@@ -1,0 +1,4 @@
+fn main() {
+  store8(99, 0x47a00000);
+  return 0;
+}

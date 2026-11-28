@@ -1,0 +1,4 @@
+# Approve increments up to ten. The supervisor keeps the requested value.
+fn main() {
+  return lt(exchange.value(), 11);
+}
