@@ -1,0 +1,143 @@
+fn image() {
+  let file = io.env(text.image_env());
+  if eq(load8(file), 0) { file = text.image(); }
+  return file;
+}
+
+fn flash_file(file) {
+  let i = 0;
+  while load8(add(file, i)) {
+    if eq(load8(add(file, i)), 44) { drop io.fatal(text.flash_error(), file); }
+    i = add(i, 1);
+  }
+  let fd = io.open(file, 0xa02);
+  if eq(fd, sub(0, 17)) {} else {
+    drop io.checked(fd, file);
+    drop io.checked(io.syscall(201, fd, 67108864, 0, 0, 0, 0), file);
+    drop io.close(fd);
+  }
+  if eq(eq(io.file_size(file), 67108864), 0) { drop io.fatal(text.flash_error(), file); }
+  return 0;
+}
+
+fn start(kernel, flash, input, output) {
+  memory args 224;
+  memory drive 1200;
+  let index = 3;
+  drop process.put(args, 0, text.qemu());
+  drop process.put(args, 1, text.machine());
+  drop process.put(args, 2, text.virt());
+  if load8(flash) {
+    drop flash_file(flash);
+    drop io.join(drive, 1200, text.flash_file(), flash);
+    drop io.join(drive, 1200, drive, text.flash_node());
+    drop process.put(args, 2, text.flash_machine());
+    drop process.put(args, 3, text.blockdev());
+    drop process.put(args, 4, drive);
+    drop process.put(args, 5, text.blockdev());
+    drop process.put(args, 6, text.flash_raw());
+    index = 7;
+  }
+  drop process.put(args, index, text.cpu());
+  drop process.put(args, add(index, 1), text.cortex());
+  drop process.put(args, add(index, 2), text.mem());
+  drop process.put(args, add(index, 3), text.ram());
+  drop process.put(args, add(index, 4), text.display());
+  drop process.put(args, add(index, 5), text.none());
+  drop process.put(args, add(index, 6), text.monitor());
+  drop process.put(args, add(index, 7), text.none());
+  drop process.put(args, add(index, 8), text.serial());
+  drop process.put(args, add(index, 9), text.stdio());
+  drop process.put(args, add(index, 10), text.nic());
+  drop process.put(args, add(index, 11), text.none());
+  drop process.put(args, add(index, 12), text.reboot());
+  drop process.put(args, add(index, 13), text.kernel());
+  drop process.put(args, add(index, 14), kernel);
+  return process.spawn(args, input, output);
+}
+
+fn boot(kernel, flash, input, output) {
+  let status = process.wait(start(kernel, flash, input, output));
+  if status { drop io.fatal(text.process_error(), kernel); }
+  return 0;
+}
+
+fn checked_boot(kernel, flash, input, output) {
+  return process.bounded_wait(start(kernel, flash, input, output));
+}
+
+fn shutdown(fd) {
+  memory ending 16;
+  store64(0, ending);
+  store64(0, add(ending, 8));
+  return io.write(fd, ending, 16);
+}
+
+fn artifact(kernel, frame, size, serial) {
+  let input = process.spool();
+  let output = process.spool();
+  drop io.write(input, frame, size);
+  drop shutdown(input);
+  drop io.seek(input, 0);
+  drop checked_boot(kernel, text.empty(), input, output);
+  drop io.close(input);
+  drop io.seek(output, 0);
+  let bytes = io.read(output, serial, 262175);
+  drop io.close(output);
+  let marker = io.length(text.ready());
+  let result = 0;
+  if lt(mul(marker, 2), bytes) {
+    result = sub(bytes, mul(marker, 2));
+    if bitor(lt(262144, result), bitand(result, 4095)) { result = 0; }
+    if result {
+      if eq(bitand(io.same(serial, text.ready(), marker),
+          io.same(add(add(serial, marker), result), text.ready(), marker)), 0) { result = 0; }
+    }
+  }
+  if result {
+    let payload = add(serial, marker);
+    if eq(load64(frame), 1) { if eq(eq(load32(payload), 0x464c457f), 0) { result = 0; } }
+    if eq(load64(frame), 4) { if eq(eq(load32(payload), 0xfeedfacf), 0) { result = 0; } }
+  }
+  return result;
+}
+
+fn save(target, data, size, executable) {
+  memory staged 1024;
+  memory digits 32;
+  drop io.join(staged, 1024, target, text.temp_suffix());
+  drop io.join(staged, 1024, staged, io.decimal(digits, io.syscall(20, 0, 0, 0, 0, 0, 0)));
+  let fd = io.checked(io.open(staged, 0xa02), staged);
+  drop io.write(fd, data, size);
+  if executable { drop io.checked(io.syscall(124, fd, 493, 0, 0, 0, 0), staged); }
+  drop io.close(fd);
+  let status = 0;
+  if executable {
+    memory args 56;
+    drop process.put(args, 0, text.codesign());
+    drop process.put(args, 1, text.sign());
+    drop process.put(args, 2, text.dash());
+    drop process.put(args, 3, text.identifier());
+    drop process.put(args, 4, text.tool_id());
+    drop process.put(args, 5, staged);
+    status = process.wait(process.spawn(args, 0, 1));
+  }
+  if eq(status, 0) { status = io.syscall(128, staged, target, 0, 0, 0, 0); }
+  if status {
+    drop io.syscall(10, staged, 0, 0, 0, 0, 0);
+    drop io.fatal(text.file_error(), target);
+  }
+  return 0;
+}
+
+fn build(kernel, profile, source, output, frame, serial) {
+  if eq(bitor(io.equal(profile, text.macos()),
+      bitor(io.equal(profile, text.linux()), io.equal(profile, text.os()))), 0) {
+    drop io.fatal(text.unknown_mode(), profile);
+  }
+  let size = requests.encode(frame, profile, source);
+  let bytes = artifact(kernel, frame, size, serial);
+  if eq(bytes, 0) { drop io.fatal(text.artifact_error(), source); }
+  drop save(output, add(serial, io.length(text.ready())), bytes, io.equal(profile, text.macos()));
+  return bytes;
+}

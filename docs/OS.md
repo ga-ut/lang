@@ -18,7 +18,7 @@ QEMU is a replaceable hardware model, not part of Gaut semantics.
 ## Current compile-and-run flow
 
 `dist/gaut-os.img` is the readable Gaut compiler built with external profile
-`2`. `os/run.sh` sends consecutive profile `3` child requests through PL011
+`2`. `dist/gaut-host run` sends consecutive profile `3` child requests through PL011
 serial input and terminates the bounded session with sixteen zero bytes. Each
 request contains its profile ID, remaining payload length, command ID, and
 command payload. An immediate build payload contains the source-unit count and

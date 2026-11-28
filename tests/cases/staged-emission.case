@@ -1,0 +1,63 @@
+# A large dead body leaves the ELF identical. The reachable image crosses its bound at 5040 statements.
+begin	linux
+source	app
+line	fn main() { return 0; }
+end-source	24
+emit
+artifact	clean
+
+begin	linux
+source	app
+line	fn main() { return 0; }
+end-source	24
+source	dead
+line	fn unused() {
+repeat	5040	drop add(add(1,1),1);
+line	return 0;
+line	}
+end-source	105866
+emit
+artifact	with-dead-code
+
+begin	test
+source	app
+line	fn main() { return 0; }
+end-source	24
+source	dead
+line	fn unused() {
+repeat	5040	drop add(add(1,1),1);
+line	return 0;
+line	}
+end-source	105866
+emit
+begin	test
+source	reachable_at_limit
+line	fn main() {
+repeat	5039	drop add(add(1,1),1);
+line	  return 0;
+line	}
+end-source	105845
+emit
+begin	test
+source	large_reachable
+line	fn main() {
+repeat	5040	drop add(add(1,1),1);
+line	  return 0;
+line	}
+end-source	105866
+emit
+begin	test
+source	success
+line	fn main() { return 0; }
+end-source	24
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+same	clean	with-dead-code
+size	with-dead-code	4096

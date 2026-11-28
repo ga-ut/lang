@@ -1,0 +1,18 @@
+# Store, execute, replace and reject sources while retaining an executable catalog.
+request	store	os/examples/work.gaut
+request	run	work
+request	store	tests/fixtures/replacement/work.gaut
+request	run	work
+request	store	tests/fixtures/bad.gaut
+request	run	bad
+request	run	work
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored work\ngaut-os: ready\n
+expect	gaut-os: child 1\ngaut-os: ready\n
+expect	gaut-os: stored work\ngaut-os: ready\n
+expect	gaut-os: child 2\ngaut-os: ready\n
+expect	gaut-os: stored bad\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: child 2\ngaut-os: ready\n
+boot

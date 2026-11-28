@@ -1,0 +1,18 @@
+# Exercise the fixed-slot contract in a kernel and repeat pass, fail, pass as resident children.
+request	gaut-os	tests/fixtures/cell-lifecycle/app.gaut
+artifact	lifecycle
+
+kernel	lifecycle
+expect	cell lifecycle ok\n
+boot
+
+kernel	resident
+request	test	tests/fixtures/native-test/success.gaut
+request	test	tests/fixtures/native-test/failure.gaut
+request	test	tests/fixtures/native-test/success.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+boot

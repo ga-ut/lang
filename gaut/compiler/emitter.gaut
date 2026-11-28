@@ -230,11 +230,43 @@ fn emit_host_call(state, number, outputs) {
   drop emit_pop(state, 2);
   drop emit_pop(state, 1);
   drop emit_pop(state, 0);
-  drop emit_move(state, 8, number);
-  drop emit_word(state, 0xd4000001);
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emit_move(state, 16, sub(number, 60));
+    drop emit_word(state, 0xd4001001);
+    drop emit_word(state, 0xda803400);
+  } else {
+    drop emit_move(state, 8, number);
+    drop emit_word(state, 0xd4000001);
+  }
   if outputs {
     drop pending_set(state, 3, 0);
   }
+  return 0;
+}
+
+fn emit_host_exit(state) {
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emit_move(state, 16, 1);
+    drop emit_word(state, 0xd4001001);
+  } else {
+    drop emit_move(state, 8, 93);
+    drop emit_word(state, 0xd4000001);
+  }
+  return 0;
+}
+
+fn emit_darwin_trap(state) {
+  # x9 retains the caller's buffer across svc. Darwin returns a second word in x1.
+  drop emit_pop(state, 9);
+  drop emit_pop(state, 16);
+  drop emit_word(state, 0xa9400520);
+  drop emit_word(state, 0xa9410d22);
+  drop emit_word(state, 0xa9421524);
+  drop emit_word(state, 0xd4001001);
+  # cneg x0, x0, cs normalizes Darwin's carry/errno result.
+  drop emit_word(state, 0xda803400);
+  drop emit_word(state, 0xf9000521);
+  drop pending_set(state, 3, 0);
   return 0;
 }
 
@@ -637,6 +669,87 @@ fn write_header(state) {
   return 0;
 }
 
+# Mach-O 64-bit load commands. The first page is cleared for each build.
+fn macho_segment(command, name_low, name_high, address, size, offset, bytes, access, sections) {
+  store32(25, command);
+  store32(add(72, mul(sections, 80)), add(command, 4));
+  store64(name_low, add(command, 8));
+  store64(name_high, add(command, 16));
+  store64(address, add(command, 24));
+  store64(size, add(command, 32));
+  store64(offset, add(command, 40));
+  store64(bytes, add(command, 48));
+  store32(access, add(command, 56));
+  store32(access, add(command, 60));
+  store32(sections, add(command, 64));
+  return 0;
+}
+
+fn write_macho(output, text_size) {
+  let cursor = output;
+  let base = 0x100000000;
+  while lt(cursor, add(output, 16384)) {
+    store64(0, cursor);
+    cursor = add(cursor, 8);
+  }
+  store32(0xfeedfacf, output);
+  store32(0x100000c, add(output, 4));
+  store32(2, add(output, 12));
+  store32(8, add(output, 16));
+  store32(456, add(output, 20));
+  store32(0x200085, add(output, 24));
+
+  drop macho_segment(add(output, 32), 0x455a454741505f5f, 0x4f52, 0, base, 0, 0, 0, 0);
+  drop macho_segment(add(output, 104), 0x545845545f5f, 0, base, text_size, 0, text_size, 5, 1);
+  cursor = add(output, 176);
+  store64(0x747865745f5f, cursor);
+  store64(0x545845545f5f, add(cursor, 16));
+  store64(add(base, 16384), add(cursor, 32));
+  store64(sub(text_size, 16384), add(cursor, 40));
+  store32(16384, add(cursor, 48));
+  store32(2, add(cursor, 52));
+  store32(0x80000400, add(cursor, 64));
+  drop macho_segment(add(output, 256), 0x44454b4e494c5f5f, 0x5449, add(base, text_size), 16384, text_size, 4096, 1, 0);
+
+  cursor = add(output, 328);
+  store32(14, cursor);
+  store32(32, add(cursor, 4));
+  store32(12, add(cursor, 8));
+  cursor = add(cursor, 12);
+  store32(0x7273752f, cursor);
+  store32(0x62696c2f, add(cursor, 4));
+  store32(0x6c79642f, add(cursor, 8));
+  store8(100, add(cursor, 12));
+  cursor = add(output, 360);
+  store32(0x80000028, cursor);
+  store32(24, add(cursor, 4));
+  store64(16384, add(cursor, 8));
+  cursor = add(output, 384);
+  store32(12, cursor);
+  store32(56, add(cursor, 4));
+  store32(24, add(cursor, 8));
+  store32(0x10000, add(cursor, 16));
+  store32(0x10000, add(cursor, 20));
+  cursor = add(cursor, 24);
+  store64(0x62696c2f7273752f, add(cursor, 0));
+  store64(0x7473795362696c2f, add(cursor, 8));
+  store64(0x6c79642e422e6d65, add(cursor, 16));
+  store64(0x6269, add(cursor, 24));
+  cursor = add(output, 440);
+  store32(0x32, cursor);
+  store32(24, add(cursor, 4));
+  store32(1, add(cursor, 8));
+  store32(0xb0000, add(cursor, 12));
+  store32(0xb0000, add(cursor, 16));
+  cursor = add(output, 464);
+  store32(2, cursor);
+  store32(24, add(cursor, 4));
+  store32(text_size, add(cursor, 8));
+  store32(text_size, add(cursor, 16));
+  store32(4096, add(cursor, 20));
+  return 0;
+}
+
 fn emit_entry(state, platform) {
   let entry_call = 0;
 
@@ -670,17 +783,29 @@ fn emit_entry(state, platform) {
       drop emit_move(state, 8, 0);
       drop emit_word(state, 0xd4000001);
     } else {
-      drop write_header(state);
-      drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 120));
+      if eq(platform, 3) {
+        drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 16384));
+      } else {
+        drop write_header(state);
+        drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 120));
+      }
       drop compiler.state_set(state, 16, compiler.state_get(state, 152));
+      if eq(platform, 3) {
+        # Preserve dyld's LC_MAIN arguments outside the Gaut arena.
+        drop emit_word(state, 0xd10083ff);
+        drop emit_word(state, 0x910003f8);
+        drop emit_word(state, 0xa9000700);
+        # adr x3, image + 1024 (the instruction is at image + 16396).
+        drop emit_word(state, 0x10fe1fa3);
+        drop emit_word(state, 0xa9010f02);
+      }
       drop emit_word(state, 0xd14403ff);
       drop emit_word(state, 0x910003f3);
       drop emit_word(state, 0x91400bf4);
       drop emit_word(state, 0x914007f5);
       entry_call = emit_word(state, 0x94000000);
       drop emit_pop(state, 0);
-      drop emit_move(state, 8, 93);
-      drop emit_word(state, 0xd4000001);
+      drop emit_host_exit(state);
     }
   }
 

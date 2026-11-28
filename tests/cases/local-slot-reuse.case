@@ -1,0 +1,76 @@
+# Check sibling slot reuse, caller preservation, active-chain overflow and cycle rejection.
+begin	test
+source	reuse
+line	fn main() {
+line	  return sub(add(add(first(), second()), third()), 6);
+line	}
+line	fn first() {
+range	0	1	199	  let first% = 0;\n
+line	  let first199 = 1;
+line	  return first199;
+line	}
+line	fn second() {
+range	0	1	199	  let second% = 0;\n
+line	  let second199 = 2;
+line	  return second199;
+line	}
+line	fn third() {
+range	0	1	199	  let third% = 0;\n
+line	  let third199 = 3;
+line	  return third199;
+line	}
+end-source
+emit
+begin	test
+source	preserve
+line	fn main() {
+range	0	1	255	  let main% = 0;\n
+line	  let main255 = 7;
+line	  drop child();
+line	  return sub(main255, 7);
+line	}
+line	fn child() {
+range	0	1	255	  let child% = 0;\n
+line	  let child255 = 9;
+line	  return child255;
+line	}
+end-source
+emit
+begin	test
+source	over
+line	fn main() {
+range	0	1	256	  let main% = 0;\n
+line	  drop child();
+line	  return main255;
+line	}
+line	fn child() {
+range	0	1	256	  let child% = 0;\n
+line	  drop grandchild();
+line	  return child255;
+line	}
+line	fn grandchild() {
+line	  let extra = 0;
+line	  return extra;
+line	}
+end-source
+emit
+begin	test
+source	cycle
+line	fn main() { return first(); }
+line	fn first() { return second(); }
+line	fn second() { return first(); }
+end-source
+emit
+begin	test
+source	success
+line	fn main() { return 0; }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

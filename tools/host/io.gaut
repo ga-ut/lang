@@ -1,0 +1,179 @@
+# Byte operations and Darwin descriptor I/O for the repository driver.
+fn length(value) {
+  let size = 0;
+  while load8(add(value, size)) { size = add(size, 1); }
+  return size;
+}
+
+fn same(left, right, size) {
+  let i = 0;
+  let matches = 1;
+  while bitand(matches, lt(i, size)) {
+    matches = eq(load8(add(left, i)), load8(add(right, i)));
+    i = add(i, 1);
+  }
+  return matches;
+}
+
+fn equal(left, right) {
+  let n = length(left);
+  let matches = 0;
+  if eq(n, length(right)) { matches = same(left, right, n); }
+  return matches;
+}
+
+fn copy(out, data, size) {
+  let i = 0;
+  while lt(i, size) {
+    store8(load8(add(data, i)), add(out, i));
+    i = add(i, 1);
+  }
+  return add(out, size);
+}
+
+fn write(fd, data, size) {
+  let n = 0;
+  while size {
+    n = host.write(fd, data, size);
+    if eq(n, sub(0, 4)) { n = 0; } else {
+      if bitor(eq(n, 0), lt(size, n)) { host.exit(1); }
+    }
+    size = sub(size, n);
+    data = add(data, n);
+  }
+  return 0;
+}
+
+fn print(fd, value) { return write(fd, value, length(value)); }
+
+fn fatal(message, detail) {
+  drop print(2, text.failed());
+  drop print(2, message);
+  if load8(detail) { drop print(2, text.space()); drop print(2, detail); }
+  drop print(2, text.newline());
+  host.exit(1);
+  return 0;
+}
+
+fn join(out, capacity, left, right) {
+  let a = length(left);
+  let b = length(right);
+  if lt(capacity, add(add(a, b), 1)) { drop fatal(text.path_error(), left); }
+  drop copy(out, left, a);
+  drop copy(add(out, a), right, add(b, 1));
+  return out;
+}
+
+fn decimal(out, number) {
+  # Divide by ten using long division to cover the full unsigned word.
+  memory reverse 24;
+  let digits = 0;
+  let more = 1;
+  while more {
+    let bit = 64;
+    let quotient = 0;
+    let remainder = 0;
+    while bit {
+      bit = sub(bit, 1);
+      remainder = bitor(shl(remainder, 1), bitand(shr(number, bit), 1));
+      if lt(9, remainder) {
+        remainder = sub(remainder, 10);
+        quotient = bitor(quotient, shl(1, bit));
+      }
+    }
+    store8(add(48, remainder), add(reverse, digits));
+    digits = add(digits, 1);
+    number = quotient;
+    more = lt(0, number);
+  }
+  let i = 0;
+  while lt(i, digits) {
+    store8(load8(add(reverse, sub(sub(digits, 1), i))), add(out, i));
+    i = add(i, 1);
+  }
+  store8(0, add(out, digits));
+  return out;
+}
+
+fn syscall(id, first, second, third, fourth, fifth, sixth) {
+  memory arguments 48;
+  store64(first, arguments);
+  store64(second, add(arguments, 8));
+  store64(third, add(arguments, 16));
+  store64(fourth, add(arguments, 24));
+  store64(fifth, add(arguments, 32));
+  store64(sixth, add(arguments, 40));
+  return host.trap(id, arguments);
+}
+
+fn error(value) { return lt(0xfffffffffffff000, value); }
+fn checked(value, path) {
+  if error(value) { drop fatal(text.file_error(), path); }
+  return value;
+}
+fn open(path, flags) { return syscall(5, path, bitor(flags, 0x1000000), 384, 0, 0, 0); }
+fn close(fd) { return checked(syscall(6, fd, 0, 0, 0, 0, 0), text.empty()); }
+fn seek(fd, offset) { return checked(syscall(199, fd, offset, 0, 0, 0, 0), text.empty()); }
+
+fn read(fd, out, capacity) {
+  let total = 0;
+  let more = 1;
+  while bitand(more, lt(total, capacity)) {
+    let n = host.read(fd, add(out, total), sub(capacity, total));
+    if eq(n, sub(0, 4)) {} else {
+      drop checked(n, text.empty());
+      total = add(total, n);
+      more = lt(0, n);
+    }
+  }
+  return total;
+}
+
+fn file(path, out, capacity) {
+  let fd = checked(open(path, 0), path);
+  let n = read(fd, out, capacity);
+  drop close(fd);
+  return n;
+}
+
+fn mode(path, follow) {
+  memory info 160;
+  let kind = 0;
+  let number = 340;
+  if follow { number = 338; }
+  let result = syscall(number, path, info, 0, 0, 0, 0);
+  if eq(result, 0) { kind = bitand(load32(add(info, 4)), 0xf000); }
+  return kind;
+}
+
+fn file_size(path) {
+  memory info 160;
+  drop checked(syscall(338, path, info, 0, 0, 0, 0), path);
+  return load64(add(info, 96));
+}
+
+fn arg(index) {
+  let value = text.empty();
+  if lt(index, load64(host.startup())) {
+    value = load64(add(load64(add(host.startup(), 8)), mul(index, 8)));
+  }
+  return value;
+}
+
+fn env(key) {
+  let entry = load64(add(host.startup(), 16));
+  let size = length(key);
+  let value = text.empty();
+  let found = 0;
+  while bitand(lt(0, load64(entry)), eq(found, 0)) {
+    let item = load64(entry);
+    if lt(size, length(item)) {
+      if bitand(same(item, key, size), eq(load8(add(item, size)), 61)) {
+        value = add(add(item, size), 1);
+        found = 1;
+      }
+    }
+    entry = add(entry, 8);
+  }
+  return value;
+}

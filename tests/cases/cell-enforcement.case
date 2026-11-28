@@ -1,0 +1,170 @@
+# Use the existing isolation fixtures and execute a healthy cell after each rejected access.
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-other.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/read-other.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-code.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/output-other.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/output-wrap.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-tables.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-vectors.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-context.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-device.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/execute-data.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/execute-supervisor.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/cross-boundary.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/read-byte.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	test
+file	app	tests/fixtures/cell-enforcement/write-byte.gaut
+emit
+request	test	tests/fixtures/cell-enforcement/own.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	gaut-os
+file	app	tests/fixtures/cell-enforcement/supervisor.gaut
+source	compiler
+prefix	gaut/compiler/compiler.gaut
+end-source
+file	emitter	gaut/compiler/emitter.gaut
+file	lexer	gaut/compiler/lexer.gaut
+file	parser	gaut/compiler/parser.gaut
+file	request	gaut/compiler/request.gaut
+file	shell	gaut/compiler/shell.gaut
+file	storage	gaut/compiler/storage.gaut
+file	symbols	gaut/compiler/symbols.gaut
+emit
+artifact	supervisor
+
+kernel	supervisor
+begin	gaut-child
+file	app	tests/fixtures/cell-enforcement/write-other.gaut
+emit
+request	gaut-child	tests/fixtures/cell-enforcement/own.gaut
+expect	cell ownership ok
+boot
+
+kernel	resident
+request	gaut-child	tests/fixtures/cell-enforcement/exit.gaut
+request	gaut-child	tests/fixtures/cell-enforcement/own.gaut
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\n
+boot

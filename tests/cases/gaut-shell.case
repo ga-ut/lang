@@ -1,0 +1,30 @@
+# Transport boundary with a 64-byte name, CRLF and an unterminated final command.
+expect	gaut-os: ready\n
+expect	gaut-os: stored abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl\n
+expect	gaut-os: ready\n
+expect	gaut-os: ready\n
+expect	run NAME | test | help | exit\n
+expect	gaut-os: ready\n
+expect	gaut-shell: unknown command\n
+expect	gaut-os: ready\n
+expect	gaut-shell: unknown source\n
+expect	gaut-os: ready\n
+expect	gaut-shell: unknown command\n
+expect	gaut-os: ready\n
+expect	gaut-os: child 1\n
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\n
+expect	gaut-os: child 1\n
+expect	gaut-os: test passed\n
+expect	gaut-os: ready\n
+terminal	\nhelp\r\nunknown\nrun missing\nrun abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklx\nrun abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl\ntest\nexit\n	os/examples/work.gaut	abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl.gaut
+
+expect	gaut-os: ready\n
+expect	gaut: invalid source\n
+expect	gaut-os: ready\n
+expect	run NAME | test | help | exit\n
+expect	gaut-os: ready\n
+terminal	test\nhelp	-	-
+
+expect	gaut-os: ready\n
+terminal	exit\nhelp\n	-	-

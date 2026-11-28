@@ -327,7 +327,7 @@ the approval protocol are described in [the OS contract](OS.md#three-cell-approv
 Profile `1` selects the current AArch64 Linux static ELF adapter. Profile `2`
 selects the current AArch64 QEMU virt boot-image adapter. Profile `3` selects
 the returnable Gaut OS child-image adapter when a stored or immediate source is
-run; it is not a standalone boot image. These IDs belong to the compiler
+run. Profile `4` selects the Apple Silicon Mach-O host adapter. These IDs belong to the compiler
 request protocol, not the language inventory. A command `1` request contains
 between one and 64 units. Every request occupies at most 131072 bytes and
 contains no trailing bytes.
@@ -484,9 +484,22 @@ A compiler conforms only after all of these pass:
 ## 14. Current implementation boundary
 
 The source units in `gaut/compiler/` implement this grammar and directly emit
-a static AArch64 Linux ELF or an explicit QEMU `virt` raw image selected by the
-external build profile. The resident compiler accepts consecutive returnable
+static AArch64 Linux ELF, QEMU `virt` boot and child images, and Apple Silicon
+Mach-O selected by the external build profile. The resident compiler accepts consecutive returnable
 children with non-overlapping compiler and child arenas and can hand control to
 one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
 source units without adding module or import syntax.
+
+### Apple Silicon host programs
+
+External profile `4` builds a position-independent AArch64 macOS executable.
+The host adapter uses the existing word grammar. Only this profile binds
+`host.startup()` and `host.trap(number, arguments)`. An externally supplied module named
+`host` takes precedence for these two names in every unit order. Startup provides four
+words holding argc, argv, envp and the address of 15360 read-only application
+bytes in the Mach-O header page. The packager can fill those bytes before
+ad-hoc signing. The trap takes a buffer of six argument words, writes the
+secondary result to the second word, and returns the primary word or negated
+Darwin errno. The host adapter owns file and process policy. The resident
+compiler and the Linux ELF keep their own entry and dependency contracts.

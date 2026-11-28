@@ -1,0 +1,344 @@
+# Tab-separated fixture records point into the caller's mutable line.
+fn fields(line, vector) {
+  let count = 1;
+  let cursor = line;
+  store64(line, vector);
+  while load8(cursor) {
+    if eq(load8(cursor), 9) {
+      if eq(count, 12) { drop io.fatal(text.case_error(), line); }
+      store8(0, cursor);
+      store64(add(cursor, 1), add(vector, mul(count, 8)));
+      count = add(count, 1);
+    }
+    cursor = add(cursor, 1);
+  }
+  return count;
+}
+
+fn opcode(command) {
+  let word = text.actions();
+  let index = 1;
+  let result = 0;
+  let n = io.length(command);
+  while bitand(lt(0, load8(word)), eq(result, 0)) {
+    let end = word;
+    while eq(eq(load8(end), 10), 0) { end = add(end, 1); }
+    if eq(sub(end, word), n) { if io.same(word, command, n) { result = index; } }
+    word = add(end, 1);
+    index = add(index, 1);
+  }
+  if eq(result, 0) { drop io.fatal(text.case_error(), command); }
+  return result;
+}
+
+fn in_dir(out, dir, name) {
+  let n = io.length(name);
+  let invalid = bitor(eq(n, 0), io.equal(name, text.dot()));
+  if eq(n, 2) { invalid = bitor(invalid, bitand(eq(load8(name), 46), eq(load8(add(name, 1)), 46))); }
+  let i = 0;
+  while lt(i, n) { invalid = bitor(invalid, eq(load8(add(name, i)), 47)); i = add(i, 1); }
+  if invalid { drop io.fatal(text.path_error(), name); }
+  drop io.join(out, 1024, dir, text.slash());
+  return io.join(out, 1024, out, name);
+}
+
+fn literal(dest, used, value, maximum) {
+  let i = 0;
+  while load8(add(value, i)) {
+    let byte = load8(add(value, i));
+    if eq(byte, 92) {
+      i = add(i, 1);
+      byte = load8(add(value, i));
+      if eq(byte, 110) { byte = 10; } else {
+        if eq(byte, 116) { byte = 9; } else {
+          if eq(byte, 114) { byte = 13; } else { if eq(eq(byte, 92), 0) { drop io.fatal(text.case_error(), value); } }
+        }
+      }
+    }
+    if eq(used, maximum) { drop io.fatal(text.overflow(), value); }
+    store8(byte, add(dest, used));
+    used = add(used, 1);
+    i = add(i, 1);
+  }
+  return used;
+}
+
+fn pattern(dest, used, template, index) {
+  memory digits 24;
+  let i = 0;
+  while load8(add(template, i)) {
+    let byte = load8(add(template, i));
+    if bitor(eq(byte, 37), eq(byte, 94)) {
+      let v = index;
+      if eq(byte, 94) { v = add(v, 1); }
+      drop io.decimal(digits, v);
+      used = packaging.append(dest, used, digits, io.length(digits), 131072);
+    } else {
+      if eq(byte, 92) {
+        i = add(i, 1);
+        byte = load8(add(template, i));
+        if eq(byte, 110) { byte = 10; } else { drop io.fatal(text.case_error(), template); }
+      }
+      used = requests.capacity(used, 1);
+      store8(byte, add(dest, sub(used, 1)));
+    }
+    i = add(i, 1);
+  }
+  return used;
+}
+
+fn receipt(frame, used, vector) {
+  let source = text.receipt_lines();
+  let field = 1;
+  while load8(source) {
+    if eq(load8(source), 37) {
+      let value = load64(add(vector, mul(field, 8)));
+      used = packaging.append(frame, used, value, io.length(value), 131072);
+      field = add(field, 1);
+    } else {
+      used = requests.capacity(used, 1);
+      store8(load8(source), add(frame, sub(used, 1)));
+    }
+    source = add(source, 1);
+  }
+  return used;
+}
+
+fn match(serial, n, expected, length, case_path) {
+  if eq(bitand(eq(n, length), io.same(serial, expected, length)), 0) {
+    drop io.write(2, serial, n);
+    drop io.fatal(text.case_error(), case_path);
+  }
+  return 0;
+}
+
+fn pair(command, left, right) {
+  memory args 32;
+  drop process.put(args, 0, command);
+  drop process.put(args, 1, left);
+  drop process.put(args, 2, right);
+  return process.run(args, 0, 1);
+}
+
+fn metrics(expected, program) {
+  memory data 1024;
+  let count = io.file(text.metrics_file(), data, 1023);
+  store8(0, add(data, count));
+  let i = 0;
+  let n = io.length(program);
+  let used = 0;
+  while lt(i, count) {
+    let start = i;
+    while bitand(lt(i, count), eq(eq(load8(add(data, i)), 10), 0)) { i = add(i, 1); }
+    if lt(n, sub(i, start)) {
+      if bitand(io.same(add(data, start), program, n), eq(load8(add(add(data, start), n)), 9)) {
+        used = sub(sub(i, start), n);
+        drop io.copy(expected, add(add(add(data, start), n), 1), used);
+      }
+    }
+    i = add(i, 1);
+  }
+  if eq(used, 0) { drop io.fatal(text.case_error(), program); }
+  return used;
+}
+
+fn stack_verdict(data, bytes) {
+  let valid = bitand(lt(5, bytes), eq(load8(data), 49));
+  let cursor = 1;
+  let fields_left = 2;
+  while bitand(valid, lt(0, fields_left)) {
+    valid = eq(load8(add(data, cursor)), 9);
+    cursor = add(cursor, 1);
+    let start = cursor;
+    while bitand(lt(cursor, bytes), bitand(lt(47, load8(add(data, cursor))), lt(load8(add(data, cursor)), 58))) {
+      cursor = add(cursor, 1);
+    }
+    valid = bitand(valid, lt(start, cursor));
+    fields_left = sub(fields_left, 1);
+  }
+  return bitand(valid, bitand(eq(add(cursor, 1), bytes), eq(load8(add(data, cursor)), 10)));
+}
+
+fn check(case_path, dir, frame, serial) {
+  memory script 32769;
+  memory vector 96;
+  memory expected 8192;
+  memory kernel 1024;
+  memory flash 1024;
+  memory path 1024;
+  memory other 1024;
+  let bytes = io.file(case_path, script, 32769);
+  if lt(32767, bytes) { drop io.fatal(text.overflow(), case_path); }
+  store8(0, add(script, bytes));
+  drop io.join(kernel, 1024, machine.image(), text.empty());
+  store8(0, flash);
+  let stream = process.spool();
+  let offset = 0;
+  let used = 0;
+  let adapter = 0;
+  let source_header = 0;
+  let source_start = 0;
+  let expected_size = 0;
+  let stack_check = 0;
+  let assertions = 0;
+  while lt(offset, bytes) {
+    let line = add(script, offset);
+    while bitand(lt(offset, bytes), eq(eq(load8(add(script, offset)), 10), 0)) { offset = add(offset, 1); }
+    store8(0, add(script, offset));
+    offset = add(offset, 1);
+    if bitand(lt(0, load8(line)), eq(eq(load8(line), 35), 0)) {
+      let arity = fields(line, vector);
+      let op = opcode(line);
+      let required = sub(load8(add(text.case_arities(), sub(op, 1))), 48);
+      if eq(eq(arity, required), 0) {
+        if eq(bitand(eq(op, 8), eq(arity, 1)), 0) { drop io.fatal(text.case_error(), line); }
+      }
+      if bitor(bitor(eq(op, 12), eq(op, 25)), bitor(eq(op, 26), bitand(lt(26, op), lt(op, 30)))) {
+        assertions = add(assertions, 1);
+      }
+      if bitor(eq(op, 13), eq(op, 23)) { assertions = add(assertions, 1); }
+      let a = load64(add(vector, 8));
+      let b = load64(add(vector, 16));
+      if eq(op, 1) { # request using the public encoder
+        used = requests.encode(frame, a, b);
+        drop io.write(stream, frame, used);
+      }
+      if eq(op, 2) { # begin a request with explicitly named test units
+        let info = requests.mode(a);
+        let cmd = requests.number(add(info, 2));
+        adapter = load8(add(info, add(6, lt(9, cmd))));
+        store64(requests.number(info), frame);
+        store64(cmd, add(frame, 16));
+        store64(0, add(frame, 24));
+        used = 32;
+      }
+      if eq(op, 3) { used = requests.append_unit(frame, used, a, b); }
+      if eq(op, 4) { # start a generated source record
+        let n = io.length(a);
+        source_header = add(frame, used);
+        used = requests.capacity(used, add(16, n));
+        store64(n, source_header);
+        drop io.copy(add(source_header, 16), a, n);
+        source_start = used;
+      }
+      if eq(op, 5) {
+        used = literal(frame, used, a, 131072);
+        used = literal(frame, used, text.newline(), 131072);
+      }
+      if eq(op, 6) {
+        let repeats = requests.number(a);
+        while repeats { used = literal(frame, used, b, 131072); repeats = sub(repeats, 1); }
+      }
+      if eq(op, 7) { # indexed source fixture, increasing or decreasing
+        let value = requests.number(a);
+        let step = 1;
+        if eq(load8(b), 45) { step = sub(0, 1); }
+        let count = requests.number(load64(add(vector, 24)));
+        let template = load64(add(vector, 32));
+        while count {
+          used = pattern(frame, used, template, value);
+          value = add(value, step);
+          count = sub(count, 1);
+        }
+      }
+      if eq(op, 8) {
+        let length = sub(used, source_start);
+        if eq(arity, 2) {
+          if eq(eq(length, requests.number(a)), 0) { drop io.fatal(text.case_error(), case_path); }
+        }
+        store64(length, add(source_header, 8));
+        source_header = 0;
+        store64(add(load64(add(frame, 24)), 1), add(frame, 24));
+      }
+      if eq(op, 9) {
+        used = requests.adapters(frame, used, adapter);
+        store64(sub(used, 16), add(frame, 8));
+        drop io.write(stream, frame, used);
+      }
+      if eq(op, 10) { drop machine.shutdown(stream); }
+      if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
+      if bitor(eq(op, 12), eq(op, 25)) {
+        let output = process.spool();
+        drop io.seek(stream, 0);
+        if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
+        else { drop machine.checked_boot(kernel, flash, stream, output); }
+        drop io.seek(output, 0);
+        let actual = io.read(output, serial, 8193);
+        drop io.close(output);
+        if stack_check {
+          if eq(stack_verdict(serial, actual), 0) { drop io.fatal(text.case_error(), case_path); }
+          stack_check = 0;
+        } else { drop match(serial, actual, expected, expected_size, case_path); }
+        expected_size = 0;
+        drop io.close(stream);
+        stream = process.spool();
+      }
+      if bitor(eq(op, 13), eq(op, 23)) {
+        drop io.seek(stream, 0);
+        let size = io.read(stream, frame, 131072);
+        let result = machine.artifact(kernel, frame, size, serial);
+        if eq(op, 13) {
+          if eq(result, 0) { drop io.fatal(text.artifact_error(), case_path); }
+          drop machine.save(in_dir(path, dir, a), add(serial, io.length(text.ready())), result, 0);
+        } else { if result { drop io.fatal(text.case_error(), case_path); } }
+        drop io.close(stream);
+        stream = process.spool();
+      }
+      if eq(op, 14) {
+        if io.equal(a, text.default_image()) { drop io.join(kernel, 1024, machine.image(), text.empty()); }
+        else { drop in_dir(kernel, dir, a); }
+      }
+      if eq(op, 15) { drop in_dir(flash, dir, a); }
+      if eq(op, 16) { # corrupt one byte in an independent copy of the flash
+        drop in_dir(path, dir, a);
+        drop in_dir(other, dir, b);
+        if eq(io.equal(path, other), 0) { drop pair(text.cp(), path, other); }
+        let fd = io.checked(io.open(other, 2), other);
+        drop io.seek(fd, requests.number(load64(add(vector, 24))));
+        store8(0, serial);
+        drop io.write(fd, serial, 1);
+        drop io.close(fd);
+      }
+      if eq(op, 17) { # frame a built ELF for the guest metrics program
+        drop in_dir(path, dir, b);
+        let length_bytes = io.file(path, add(serial, 16), 262144);
+        store64(requests.number(a), serial);
+        store64(length_bytes, add(serial, 8));
+        drop io.write(stream, serial, add(length_bytes, 16));
+      }
+      if eq(op, 18) { drop pair(text.compare(), in_dir(path, dir, a), in_dir(other, dir, b)); }
+      if eq(op, 19) {
+        if eq(eq(io.file_size(in_dir(path, dir, a)), requests.number(b)), 0) { drop io.fatal(text.case_error(), case_path); }
+      }
+      if eq(op, 20) {
+        if eq(eq(arity, 7), 0) { drop io.fatal(text.case_error(), case_path); }
+        used = receipt(frame, used, vector);
+      }
+      if eq(op, 21) { # maintained compiler source preceding its main declaration
+        let available = io.file(a, serial, 65536);
+        let cut = 0;
+        let declaration = text.begin_main();
+        while bitand(lt(cut, available), eq(io.same(add(serial, cut), declaration, io.length(declaration)), 0)) {
+          cut = add(cut, 1);
+        }
+        if eq(cut, available) { drop io.fatal(text.case_error(), a); }
+        used = packaging.append(frame, used, serial, cut, 131072);
+      }
+      if eq(op, 22) { expected_size = metrics(expected, a); }
+      if eq(op, 24) { drop checks.raw(stream, a, b, load64(add(vector, 24)), serial); }
+      if eq(op, 26) {
+        drop checks.terminal(dir, a, b, load64(add(vector, 24)), serial, expected, expected_size);
+        expected_size = 0;
+      }
+      if eq(op, 27) { drop checks.layout(frame); }
+      if eq(op, 28) { drop checks.capacity(dir, frame, serial); }
+      if eq(op, 29) { drop checks.rejected_file(dir, a, serial); }
+      if eq(op, 30) { stack_check = 1; }
+    }
+  }
+  if bitor(eq(assertions, 0), bitor(stack_check, bitor(expected_size, source_header))) { drop io.fatal(text.case_error(), case_path); }
+  if io.seek(stream, 0) { drop io.fatal(text.case_error(), case_path); }
+  if io.read(stream, serial, 1) { drop io.fatal(text.case_error(), case_path); }
+  drop io.close(stream);
+  return 0;
+}

@@ -8,7 +8,7 @@ describe how to qualify the settings application on a selected target.
 
 ## Current verified boundary
 
-- readable Gaut compiler directly emits AArch64 Linux ELF and QEMU raw images
+- readable Gaut compiler directly emits AArch64 Linux ELF, QEMU raw images and macOS Mach-O
 - one runtime `word` type and one lowering per canonical primitive
 - hosted compiler rebuilds itself to a byte-identical fixed point
 - freestanding compiler boots without Linux in a networkless AArch64 machine
@@ -262,17 +262,23 @@ The following milestones describe the guarantees of the settings service.
 
 | Milestone | Implementation and acceptance |
 | --- | --- |
-| 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cell-approval.sh) |
+| 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
 | 2. Preserve an acknowledged value | Store the setting and the information needed to recognize a retry. Interrupt the write before and after its commit point, reboot, and retry the same request. Read back either the last committed value or the newly committed one. An acknowledged change must survive. Test application data separately from the existing flash source catalog. |
 | 3. Keep the service available | Exercise a slow or non-returning cell alongside a healthy client and a sender that disconnects midway through a frame. Define bounded execution and transport recovery for the selected deployment profile. Demonstrate that a failed client can be replaced and that an ordinary application cannot shut down that deployment. Use cooperative progress where it meets the measured bound. |
 | 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
 | 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
 
-`tools/verify-release.sh` reproduces both retained compiler artifacts, exercises
-one source across all profiles, checks the default boot transcript and runs
-every retained test, including the guest-judged fixed point. Passing it is
-evidence for the QEMU reference target. Deployment evidence belongs to the
-particular product and board or runtime on which it was collected.
+The host-tool acceptance for milestones 4 and 5 runs on Apple Silicon.
+`dist/gaut-host verify` reproduces all three retained artifacts, builds the
+same source on all four profiles and executes the complete QEMU suite. The
+host driver also rebuilds itself, runs selected regressions, launches the
+reference machine and measures source share through Git. See the
+[host tool contract](HOST-TOOLS.md).
+
+The next product gate is milestone 2, durable settings and retry identity
+across an interrupted write. Module and source-location diagnostics remain
+part of milestone 4. Installing, upgrading and restoring a product on its
+selected target remain part of milestone 5.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can

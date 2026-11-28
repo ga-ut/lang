@@ -1,8 +1,8 @@
 Gaut current verification
-Date: 2026-11-28
+Date: 2026-11-29
 
 Retained source and artifacts:
-- gaut/compiler/, 8 source units, 3,049 lines, 92,330 bytes
+- gaut/compiler/, 8 source units, 3,224 lines, 98,041 bytes
 - gaut/adapters/gaut-os/platform.gaut, 574 lines, 14,000 bytes, SHA-256:
   ffe51e9f8cc2d6111bda23368a6c70c53527543f840cd4990b21e8b725272a8d
 - gaut/adapters/common/cell.gaut, 129 lines, 2,662 bytes, SHA-256:
@@ -10,18 +10,33 @@ Retained source and artifacts:
 - gaut/adapters/common/verification.gaut, 23 lines, 453 bytes, SHA-256:
   3d5687f883c91dff5781647c33323c2e8a5209a1e0c2de5005c11f10636f9e1c
 - gaut/adapters/gaut-os/exchange.gaut, 37 lines, 623 bytes (v2 client adapter)
-- profile 2 compiler request, 11 source units, 109,729 bytes, SHA-256:
-  aef4295503d4ef8c790e969970fdd8ff43eb8fa2f7b3fbca812de62c06c7d68f
+- profile 2 compiler request, 11 source units, 115,440 bytes, SHA-256:
+  7bf6360d5f3d62d59f48aabba3e70037b4123ad3b887a71850683aa90e912716
 - os/examples/child1.gaut, 944 bytes, SHA-256:
   7993fb55ddc99b884284c2e410f89495edb9c372a7145ee4c8d782a09b242eb3
 - os/examples/child2.gaut, 945 bytes, SHA-256:
   9bae32c8e9594852151d092a5d0d704bbbb3e0911624e583822ab9e848f1d21e
-- dist/gaut.elf, 90,112-byte static AArch64 Linux bootstrap compiler
+- dist/gaut.elf, 98,304-byte static AArch64 Linux bootstrap compiler
 - hosted compiler SHA-256:
-  96f50752815437590ab19c023fd460f1096deb653ec6d0051f258afd0c055234
-- dist/gaut-os.img, 106,496-byte raw AArch64 resident compiler
+  ce9001d18bfe807a9332666a9d06247b37ce2f2edf29e865c528746f87cecfc9
+- dist/gaut-os.img, 114,688-byte raw AArch64 resident compiler
 - freestanding compiler SHA-256:
-  5b05eb6ea19a75a19081c111c996e94f32f3d2e710320be8a8aac7213a15f8e3
+  7fa04e6c2fcd563d3346b607f2665b00b040d38c2213e78cfbd115c3e028a658
+
+- dist/gaut-host, 120,848-byte Apple Silicon Mach-O, SHA-256
+  56f624dc8c680a6dc7f6af70913ccd449bebf81db10ef524fa96230d73110769
+
+Native host migration (2026-11-29)
+1. The resident compiler built the macOS host tool. The tool rebuilt and
+   ad-hoc signed itself. Both executables were byte-identical.
+2. All seventeen original request modes produced byte-identical frames in
+   the POSIX and Gaut tools. Nested modules, paths with spaces and ignored
+   AppleDouble files also matched.
+3. The two source-share commands agreed. A separate Git fixture verified
+   paths containing tabs and newlines, a deleted tracked file and a symlink.
+4. A controlling terminal received the ready marker, ran help and exited
+   cleanly. A missing preload and an overlong input line exited with failure.
+5. The POSIX release verifier passed its 25 regressions on this Mac as well.
 
 Gaut port of host code-generation checks (2026-11-28)
 1. Both original shell entry points passed before and after the port. Gaut
@@ -584,8 +599,7 @@ Machine:
 Boundary:
 - the guest contains no Linux, libc, dynamic loader, Python, C, Rust, LLVM,
   assembler, linker, or foreign runtime
-- the host shell only frames and streams exact requests and QEMU emulates the
-  machine
+- the Gaut host tool frames and streams requests. QEMU emulates the machine
 - the AArch64 MMU separates EL0 child data/code from other cells and the EL1
   supervisor; access faults return through a protected exception stack
 - up to 64 named source records persist across requests, compile rejection, and

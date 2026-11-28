@@ -1,0 +1,2 @@
+fn startup() { return 5; }
+fn trap(left, right) { return add(left, right); }

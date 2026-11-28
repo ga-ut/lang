@@ -1,4 +1,4 @@
-fn emit_callable(state, info, address, length, arguments) {
+fn emit_standard(state, info, address, length, arguments) {
   let id = bitand(info, 255);
   let entry = 0;
   let branch = 0;
@@ -87,15 +87,8 @@ fn emit_callable(state, info, address, length, arguments) {
                                           if eq(compiler.state_get(state, 160), 1) {
                                             drop emitter.emit_qemu_exit(state);
                                           } else {
-                                            if eq(compiler.state_get(state, 160), 2) {
-                                              drop emitter.emit_pop(state, 0);
-                                              drop emitter.emit_move(state, 8, 93);
-                                              drop emitter.emit_word(state, 0xd4000001);
-                                            } else {
-                                              drop emitter.emit_pop(state, 0);
-                                              drop emitter.emit_move(state, 8, 93);
-                                              drop emitter.emit_word(state, 0xd4000001);
-                                            }
+                                            drop emitter.emit_pop(state, 0);
+                                            drop emitter.emit_host_exit(state);
                                           }
                                         } else {
                                           if eq(id, 69) {
@@ -133,6 +126,19 @@ fn emit_callable(state, info, address, length, arguments) {
     }
   }
 
+  return 0;
+}
+
+fn emit_callable(state, info, address, length, arguments) {
+  let id = bitand(info, 255);
+  if eq(id, 71) {
+    drop emitter.flush_pending(state);
+    drop emitter.emit_word(state, 0xaa1803e0);
+    drop emitter.pending_set(state, 3, 0);
+  } else {
+    if eq(id, 72) { drop emitter.emit_darwin_trap(state); }
+    else { drop emit_standard(state, info, address, length, arguments); }
+  }
   return 0;
 }
 

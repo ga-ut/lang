@@ -1,0 +1,19 @@
+# The guest distinguishes equal images, a changed byte and a changed size.
+begin	test
+file	app	tests/fixtures/fixed-point/equal.gaut
+file	verification	gaut/adapters/common/verification.gaut
+emit
+begin	test
+file	app	tests/fixtures/fixed-point/byte-mismatch.gaut
+file	verification	gaut/adapters/common/verification.gaut
+emit
+begin	test
+file	app	tests/fixtures/fixed-point/size-mismatch.gaut
+file	verification	gaut/adapters/common/verification.gaut
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test failed\ngaut-os: ready\n
+boot

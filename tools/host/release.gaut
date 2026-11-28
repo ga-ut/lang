@@ -1,0 +1,142 @@
+fn scratch_command(vector, dir, count) {
+  memory clean 32;
+  drop process.temp(dir, 1);
+  drop process.put(vector, count, dir);
+  let status = process.wait(process.spawn(vector, 0, 1));
+  drop process.put(clean, 0, text.rm());
+  drop process.put(clean, 1, text.force_tree());
+  drop process.put(clean, 2, dir);
+  drop process.run(clean, 0, 1);
+  return status;
+}
+
+fn tests(selected, scratch) {
+  memory inventory 4097;
+  memory discovered 512;
+  memory dir 1024;
+  memory path 1024;
+  memory args 48;
+  let files = requests.list(text.case_directory(), text.case_glob(), scratch, discovered);
+  let listed = 0;
+  let size = io.file(text.case_list(), inventory, 4097);
+  if lt(4095, size) { drop io.fatal(text.overflow(), text.case_list()); }
+  store8(0, add(inventory, size));
+  let offset = 0;
+  let count = 0;
+  while lt(offset, size) {
+    let name = add(inventory, offset);
+    while bitand(lt(offset, size), eq(eq(load8(add(inventory, offset)), 10), 0)) { offset = add(offset, 1); }
+    store8(0, add(inventory, offset));
+    offset = add(offset, 1);
+    drop io.join(path, 1024, text.case_directory(), name);
+    if eq(listed, files) { drop io.fatal(text.case_error(), path); }
+    if eq(io.equal(load64(add(discovered, mul(listed, 8))), path), 0) { drop io.fatal(text.case_error(), path); }
+    listed = add(listed, 1);
+    let n = io.length(name);
+    if lt(n, 6) { drop io.fatal(text.case_error(), name); }
+    if eq(io.equal(add(name, sub(n, 5)), text.case_suffix()), 0) { drop io.fatal(text.case_error(), name); }
+    store8(0, add(name, sub(n, 5)));
+    if bitor(eq(load8(selected), 0), io.equal(selected, name)) {
+      drop process.put(args, 0, io.arg(0));
+      drop process.put(args, 1, text.case_cmd());
+      drop process.put(args, 2, path);
+      if scratch_command(args, dir, 3) { drop io.fatal(text.case_error(), path); }
+      drop io.print(1, name);
+      drop io.print(1, text.passed());
+      count = add(count, 1);
+    }
+  }
+  if eq(eq(listed, files), 0) { drop io.fatal(text.case_error(), text.case_list()); }
+  if eq(count, 0) { drop io.fatal(text.case_error(), selected); }
+  return 0;
+}
+
+fn manifest() {
+  memory args 64;
+  memory fields 64;
+  let cwd = io.checked(io.open(text.dot(), 0), text.dot());
+  drop io.checked(io.syscall(12, text.dist(), 0, 0, 0, 0, 0), text.dist());
+  drop process.put(args, 0, text.shasum());
+  drop packaging.lines(args, 1, text.sha_args(), fields, 64);
+  drop process.run(args, 0, 1);
+  drop io.checked(io.syscall(13, cwd, 0, 0, 0, 0, 0), text.dot());
+  return io.close(cwd);
+}
+
+fn unset_local(key) {
+  let vector = load64(add(host.startup(), 16));
+  let dest = vector;
+  let size = io.length(key);
+  while load64(vector) {
+    let entry = load64(vector);
+    let keep = 1;
+    if lt(size, io.length(entry)) {
+      if bitand(io.same(key, entry, size), eq(load8(add(entry, size)), 61)) { keep = 0; }
+    }
+    if keep { store64(entry, dest); dest = add(dest, 8); }
+    vector = add(vector, 8);
+  }
+  store64(0, dest);
+  return 0;
+}
+
+fn qualify(dir, frame, serial) {
+  memory path 1024;
+  memory args 32;
+  drop unset_local(text.image_env());
+  drop unset_local(text.flash_env());
+  drop manifest();
+  drop cases.in_dir(path, dir, text.os_binary());
+  drop machine.build(text.image(), text.os(), text.compiler_dir(), path, frame, serial);
+  drop cases.pair(text.compare(), path, text.image());
+  drop cases.in_dir(path, dir, text.elf_binary());
+  drop machine.build(text.image(), text.linux(), text.compiler_dir(), path, frame, serial);
+  drop cases.pair(text.compare(), path, text.elf());
+  drop cases.in_dir(path, dir, text.host_binary());
+  drop packaging.build_host(path, frame, serial);
+  drop cases.pair(text.compare(), path, text.host());
+
+  # Use exactly the same source, including ordinary host module names, on all profiles.
+  drop cases.in_dir(path, dir, text.sample());
+  drop machine.build(text.image(), text.linux(), text.portable_fixture(), path, frame, serial);
+  let n = io.file(path, serial, 4);
+  if eq(bitand(eq(n, 4), eq(load32(serial), 0x464c457f)), 0) { drop io.fatal(text.case_error(), path); }
+  drop machine.build(text.image(), text.macos(), text.portable_fixture(), path, frame, serial);
+  drop process.put(args, 0, path);
+  drop process.run(args, 0, 1);
+  drop machine.build(text.image(), text.os(), text.portable_fixture(), path, frame, serial);
+  let input = process.spool();
+  let output = process.spool();
+  drop machine.checked_boot(path, text.empty(), input, output);
+  drop io.seek(output, 0);
+  if io.read(output, serial, 1) { drop io.fatal(text.case_error(), path); }
+  n = requests.encode(frame, text.test_mode(), text.portable_fixture());
+  drop io.write(input, frame, n);
+  drop machine.shutdown(input);
+  drop io.seek(input, 0);
+  drop machine.checked_boot(text.image(), text.empty(), input, output);
+  drop io.close(input);
+  drop io.seek(output, 0);
+  n = io.read(output, serial, 8193);
+  drop io.close(output);
+  drop cases.match(serial, n, text.native_pass(), io.length(text.native_pass()), path);
+
+  drop process.put(args, 0, io.arg(0));
+  drop process.put(args, 1, text.run());
+  output = process.spool();
+  drop process.run(args, 0, output);
+  drop io.seek(output, 0);
+  n = io.read(output, serial, 8193);
+  drop io.close(output);
+  drop cases.match(serial, n, text.default_log(), io.length(text.default_log()), text.run());
+  drop tests(text.empty(), frame);
+  return io.print(1, text.release_ok());
+}
+
+fn verify() {
+  memory args 32;
+  memory dir 1024;
+  drop process.put(args, 0, io.arg(0));
+  drop process.put(args, 1, text.qualify());
+  return scratch_command(args, dir, 2);
+}

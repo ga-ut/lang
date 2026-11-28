@@ -1,0 +1,46 @@
+# Compare hexadecimal and decimal images, then alternate malformed inputs with a passing program.
+request	gaut-os	gaut/compiler
+artifact	compiler
+
+kernel	compiler
+begin	linux
+file	main	tests/fixtures/hex-literals/equivalent-decimal.gaut
+emit
+artifact	decimal
+
+begin	linux
+file	main	tests/fixtures/hex-literals/equivalent-hex.gaut
+emit
+artifact	hex
+
+request	test	tests/fixtures/hex-literals/accepted.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	test	tests/fixtures/hex-literals/malformed-empty.gaut
+request	test	tests/fixtures/hex-literals/recovery.gaut
+request	test	tests/fixtures/hex-literals/malformed-digit.gaut
+request	test	tests/fixtures/hex-literals/recovery.gaut
+request	test	tests/fixtures/hex-literals/malformed-uppercase-prefix.gaut
+request	test	tests/fixtures/hex-literals/recovery.gaut
+request	test	tests/fixtures/hex-literals/malformed-uppercase-digit.gaut
+request	test	tests/fixtures/hex-literals/recovery.gaut
+request	test	tests/fixtures/hex-literals/overflow.gaut
+request	test	tests/fixtures/hex-literals/recovery.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+same	decimal	hex

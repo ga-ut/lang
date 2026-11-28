@@ -1,0 +1,12 @@
+# The guest judges zero and nonzero return words and executes a source-defined platform module.
+request	test	tests/fixtures/native-test/success.gaut
+request	test	tests/fixtures/native-test/failure.gaut
+request	test	tests/fixtures/native-test/success.gaut
+request	test	tests/fixtures/platform-module
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 4\nplatform module ok\ngaut-os: test passed\ngaut-os: ready\n
+boot

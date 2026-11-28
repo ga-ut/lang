@@ -1,0 +1,121 @@
+# Store eleven sources, replace slot eleven and reboot with two independently damaged flash copies.
+flash	workspace.flash
+begin	store
+source	unit0
+line	fn value() { return 0; }
+end-source
+emit
+begin	store
+source	unit1
+line	fn value() { return 1; }
+end-source
+emit
+begin	store
+source	unit2
+line	fn value() { return 2; }
+end-source
+emit
+begin	store
+source	unit3
+line	fn value() { return 3; }
+end-source
+emit
+begin	store
+source	unit4
+line	fn value() { return 4; }
+end-source
+emit
+begin	store
+source	unit5
+line	fn value() { return 5; }
+end-source
+emit
+begin	store
+source	unit6
+line	fn value() { return 6; }
+end-source
+emit
+begin	store
+source	unit7
+line	fn value() { return 7; }
+end-source
+emit
+begin	store
+source	unit8
+line	fn value() { return 8; }
+end-source
+emit
+begin	store
+source	unit9
+line	fn value() { return 9; }
+end-source
+emit
+begin	store
+source	app
+line	fn main() {
+line	  let total = 0;
+range	0	1	10	  total = add(total, unit%.value());\n
+line	  return sub(total, 45);
+line	}
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored unit0\ngaut-os: ready\n
+expect	gaut-os: stored unit1\ngaut-os: ready\n
+expect	gaut-os: stored unit2\ngaut-os: ready\n
+expect	gaut-os: stored unit3\ngaut-os: ready\n
+expect	gaut-os: stored unit4\ngaut-os: ready\n
+expect	gaut-os: stored unit5\ngaut-os: ready\n
+expect	gaut-os: stored unit6\ngaut-os: ready\n
+expect	gaut-os: stored unit7\ngaut-os: ready\n
+expect	gaut-os: stored unit8\ngaut-os: ready\n
+expect	gaut-os: stored unit9\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+boot
+
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+begin	store
+source	app
+line	fn main() { return 1; }
+end-source
+emit
+request	workspace-test	-
+begin	store
+source	app
+line	fn main() {
+line	  let total = 0;
+range	0	1	10	  total = add(total, unit%.value());\n
+line	  return sub(total, 45);
+line	}
+end-source
+emit
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+damage	workspace.flash	wrong-index.flash	2621456
+flash	wrong-index.flash
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+boot
+
+damage	workspace.flash	checksum.flash	2625536
+flash	checksum.flash
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+boot

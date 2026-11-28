@@ -1,0 +1,17 @@
+fn main() {
+  memory bytes 24;
+  store64(71, bytes);
+  store64(73, add(bytes, 8));
+  let count = host.read(0, bytes, 15);
+  if bitand(eq(count, 0xffffffffffffffff), bitand(eq(load64(bytes), 71), eq(load64(add(bytes, 8)), 73))) {
+    store8(91, add(bytes, 18));
+    count = host.read(0, add(bytes, 1), 17);
+    if bitand(eq(count, 17), bitand(eq(load8(bytes), 71), eq(load8(add(bytes, 18)), 91))) {
+      if bitand(eq(load8(add(bytes, 1)), 3), eq(load8(add(bytes, 17)), 42)) {
+        store32(0x0a6b6f, bytes);
+        drop host.write(1, bytes, 3);
+      }
+    }
+  }
+  return 0;
+}

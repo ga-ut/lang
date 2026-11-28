@@ -1,0 +1,35 @@
+# A later boot rebuilds the flash-resident compiler using two source-free workspace requests.
+flash	workspace.flash
+request	store	gaut/compiler/compiler.gaut
+request	store	gaut/compiler/emitter.gaut
+request	store	gaut/compiler/lexer.gaut
+request	store	gaut/compiler/parser.gaut
+request	store	gaut/compiler/request.gaut
+request	store	gaut/compiler/shell.gaut
+request	store	gaut/compiler/storage.gaut
+request	store	gaut/compiler/symbols.gaut
+request	store	gaut/adapters/gaut-os/platform.gaut
+request	store	gaut/adapters/common/cell.gaut
+request	store	gaut/adapters/common/verification.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored emitter\ngaut-os: ready\n
+expect	gaut-os: stored lexer\ngaut-os: ready\n
+expect	gaut-os: stored parser\ngaut-os: ready\n
+expect	gaut-os: stored request\ngaut-os: ready\n
+expect	gaut-os: stored shell\ngaut-os: ready\n
+expect	gaut-os: stored storage\ngaut-os: ready\n
+expect	gaut-os: stored symbols\ngaut-os: ready\n
+expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored cell\ngaut-os: ready\n
+expect	gaut-os: stored verification\ngaut-os: ready\n
+boot
+
+request	workspace-fixed-point	-
+request	workspace-fixed-point	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot

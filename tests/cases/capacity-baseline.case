@@ -1,0 +1,99 @@
+# Alternate accepted and rejected memory, function, local and image bounds in one boot.
+begin	test
+source	memory_at_limit
+line	fn main() {
+line	  memory bytes 917504;
+line	  store8(7, add(bytes, 917503));
+line	  return sub(load8(add(bytes, 917503)), 7);
+line	}
+end-source
+emit
+begin	test
+source	memory_over_limit
+line	fn main() {
+line	  memory bytes 917505;
+line	  return 0;
+line	}
+end-source
+emit
+begin	test
+source	functions_at_limit
+range	0	1	255	fn f%() { return 0; }\n
+line	fn main() { return 0; }
+end-source
+emit
+begin	test
+source	functions_over_limit
+range	0	1	256	fn f%() { return 0; }\n
+line	fn main() { return 0; }
+end-source
+emit
+begin	test
+source	locals_at_limit
+line	fn first() {
+range	0	1	256	  let first% = 0;\n
+line	  drop second();
+line	  return first255;
+line	}
+line	fn second() {
+range	0	1	256	  let second% = 0;\n
+line	  return second255;
+line	}
+line	fn main() { return first(); }
+end-source
+emit
+begin	test
+source	locals_over_limit
+line	fn first() {
+range	0	1	256	  let first% = 0;\n
+line	  drop second();
+line	  return first255;
+line	}
+line	fn second() {
+range	0	1	256	  let second% = 0;\n
+line	  drop third();
+line	  return second255;
+line	}
+line	fn third() {
+line	  let extra = 0;
+line	  return extra;
+line	}
+line	fn main() { return first(); }
+end-source
+emit
+begin	test
+source	output_near_limit
+line	fn main() {
+repeat	5039	drop add(add(1,1),1);
+line	  return 0;
+line	}
+end-source
+emit
+begin	test
+source	output_over_limit
+line	fn main() {
+repeat	5040	drop add(add(1,1),1);
+line	  return 0;
+line	}
+end-source
+emit
+begin	test
+source	success
+line	fn main() { return 0; }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Exercise both sides of the host request and source-unit limits.
+capacity

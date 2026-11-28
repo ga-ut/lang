@@ -1,0 +1,22 @@
+# Rebuild the compiler before counting stack traffic and exercising ordered expressions.
+request	gaut-os	gaut/compiler
+artifact	compiler
+
+kernel	compiler
+request	gaut-os	tests/support/codegen_metrics.gaut
+artifact	metrics
+
+request	linux	tests/fixtures/codegen-baseline/binary.gaut
+artifact	binary
+
+kernel	metrics
+binary	2	binary
+stack-verdict
+boot
+
+kernel	compiler
+request	test	tests/fixtures/direct-expression/main.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

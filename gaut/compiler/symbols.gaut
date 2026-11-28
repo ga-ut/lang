@@ -232,6 +232,12 @@ fn local_find(state, address, length) {
   return result;
 }
 
+fn bind_host_entry(state) {
+  drop canonical_add(state, 0x6174732e74736f68, 0x70757472, 12, 0x2010047);
+  drop canonical_add(state, 0x6172742e74736f68, 0x70, 9, 0x2010248);
+  return 0;
+}
+
 fn init_canonical(state) {
   drop compiler.state_set(state, 96, 0);
 

@@ -92,6 +92,31 @@ fn parse_units(source, input_size, state, unit_count) {
   return 0;
 }
 
+# A source-supplied host module owns its qualified names, in any unit order.
+# Inspect only bounded record headers here. parse_units validates every body.
+fn supplies_host(source, size, count) {
+  let cursor = add(source, 32);
+  let end = add(source, size);
+  let found = 0;
+  while bitand(lt(0, count), eq(found, 0)) {
+    count = sub(count, 1);
+    if lt(sub(end, cursor), 16) { count = 0; } else {
+      let name = request_u64(cursor);
+      let body = request_u64(add(cursor, 8));
+      cursor = add(cursor, 16);
+      if lt(sub(end, cursor), name) { count = 0; } else {
+        if eq(name, 4) {
+          found = bitand(bitand(eq(load8(cursor), 104), eq(load8(add(cursor, 1)), 111)),
+                         bitand(eq(load8(add(cursor, 2)), 115), eq(load8(add(cursor, 3)), 116)));
+        }
+        cursor = add(cursor, name);
+        if lt(sub(end, cursor), body) { count = 0; } else { cursor = add(cursor, body); }
+      }
+    }
+  }
+  return found;
+}
+
 fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_prefix) {
   let entry_call = 0;
   let file_size = 0;
@@ -173,12 +198,19 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
       if eq(profile, 3) {
         drop compiler.state_set(state, 160, 2);
       } else {
-        drop compiler.fail(state);
+        if eq(profile, 4) {
+          drop compiler.state_set(state, 160, 3);
+        } else {
+          drop compiler.fail(state);
+        }
       }
     }
   }
 
   drop symbols.init_canonical(state);
+  if eq(profile, 4) {
+    if eq(supplies_host(source, input_size, unit_count), 0) { drop symbols.bind_host_entry(state); }
+  }
   drop emitter.emit_entry(state, compiler.state_get(state, 160));
   drop parse_units(source, input_size, state, unit_count);
 
@@ -217,6 +249,9 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   drop emitter.patch_branch(state, entry_call, compiler.state_get(state, 144), 1);
 
   file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
+  if eq(compiler.state_get(state, 160), 3) {
+    file_size = add(bitand(add(file_size, 16383), 0xffffffffffffc000), 4096);
+  }
   if lt(262144, file_size) {
     drop compiler.fail(state);
   }
@@ -231,6 +266,9 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
     cursor = add(cursor, 1);
   }
 
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emitter.write_macho(output, sub(file_size, 4096));
+  }
   if eq(compiler.state_get(state, 160), 2) {
     # The copied executable arena must not expose a previous larger image.
     cursor = add(output, file_size);
