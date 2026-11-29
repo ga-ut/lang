@@ -31,8 +31,8 @@ describe how to qualify the settings application on a selected target.
 - qualified cross-module calls link without `module` or `import` syntax
 - Module v0 is byte-identical across three self-hosted compiler generations
   and runs as a returnable Gaut OS child
-- the maintained resident source is split into compiler, emitter, lexer, parser,
-  request, shell, storage, and symbol units
+- the maintained resident compiler separates request supervision from the
+  compiler, emitter, lexer, parser, request, shell, storage and symbol units
 - Gaut OS rebuilds those units through a byte-identical fixed point in QEMU
   without a Linux guest
 - external command IDs store and run one named source without adding keywords
@@ -59,13 +59,13 @@ describe how to qualify the settings application on a selected target.
   and compares both sizes and every byte with ordinary Gaut memory operations
 - equal images pass, while a changed byte or changed size fails through the
   existing Gaut-native test result protocol
-- `tests/self-host-qemu.sh` supplies the source records and observes the final
+- `tests/cases/self-host-qemu.case` supplies the source records and observes the final
   verdict without using `cmp`, a hash, or host artifact extraction to decide it
 - command `6` reconstructs one ordinary multi-unit command `1` request by
   loading occupied catalog records one at a time without receiving source bytes
 - profile `3` workspace execution distinguishes an initial failing helper from
   its same-name replacement and reports both through Gaut-native verdicts
-- the eleven compiler, platform, cell, and verification units can be stored once and
+- the twelve compiler, platform, cell, and verification units can be stored once and
   rebuilt through two following 24-byte workspace fixed-point requests
 - the retained inventory survives the generated compiler handoff, both
   following generations are byte-identical, and QEMU shuts down cleanly
@@ -80,7 +80,7 @@ describe how to qualify the settings application on a selected target.
   command `6` request after shutdown without retransmitting source bytes
 - same-name replacement survives another reboot, while an invalid slot header
   is ignored and reaches the ordinary compiler rejection path
-- the eleven-unit compiler workspace stored before shutdown reaches a Gaut-native
+- the twelve-unit compiler workspace stored before shutdown reaches a Gaut-native
   two-generation fixed point after reboot
 - the emitter retains one pending constant, local load, or computed result in
   `x0`, lets binary consumers use `x1`, and falls back to the existing
@@ -268,25 +268,16 @@ The following milestones describe the guarantees of the settings service.
 | 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
 | 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
 
-The host-tool acceptance for milestones 4 and 5 runs on Apple Silicon.
-`dist/gaut-host verify` reproduces all three retained artifacts, builds the
-same source on all four profiles and executes the complete QEMU suite. The
-host driver also rebuilds itself, runs selected regressions, launches the
-reference machine and measures source share through Git. See the
-[host tool contract](HOST-TOOLS.md).
+Native development runs on Apple Silicon and AArch64 Linux. Each native
+Gaut compiler opens source files, emits and runs programs, and rebuilds the
+native compilers. Gaut OS accepts readable source directly on its serial
+console. Its binary request protocol remains available.
 
-### Removing the separate host launcher
-
-On AArch64 macOS and Linux, a retained Gaut compiler must accept a source
-file directly, produce a native executable and run it with only the host OS
-present. On Gaut OS the operator must be able to submit readable source at
-the serial console, store it, run it, test it and shut down. Keep the binary
-serial protocol for existing clients and compiler fixed-point checks.
-
-Migrate the repository Shell entry points and the retained macOS launcher
-after their replacement passes on the selected hosts. Keep the reference
-machine regressions in Gaut, including hardware and boot checks in QEMU.
-Keep earlier sources and bootstraps in Git history.
+The repository checks are Gaut programs. The native compiler runs the
+appropriate repository manifest and its `verify` command to reproduce all
+four retained artifacts and exercise the reference machine. The earlier
+macOS launcher and repository Shell scripts are preserved in Git history.
+See the [native compiler and repository command contract](HOST-TOOLS.md).
 
 The next product gate is milestone 2, durable settings and retry identity
 across an interrupted write. Module and source-location diagnostics remain

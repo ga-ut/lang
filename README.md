@@ -3,41 +3,65 @@
 Gaut is a small readable systems language that directly emits AArch64 machine
 code, followed by an operating system written in the same language.
 
-The maintained compiler is the eight readable source units in
+The maintained compiler is the readable source units in
 [`gaut/compiler/`](gaut/compiler/). It has
 one runtime value type (`word`), named functions and values, structured
 conditions and loops, fixed memory, explicit platform effects, and no hidden
 allocation or foreign runtime.
 
-## Run the repository tools
+## Build and run a Gaut program
 
-On an Apple Silicon Mac, run these commands from the repository root. Git
-provides the source inventory. Install `qemu-system-aarch64` for builds and
-guest tests. The retained host tool is an AArch64 executable written in Gaut.
+Use `dist/gaut` on Apple Silicon or `dist/gaut-linux` on AArch64 Linux.
+The compiler opens the source file, generates the executable, and can run it
+as a child of the current process. The program receives the arguments after
+its source filename and its exit status is returned to the caller.
 
-```sh
-./dist/gaut-host run
-./dist/gaut-host test serial-framing
-./dist/gaut-host build dist/gaut-os.img macos tests/fixtures/native-test/success.gaut /tmp/gaut-example
-/tmp/gaut-example
-./dist/gaut-host verify
+```text
+./dist/gaut run gaut/examples/return42.gaut
+./dist/gaut build gaut/examples/return42.gaut /tmp/answer
+/tmp/answer
 ```
 
-The verifier rebuilds the host tool, Linux compiler and resident OS compiler,
-compares their bytes, and exercises every regression on the reference machine.
-The [host tool guide](docs/HOST-TOOLS.md) describes the commands and host requirements.
+Both executions return 42. A binary copied to another directory can compile
+a standalone source file there. The Linux compiler is a static ELF. The Mac
+compiler is a native Mach-O using Apple's system loader. Gaut writes its own
+ad-hoc SHA-256 code signature. A source file or named unit manifest and the
+appropriate compiler are sufficient for native builds and runs.
+
+For a file-copy example, run the same Gaut source with the manifest for your OS.
+It reads up to 64 KiB and publishes the destination after the full read succeeds.
+
+```text
+./dist/gaut run gaut/examples/copy/macos.units README.md /tmp/gaut-readme.md
+./dist/gaut-linux run gaut/examples/copy/linux.units README.md /tmp/gaut-readme.md
+```
+
+[File-copy program](gaut/examples/copy/copy.gaut)
+
+## Run the repository checks
+
+The repository automation is an ordinary Gaut program. Run it from the
+checkout root with the manifest for the current OS.
+
+```text
+./dist/gaut run tools/host/macos.units verify
+./dist/gaut-linux run tools/host/linux.units verify
+```
+
+The reference-machine checks additionally use `qemu-system-aarch64`. Gaut
+checks the release hashes, reproduces all four retained artifacts, builds the
+same input across four profiles and runs the complete regression inventory.
+[Native compiler and repository commands](docs/HOST-TOOLS.md)
 
 ## Source language share
 
-`./dist/gaut-host source-share` counts bytes in regular `.gaut` and `.sh`
-files reported by Git, including non-ignored new files. The table below uses
-this checkout on 2026-11-29. GitHub’s Languages sidebar uses the languages
-registered with Linguist. [Linguist language registry](https://github.com/github-linguist/linguist/blob/main/lib/linguist/languages.yml)
-
-| Language | Files | Bytes | Share |
-| --- | ---: | ---: | ---: |
-| Gaut | 89 | 193724 | 68.8% |
-| Shell | 32 | 87724 | 31.2% |
+`./dist/gaut run tools/host/macos.units source-share` counts regular Gaut
+and Shell files under the maintained source roots. An optional directory
+selects a different tree. Pass `--git` for Git's tracked and non-ignored
+inventory. The dated [verification record](os/VERIFIED) includes the local
+counts. GitHub's Languages sidebar can display Gaut once GitHub ships a
+Linguist definition for it.
+[Linguist statistics and overrides](https://github.com/github-linguist/linguist/blob/main/docs/overrides.md#detectable)
 
 ## Compiler
 
@@ -52,8 +76,9 @@ Gaut source -> Gaut compiler -> AArch64 program
 
 The compiler writes static AArch64 Linux ELF, QEMU boot and child images, and
 Apple Silicon Mach-O. The build request selects the output profile for the
-same Gaut source. The compiler does not invoke
-C, Rust, LLVM, an assembler, a linker, libc, or a dynamic loader.
+same Gaut source. Gaut emits the executable format and machine instructions directly. The
+freestanding compiler runs on the reference board and the Linux compilers
+are static ELF programs.
 
 Every function is parsed and validated. After calls and local storage resolve,
 the compiler lays out and writes only `main` and its transitive callees. One
@@ -61,12 +86,12 @@ parser pass validates and records sizes; the same parser writes the resolved lay
 This removes both retained and temporary unreachable code without adding
 imports, annotations, runtime reachability tables, or a second lowering path.
 
-```sh
-./dist/gaut-host request linux program.gaut program.request
-./dist/gaut.elf < program.request > program.elf
+```text
+./dist/gaut build gaut/examples/return42.gaut /tmp/answer-linux linux
 ```
 
-`dist/gaut-host request` frames source bytes for the compiler. Profile `1` means the
+The optional repository program's `request` command frames source bytes for
+existing binary clients, including the retained `dist/gaut.elf` stdin compiler. Profile `1` means the
 current Linux ELF adapter and profile `2` means the current Gaut OS raw-image
 adapter. Platform, ABI, board, and container names are not Gaut keywords.
 Passing a directory frames every `.gaut` file below it as one named source
@@ -101,15 +126,31 @@ across shutdown without adding project, file-system, or import syntax.
 
 ## Run inside Gaut OS
 
-`dist/gaut-os.img` is the compiler built as a freestanding program. The launcher
-sends readable Gaut sources through the emulated PL011 serial device and boots
-a networkless AArch64 machine. Inside that machine one resident Gaut compiler
-reads, compiles, and executes each program without Linux or rebooting between
-them. With no arguments the launcher sends the two acceptance programs; one to
-nine source files or source roots may be supplied explicitly:
+`dist/gaut-os.img` is the freestanding compiler. Boot the image directly on
+the reference machine and type into its serial console.
 
-```sh
-./dist/gaut-host run
+```text
+qemu-system-aarch64 -machine virt,virtualization=off -cpu cortex-a53 -m 128M -display none -monitor none -serial stdio -nic none -no-reboot -kernel dist/gaut-os.img
+```
+
+At `gaut-os: ready`, enter the following lines. A single dot finishes the
+source. `run demo` executes it and `test` compiles the stored workspace and
+judges its return value. Use `exit` to shut down the machine.
+
+```text
+store demo
+fn main() { return 0; }
+.
+run demo
+test
+exit
+```
+
+For a bounded batch run of the two high-memory acceptance programs, invoke
+the repository automation with `run`.
+
+```text
+./dist/gaut run tools/host/macos.units run
 ```
 
 Expected output:
@@ -131,12 +172,12 @@ compiler generation. The compiler survives each child return. After a
 sixteen-byte zero terminator, Gaut requests PSCI machine shutdown and QEMU exits
 by itself; manual interruption is not part of the run contract.
 
-`dist/gaut-host boot` accepts one complete serial stream. Setting
-`GAUT_WORKSPACE_FLASH` attaches or creates one 64 MiB backing file as the second
-QEMU CFI flash bank while preserving direct `-kernel` boot:
+`dist/gaut run tools/host/macos.units boot` accepts one complete serial stream.
+Set the process environment variable `GAUT_WORKSPACE_FLASH` to a file path
+to attach or create a 64 MiB backing file as the second QEMU CFI flash bank.
 
-```sh
-GAUT_WORKSPACE_FLASH="$PWD/workspace.flash" ./dist/gaut-host boot requests.stream
+```text
+./dist/gaut run tools/host/macos.units boot requests.stream
 ```
 
 The file is host transport. Gaut validates slot headers, lengths, exact bytes,
@@ -144,22 +185,11 @@ and checksums and decides whether the restored workspace is usable.
 
 ## Run a stateful cell
 
-With `qemu-system-aarch64` installed, run this from the repository root.
-The owner keeps a 64-bit counter. Each client sends one increment and prints
-the owner's reply. The first two totals are `0x0000000000000001` and
-`0x0000000000000002`. Both requests run in one guest boot.
+The counter regression installs the owner and sends requests from the client
+in one guest boot. Execute the maintained Gaut case from the repository root.
 
-```sh
-(
-  set -eu
-  session=$(mktemp -d)
-  trap 'rm -rf "$session"' EXIT
-  ./dist/gaut-host request cell-owner-v2 os/examples/counter/owner.gaut "$session/owner"
-  ./dist/gaut-host request cell-request-v2 os/examples/counter/increment.gaut "$session/client"
-  cat "$session/owner" "$session/client" "$session/client" > "$session/input"
-  dd if=/dev/zero bs=16 count=1 >> "$session/input" 2>/dev/null
-  ./dist/gaut-host boot "$session/input"
-)
+```text
+./dist/gaut run tools/host/macos.units test cell-exchange
 ```
 
 The OS clears the counter when it installs a new owner. See the
@@ -174,8 +204,8 @@ Clients can also propose a value and apply the approved proposal later.
 
 ## Run the Gaut shell
 
-```sh
-./dist/gaut-host run --shell os/examples/work.gaut
+```text
+./dist/gaut run tools/host/macos.units run --shell os/examples/work.gaut
 ```
 
 At the ready marker, enter these lines. `run work` compiles and runs the
@@ -189,75 +219,74 @@ exit
 ```
 
 `help` lists the commands. The same launcher reads command lines from
-standard input for a batch session. The host starts QEMU, loads the selected
-files and frames each terminal line. The [shell interpreter](gaut/compiler/shell.gaut)
+standard input for a batch session. The host starts QEMU, preloads the selected
+files and sends terminal lines directly to the UART. The [shell interpreter](gaut/compiler/shell.gaut)
 does command lookup and uses the resident compiler to execute Gaut programs.
 
 ## Verify the reference release
 
-Run `./dist/gaut-host verify` to check the manifest and rebuild the retained
-OS image, Linux ELF and macOS host tool. The same command runs the four-profile
+Run `./dist/gaut run tools/host/macos.units verify` to check the manifest and rebuild the retained
+OS image, framed-input Linux ELF, and both native compilers. The same command runs the four-profile
 fixture and the complete QEMU acceptance suite. The [production milestones](docs/ROADMAP.md#route-to-a-first-production-deployment)
 describe the work from this reference build to an installable application.
 
-`dist/gaut-host test self-host-qemu` sends the compiler request twice in one serial stream.
+`dist/gaut run tools/host/macos.units test self-host-qemu` sends the compiler request twice in one serial stream.
 The first generated compiler is retained in a third machine arena and builds
-the second. Gaut compares both images and emits the final verdict; the script
-does not use `cmp`, a hash, or artifact extraction to decide success.
+the second. Gaut compares both images in the guest and emits the final verdict.
 
-`dist/gaut-host test self-host-workspace-qemu` stores the eleven compiler, platform, cell, and
+`dist/gaut run tools/host/macos.units test self-host-workspace-qemu` stores the compiler, platform, cell, and
 verification units once. Two following 24-byte workspace requests rebuild the
 compiler from the resident inventory, and Gaut OS judges the following
 generations byte-identical without receiving the source bytes again.
 
-`dist/gaut-host test persistent-workspace-qemu` stores, restores, replaces, and corrupts
+`dist/gaut run tools/host/macos.units test persistent-workspace-qemu` stores, restores, replaces, and corrupts
 source slots across separate QEMU boots.
-`dist/gaut-host test persistent-self-host-workspace-qemu` stores the compiler sources in
+`dist/gaut run tools/host/macos.units test persistent-self-host-workspace-qemu` stores the compiler sources in
 one boot and reaches the Gaut-native fixed point after reboot without
 retransmitting them.
-`dist/gaut-host test flash-source-catalog` crosses the previous ten-source boundary,
+`dist/gaut run tools/host/macos.units test flash-source-catalog` crosses the previous ten-source boundary,
 replaces the eleventh record, and checks wrong-index and checksum rejection
 across reboot.
 
-`dist/gaut-host test codegen-baseline` builds four programs and compares the measured
+`dist/gaut run tools/host/macos.units test codegen-baseline` builds four programs and compares the measured
 rows with the checked-in table. Gaut reads the generated ELF bytes, counts
 instructions and evaluation-stack operations, and checks the stack limits
-for `dist/gaut-host test direct-expression-lowering`. [Measurement source](tests/support/codegen_metrics.gaut)
+for `dist/gaut run tools/host/macos.units test direct-expression-lowering`. [Measurement source](tests/support/codegen_metrics.gaut)
 
-`dist/gaut-host test capacity-baseline` checks the accepted and rejected sides of the current request, module, function,
+`dist/gaut run tools/host/macos.units test capacity-baseline` checks the accepted and rejected sides of the current request, module, function,
 local, fixed-memory, and output-image bounds. These are implementation and
 platform capacities rather than new Gaut syntax; see `docs/PERFORMANCE.md`.
-`dist/gaut-host test direct-expression-lowering` builds the current compiler source with
+`dist/gaut run tools/host/macos.units test direct-expression-lowering` builds the current compiler source with
 the retained compiler, verifies reduced stack traffic, and lets Gaut OS judge
 nested arithmetic, memory, and call results from the generated code.
-`dist/gaut-host test hex-literals` verifies decimal/hexadecimal byte equivalence, the full
+`dist/gaut run tools/host/macos.units test hex-literals` verifies decimal/hexadecimal byte equivalence, the full
 64-bit range, malformed and overflow rejection, and a following decimal
 recovery build.
-`dist/gaut-host test local-slot-reuse` verifies that non-overlapping functions reuse fixed
+`dist/gaut run tools/host/macos.units test local-slot-reuse` verifies that non-overlapping functions reuse fixed
 local storage, caller values survive reachable callees, a 513-slot active call
 chain and call cycles are rejected, and the resident compiler recovers.
-`dist/gaut-host test unreachable-functions` verifies byte-identical clean/dead images,
+`dist/gaut run tools/host/macos.units test unreachable-functions` verifies byte-identical clean/dead images,
 forward and backward cross-module calls, moved structured control flow, the
 256-function reachability boundary, and full validation of unreachable source.
-`dist/gaut-host test staged-emission` verifies that a 105890-byte, two-module source with
+`dist/gaut run tools/host/macos.units test staged-emission` verifies that a 105890-byte, two-module source with
 two functions and a 5040-statement unreachable body produces the same 4096-byte
 image as a clean `main`, while the ordinary 5039/5040 reachable output boundary and
 compile-rejection recovery remain unchanged.
-`dist/gaut-host test cell-lifecycle` verifies fixed-slot install, state versioning, remove,
+`dist/gaut run tools/host/macos.units test cell-lifecycle` verifies fixed-slot install, state versioning, remove,
 same-slot generation reuse, stale-handle rejection, and success/failure/success
-resident child reuse. `dist/gaut-host test cell-enforcement` verifies cross-cell access
+resident child reuse. `dist/gaut run tools/host/macos.units test cell-enforcement` verifies cross-cell access
 rejection, protected code/tables/vectors/context/devices, non-executable data,
 checked output buffers, target-state preservation, fresh installation, and
 following execution in both physical slots.
 
-`dist/gaut-host test cell-exchange` runs the counter, checks state lifetime and exchanges
+`dist/gaut run tools/host/macos.units test cell-exchange` runs the counter, checks state lifetime and exchanges
 requests between version 1 and version 2 cells in either direction.
-`dist/gaut-host test cell-approval` checks three-party decisions, stale and altered
-proposals and single application. `dist/gaut-host test gaut-shell` exercises interactive
+`dist/gaut run tools/host/macos.units test cell-approval` checks three-party decisions, stale and altered
+proposals and single application. `dist/gaut run tools/host/macos.units test gaut-shell` exercises interactive
 commands through the same launcher used for batch input.
-`dist/gaut-host test serial-framing` checks malformed-frame recovery, bounded reads into
+`dist/gaut run tools/host/macos.units test serial-framing` checks malformed-frame recovery, bounded reads into
 byte buffers, delayed input, idle CPU use and termination on oversized frames.
-`dist/gaut-host test build-rejection` verifies that the host build adapter accepts only the
+`dist/gaut run tools/host/macos.units test build-rejection` verifies that the host build adapter accepts only the
 documented page-framed artifact and never saves Gaut's rejection diagnostic as
 an output file.
 
@@ -267,7 +296,7 @@ an output file.
 - `gaut/adapters/`: profile-selected Gaut platform modules
 - `tools/host/`: Gaut source for the repository command-line tool
 - `tests/cases/`: regression inputs and expected transcripts
-- `dist/gaut-host`: retained Apple Silicon host executable
+- `dist/gaut` and `dist/gaut-linux`: native source-file compilers for Apple Silicon and AArch64 Linux
 - `gaut/examples/`: language regression programs
 - `dist/gaut.elf`: retained hosted AArch64 compiler for fixed-point rebuilds
 - `dist/gaut-os.img`: retained freestanding compiler image

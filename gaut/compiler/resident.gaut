@@ -1,0 +1,167 @@
+# Resident compiler supervisor and serial request dispatch.
+fn report_test(state, result) {
+  store64(4211832317539606887, add(state, 64912));
+  if result {
+    store64(7018332753827820576, add(state, 64920));
+    store64(44634041449, add(state, 64928));
+  } else {
+    store64(7021147503594927136, add(state, 64920));
+    store64(44634043251, add(state, 64928));
+  }
+  drop host.write(1, add(state, 64912), 21);
+  return 0;
+}
+
+fn next_request(source, capacity, catalog, state, transport) {
+  let reading = 1;
+  let size = 0;
+  while reading {
+    reading = 0;
+    size = platform.read_request(source, capacity, transport);
+    if size {
+      if eq(size, 16) {
+        if eq(bitor(load64(source), load64(add(source, 8))), 0) { host.exit(0); }
+      }
+      if bitor(lt(size, 24), lt(capacity, size)) { drop compiler.fail(state); }
+      if eq(eq(load64(add(source, 8)), sub(size, 16)), 0) { drop compiler.fail(state); }
+      if eq(load64(add(source, 16)), 14) {
+        if eq(eq(load64(source), 3), 0) { drop compiler.fail(state); }
+        size = shell.translate(source, size, catalog);
+        reading = eq(size, 0);
+      }
+    }
+  }
+  return size;
+}
+
+fn main() {
+  memory source 131072;
+  memory output 262144;
+  memory state 65536;
+  memory catalog_memory 8192;
+  memory transport 8;
+  let input_size = 0;
+  let received = 49;
+  let command = 0;
+  let named_run = 0;
+  let test_mode = 0;
+  let fixed_point_mode = 0;
+  let workspace_mode = 0;
+  let exporting = 0;
+  let install_owner = 0;
+  let request_owner = 0;
+  let approval_command = 0;
+  let cell_command = 0;
+  let fixed_prefix = 0;
+  let result = 0;
+
+  store64(0, transport);
+  drop storage.clear(catalog_memory);
+  drop storage.load_catalog(catalog_memory, source);
+  input_size = next_request(source, 131072, catalog_memory, state, transport);
+  while input_size {
+    command = load64(add(source, 16));
+    named_run = 0;
+    install_owner = bitor(eq(command, 7), eq(command, 9));
+    request_owner = bitor(eq(command, 8), eq(command, 10));
+    approval_command = bitand(lt(10, command), lt(command, 14));
+    cell_command = bitor(bitor(install_owner, request_owner), approval_command);
+    fixed_prefix = 0;
+    if bitand(lt(8, command), lt(command, 14)) {
+      fixed_prefix = cell.exchange_prefix_size();
+    }
+    test_mode = bitor(eq(command, 4), cell_command);
+    fixed_point_mode = eq(command, 5);
+    workspace_mode = eq(command, 6);
+    exporting = eq(command, 15);
+    if exporting {
+      if bitor(eq(eq(input_size, 24), 0), eq(eq(load64(source), 2), 0)) { drop compiler.fail(state); }
+      input_size = storage.restore_workspace_request(source, output, catalog_memory, state);
+    }
+
+    if workspace_mode {
+      if eq(eq(input_size, 24), 0) {
+        drop compiler.fail(state);
+      }
+      if eq(load64(source), 3) {
+        test_mode = 1;
+      } else {
+        if eq(load64(source), 2) {
+          fixed_point_mode = 1;
+        } else {
+          drop compiler.fail(state);
+        }
+      }
+      input_size = storage.restore_workspace_request(source, output, catalog_memory, state);
+    }
+
+    if test_mode {
+      if eq(eq(load64(source), 3), 0) {
+        drop compiler.fail(state);
+      }
+      store64(1, add(source, 16));
+    }
+
+    if fixed_point_mode {
+      if eq(eq(load64(source), 2), 0) {
+        drop compiler.fail(state);
+      }
+      store64(1, add(source, 16));
+    }
+
+    if eq(command, 2) {
+      drop storage.store_request(source, input_size, output, catalog_memory, state);
+    } else {
+      if eq(command, 3) {
+        input_size = storage.restore_request(source, input_size, output, catalog_memory, state);
+        named_run = 1;
+      }
+
+      if bitand(eq(load64(source), 3), eq(bitor(named_run, cell_command), 0)) {
+        store64(4211832317539606887, add(state, 64944));
+        store64(7311146929262785056, add(state, 64952));
+        store8(100, add(state, 64960));
+        store8(32, add(state, 64961));
+        store8(received, add(state, 64962));
+        store8(10, add(state, 64963));
+        drop host.write(1, add(state, 64944), 20);
+        received = add(received, 1);
+      }
+
+      result = request.compile_with_prefix(source, input_size, output, state,
+        bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix);
+      if exporting {
+        memory header 24;
+        # "gaut-os: image" and LF, followed by an unaligned little-endian size.
+        store64(0x3a736f2d74756167, header);
+        store64(0x0a6567616d6920, add(header, 8));
+        drop storage.write_u64(add(header, 15), result);
+        drop host.write(1, header, 23);
+        drop host.write(1, output, result);
+      }
+      if install_owner {
+        result = platform.install_owner(output);
+      }
+      if request_owner {
+        result = platform.request_owner(output);
+      }
+      if approval_command {
+        if eq(command, 11) {
+          result = platform.install_approver(output);
+        } else {
+          result = platform.exchange_owner(output, command);
+        }
+      }
+      if test_mode {
+        drop report_test(state, result);
+      }
+      if fixed_point_mode {
+        result = platform.fixed_point(output, result);
+        drop report_test(state, result);
+      }
+    }
+    input_size = next_request(source, 131072, catalog_memory, state, transport);
+  }
+
+  return 0;
+}

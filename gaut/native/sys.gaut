@@ -1,0 +1,67 @@
+fn call(number, a, b, c, d, e, f) {
+  memory args 48;
+  store64(a, args);
+  store64(b, add(args, 8));
+  store64(c, add(args, 16));
+  store64(d, add(args, 24));
+  store64(e, add(args, 32));
+  store64(f, add(args, 40));
+  return host.trap(number, args);
+}
+
+fn error(value) { return lt(0xfffffffffffff000, value); }
+
+fn length(value) {
+  let n = 0;
+  while load8(add(value, n)) { n = add(n, 1); }
+  return n;
+}
+
+fn copy(to, from, n) {
+  let i = 0;
+  while lt(i, n) { store8(load8(add(from, i)), add(to, i)); i = add(i, 1); }
+  return add(to, n);
+}
+
+fn write(fd, data, size) {
+  let failed = 0;
+  while bitand(lt(0, size), eq(failed, 0)) {
+    let n = host.write(fd, data, size);
+    if eq(n, sub(0, 4)) {} else {
+      if bitor(eq(n, 0), lt(size, n)) { failed = 1; }
+      else { data = add(data, n); size = sub(size, n); }
+    }
+  }
+  return failed;
+}
+
+fn message(path) {
+  memory text 16;
+  # "gaut: " followed by the failing filename or argument.
+  store64(0x203a74756167, text);
+  drop write(2, text, 6);
+  drop write(2, path, length(path));
+  store8(10, text);
+  drop write(2, text, 1);
+  host.exit(1);
+  return 0;
+}
+
+fn arg(index) { return load64(add(load64(add(host.startup(), 8)), mul(index, 8))); }
+
+# Match a short command word without reading beyond its terminating NUL.
+fn word(text, n, packed) {
+  let i = 0;
+  let same = eq(length(text), n);
+  while bitand(same, lt(i, n)) {
+    same = eq(load8(add(text, i)), bitand(shr(packed, mul(i, 8)), 255));
+    i = add(i, 1);
+  }
+  return same;
+}
+
+fn status(raw) {
+  let value = bitand(shr(raw, 8), 255);
+  if bitand(raw, 127) { value = add(128, bitand(raw, 127)); }
+  return value;
+}

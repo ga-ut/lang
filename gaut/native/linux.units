@@ -1,0 +1,14 @@
+compiler	../compiler/compiler.gaut
+emitter	../compiler/emitter.gaut
+lexer	../compiler/lexer.gaut
+parser	../compiler/parser.gaut
+request	../compiler/request.gaut
+symbols	../compiler/symbols.gaut
+sys	sys.gaut
+platform	../adapters/linux/native.gaut
+files	files.gaut
+resources	resources.gaut
+inputs	inputs.gaut
+sha256	sha256.gaut
+signature	signature.gaut
+main	main.gaut

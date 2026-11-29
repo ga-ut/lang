@@ -208,7 +208,7 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   }
 
   drop symbols.init_canonical(state);
-  if eq(profile, 4) {
+  if bitor(eq(profile, 1), eq(profile, 4)) {
     if eq(supplies_host(source, input_size, unit_count), 0) { drop symbols.bind_host_entry(state); }
   }
   drop emitter.emit_entry(state, compiler.state_get(state, 160));

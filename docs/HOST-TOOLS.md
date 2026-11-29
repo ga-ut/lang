@@ -1,58 +1,73 @@
-# Repository host tools
+# Native compiler and repository tools
 
-On Apple Silicon, run `dist/gaut-host` from the repository root. The executable
-contains Gaut machine code emitted by the retained compiler in networkless
-QEMU. macOS starts the executable with dyld and checks its ad-hoc signature.
-The guest compiler needs only the retained boot image and its Gaut sources.
+## Native source files
 
-| Command | Result |
+Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
+
+| Command | Behavior |
 | --- | --- |
-| `run [source ...]` | Compile and run up to nine child programs in one boot. With no arguments, run the two high-memory children. |
-| `run --shell [source ...]` | Store the supplied sources and forward terminal or batch input to the resident shell. |
-| `request MODE INPUT OUTPUT` | Write one serial frame. Accept a source file, a directory of modules, a stored name, a terminal line or a workspace request according to the mode. |
-| `boot STREAM` | Boot QEMU with the given stream. A single dash selects standard input. |
-| `build IMAGE PROFILE SOURCE OUTPUT` | Build a Linux ELF, a Gaut OS boot image or a signed macOS executable. The driver validates the serial frame before replacing the output. |
-| `build-host OUTPUT` | Build the host tool from the current source and text resources, then ad-hoc sign it. |
-| `test [NAME]` | Run one named regression or the entire case inventory. Each case owns a temporary directory. |
-| `verify` | Check SHA-256, reproduce the three retained artifacts, build identical source across four profiles, check the default boot and run the full test inventory. |
-| `source-share` | Count tracked and non-ignored Gaut and Shell source bytes using a NUL-delimited Git file list. |
+| `build SOURCE OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
+| `run SOURCE [ARG ...]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
+| `--help` | Display command usage. |
 
-`GAUT_OS_IMAGE` selects the guest for individual runs.
-`GAUT_WORKSPACE_FLASH` attaches a 64 MiB workspace flash file to a boot.
-Release verification uses the retained image and creates its own test flash.
-Git, QEMU, the macOS signer and system utilities run as child processes with
-explicit argument vectors. The existing POSIX shell entry points remain available for other hosts.
-On Apple Silicon the commands above cover all 32 repository Shell files.
+A standalone compiler may be installed under the name `gaut` on either OS.
+`run` uses a writable, executable `/tmp`. With `build`, the caller selects
+the executable's destination directory.
 
-## Rebuilding the host
+A single file is the unit `app`. A `.units` manifest lists each external
+module name, a tab and a path relative to the manifest. Absolute paths are
+also supported. Blank lines and lines beginning with `#` are ignored. The
+compiler enforces the same bounded request format, language grammar and
+code generator for single files and manifests.
 
-[The host manifest](../tools/host/units) lists ordinary source modules in
-dependency order. [The text table](../tools/host/strings.tsv) supplies named
-byte strings for paths, command arguments and messages. One row contains a
-name, a tab and its ASCII text. An optional third field documents the value. The packager converts backslash-n and
-backslash-t into newline and tab, builds a named Gaut accessor unit, and places
-the NUL-terminated bytes at offset 1024 of the Mach-O header page before
-signing. The program sees byte addresses as ordinary words. Source code and
-the Gaut grammar stay the same across target selection.
+A manifest can include one `@text<TAB>path` row for a native program. The
+TSV contains accessor names and text with backslash-n and backslash-t escapes.
+Gaut creates a named `text` unit and embeds the bytes in the executable. A
+Mach-O uses its header-page data area. A resource-bearing Linux ELF appends a
+15360-byte bank to its loadable segment. The native source compiler can build
+itself without a resource table.
 
-## Regression data
-
-[The case index](../tests/cases/index) identifies the tests that a release must
-run. A case specifies serial requests, expected bytes, temporary artifacts and
-reboots. Each record starts with its action and uses tab-separated fields.
-`request` invokes the public request encoder. `begin`, `file`, `source` and
-`emit` describe custom unit inventories. A generated source uses literal
-lines, repetitions or numbered ranges. Tests build large boundary fixtures in
-memory. `expect` accumulates exact bytes and `boot` compares them after guest
-shutdown. The idle case samples the actual emulator process before sending
-the input. Case files and generated outputs live in separate directories.
-
-To repeat release verification with every repository Shell file physically
-absent, use a separate checkout.
-
-```sh
-git clone --no-local . /tmp/gaut-host-check
-git -C /tmp/gaut-host-check sparse-checkout set --no-cone '/*' '!*.sh'
-cd /tmp/gaut-host-check
-./dist/gaut-host verify
+```text
+./dist/gaut build gaut/native/macos.units /tmp/gaut-macos macos
+./dist/gaut build gaut/native/linux.units /tmp/gaut-linux linux
+./dist/gaut build gaut/resident.units /tmp/gaut-os.img gaut-os
+./dist/gaut build gaut/framed-linux.units /tmp/gaut.elf linux
 ```
+
+The native front end reads files and starts processes through the selected
+OS adapter. Gaut generates machine code, assembles ELF and Mach-O containers
+and signs its own Mach-O output with a SHA-256 ad-hoc CodeDirectory. Linux
+runs the static ELF directly. macOS loads the Mach-O with the system dyld and
+libSystem. The release Apple Silicon kernel requires dynamic Mach-O loading
+for ordinary native executables. The Linux and freestanding compiler paths
+run without a dynamic loader. Individual source-file builds and execution
+require only the selected OS and its Gaut compiler.
+[Apple XNU executable loading](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/mach_loader.c#L1056-L1078)
+
+## Repository automation
+
+From the repository root, pass `tools/host/macos.units` or
+`tools/host/linux.units` to the native compiler's `run` command, followed by
+a repository command. This builds and runs the maintained Gaut sources.
+
+| Repository command | Behavior |
+| --- | --- |
+| `run [SOURCE ...]` | Compile and run up to nine children in one Gaut OS boot. The default runs the two high-memory acceptance programs. |
+| `run --shell [SOURCE ...]` | Preload sources and relay terminal or batch input to the guest. Direct serial-console operation is documented in [the OS contract](OS.md#gaut-shell). |
+| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
+| `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
+| `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
+| `test [NAME]` | Run a named case or the complete case inventory. |
+| `verify` | Check four SHA-256 entries, reproduce the retained artifacts, exercise the four build profiles, boot the default children and run every case. |
+| `source-share [DIRECTORY\|--git]` | Count regular Gaut and Shell files. The default walks the four maintained source roots. A directory selects its tree. The optional Git mode uses Git's tracked and non-ignored file inventory. |
+
+QEMU supplies the reference hardware during emulator tests. Gaut handles
+directory traversal, file copies and comparisons, hashes, child-process CPU
+sampling and cleanup. Only `source-share --git` requests Git. Set
+`GAUT_OS_IMAGE` or `GAUT_WORKSPACE_FLASH` for individual guest sessions.
+Release verification uses the retained image and its own temporary flash.
+
+The [case index](../tests/cases/index) lists each required regression. Cases
+contain tab-separated actions, serial requests, temporary artifacts and
+expected bytes. The `console` action sends literal terminal input to the
+guest. The idle case measures the emulator process before sending input.

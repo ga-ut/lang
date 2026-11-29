@@ -35,15 +35,28 @@ fn row(label, files, bytes, total) {
   return 0;
 }
 
-fn share() {
+fn share(selection) {
   memory args 104;
   memory options 160;
   memory path 1024;
   memory block 4096;
-  drop process.put(args, 0, text.git());
-  drop lines(args, 1, text.git_args(), options, 160);
   let fd = process.spool();
-  drop process.run(args, 0, fd);
+  if io.equal(selection, text.git_option()) {
+    drop process.put(args, 0, text.git());
+    drop lines(args, 1, text.git_args(), options, 160);
+    drop process.run(args, 0, fd);
+  } else {
+    let count = 1;
+    drop process.put(args, 0, selection);
+    if eq(load8(selection), 0) { count = lines(args, 0, text.source_roots(), options, 160); }
+    let root_index = 0;
+    while lt(root_index, count) {
+      let root = load64(add(args, mul(root_index, 8)));
+      drop tree.walk(root, text.suffix(), fd, 0);
+      drop tree.walk(root, text.shell_suffix(), fd, 0);
+      root_index = add(root_index, 1);
+    }
+  }
   drop io.seek(fd, 0);
   let gaut_files = 0;
   let shell_files = 0;
@@ -88,85 +101,4 @@ fn append(out, used, data, n, limit) {
   if lt(sub(limit, used), n) { drop io.fatal(text.resource_error(), text.empty()); }
   drop io.copy(add(out, used), data, n);
   return add(used, n);
-}
-
-fn resources(source, blob, sizes) {
-  memory table 16385;
-  memory digits 32;
-  let end = io.file(text.resource_file(), table, 16385);
-  if eq(end, 16385) { drop io.fatal(text.resource_error(), text.resource_file()); }
-  let i = 0;
-  let unit = 0;
-  let bytes = 0;
-  while lt(i, end) {
-    let begin = i;
-    while bitand(lt(i, end), eq(eq(load8(add(table, i)), 9), 0)) { i = add(i, 1); }
-    if bitor(eq(begin, i), eq(i, end)) { drop io.fatal(text.resource_error(), text.resource_file()); }
-    unit = append(source, unit, text.fn_prefix(), io.length(text.fn_prefix()), 32768);
-    unit = append(source, unit, add(table, begin), sub(i, begin), 32768);
-    unit = append(source, unit, text.fn_body(), io.length(text.fn_body()), 32768);
-    drop io.decimal(digits, bytes);
-    unit = append(source, unit, digits, io.length(digits), 32768);
-    unit = append(source, unit, text.fn_end(), io.length(text.fn_end()), 32768);
-    i = add(i, 1);
-    while bitand(lt(i, end), bitand(eq(eq(load8(add(table, i)), 10), 0),
-                                     eq(eq(load8(add(table, i)), 9), 0))) {
-      let byte = load8(add(table, i));
-      if eq(byte, 92) {
-        i = add(i, 1);
-        byte = load8(add(table, i));
-        if eq(byte, 110) { byte = 10; } else {
-          if eq(byte, 116) { byte = 9; } else { drop io.fatal(text.resource_error(), text.resource_file()); }
-        }
-      }
-      if eq(bytes, 15360) { drop io.fatal(text.resource_error(), text.resource_file()); }
-      store8(byte, add(blob, bytes));
-      bytes = add(bytes, 1);
-      i = add(i, 1);
-    }
-    if eq(bytes, 15360) { drop io.fatal(text.resource_error(), text.resource_file()); }
-    store8(0, add(blob, bytes));
-    bytes = add(bytes, 1);
-    while bitand(lt(i, end), eq(eq(load8(add(table, i)), 10), 0)) { i = add(i, 1); }
-    i = add(i, 1);
-  }
-  store64(unit, sizes);
-  store64(bytes, add(sizes, 8));
-  return 0;
-}
-
-fn build_host(output, frame, serial) {
-  memory blob 15360;
-  memory sizes 16;
-  memory inventory 1025;
-  memory file_path 1024;
-  # The text resource is an ordinary named Gaut unit followed by the modules
-  # listed in the source manifest. Earlier definitions avoid forward-call limits.
-  drop resources(add(frame, 52), blob, sizes);
-  store64(4, frame);
-  store64(1, add(frame, 16));
-  store64(1, add(frame, 24));
-  store64(4, add(frame, 32));
-  store64(load64(sizes), add(frame, 40));
-  drop io.copy(add(frame, 48), text.text_module(), 4);
-  let size = add(52, load64(sizes));
-  let end = io.file(text.host_units(), inventory, 1025);
-  if lt(1023, end) { drop io.fatal(text.overflow(), text.host_units()); }
-  let i = 0;
-  while lt(i, end) {
-    let name = add(inventory, i);
-    while bitand(lt(i, end), eq(eq(load8(add(inventory, i)), 10), 0)) { i = add(i, 1); }
-    store8(0, add(inventory, i));
-    i = add(i, 1);
-    drop io.join(file_path, 1024, text.host_dir(), text.slash());
-    drop io.join(file_path, 1024, file_path, name);
-    drop io.join(file_path, 1024, file_path, text.suffix());
-    size = requests.append_unit(frame, size, name, file_path);
-  }
-  store64(sub(size, 16), add(frame, 8));
-  let bytes = machine.artifact(machine.image(), frame, size, serial);
-  if eq(bytes, 0) { drop io.fatal(text.artifact_error(), text.host_dir()); }
-  let data = add(serial, io.length(text.ready()));
-  drop io.copy(add(data, 1024), blob, load64(add(sizes, 8)));
-  return machine.save(output, data, bytes, 1);
 }

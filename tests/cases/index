@@ -22,4 +22,5 @@ serial-framing.case
 source-storage.case
 source-workspace.case
 staged-emission.case
+standalone.case
 unreachable-functions.case

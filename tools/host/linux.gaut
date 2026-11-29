@@ -1,0 +1,83 @@
+# Linux AArch64 syscalls. File flags entering this adapter are the three
+# access modes used by the driver, plus its exclusive-create and truncate modes.
+fn native_profile() { return 1; }
+fn open(path, flags) {
+  let mode = bitand(flags, 3);
+  if bitand(flags, 0x200) { mode = bitor(mode, 64); }
+  if bitand(flags, 0x400) { mode = bitor(mode, 512); }
+  if bitand(flags, 0x800) { mode = bitor(mode, 128); }
+  return io.syscall(56, sub(0, 100), path, bitor(mode, 0x80000), 384, 0, 0);
+}
+fn close(fd) { return io.syscall(57, fd, 0, 0, 0, 0, 0); }
+fn seek(fd, offset) { return io.syscall(62, fd, offset, 0, 0, 0, 0); }
+fn info(path, follow, size) {
+  memory buf 160;
+  let flags = 256;
+  if follow { flags = 0; }
+  let value = io.syscall(79, sub(0, 100), path, buf, flags, 0, 0);
+  if eq(value, 0) { if size { value = load64(add(buf, 48)); } else { value = bitand(load32(add(buf, 16)), 0xf000); } }
+  return value;
+}
+fn access(path) { return io.syscall(48, sub(0, 100), path, 1, 0, 0, 0); }
+fn pid() { return io.syscall(172, 0, 0, 0, 0, 0, 0); }
+fn fork() { return io.syscall(220, 17, 0, 0, 0, 0, 0); }
+fn dup(fd, to) { return io.syscall(24, fd, to, 0, 0, 0, 0); }
+fn exec(path, vector) { return io.syscall(221, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
+fn wait(child, status, flags) { return io.syscall(260, child, status, flags, 0, 0, 0); }
+fn signal(child, number) { return io.syscall(129, child, number, 0, 0, 0, 0); }
+fn pipe(pair) {
+  let fd = io.syscall(59, pair, 0x80000, 0, 0, 0, 0);
+  if eq(fd, 0) { fd = load32(pair); store64(load32(add(pair, 4)), add(pair, 8)); }
+  return fd;
+}
+fn tty(attributes) { return io.syscall(29, 0, 0x5401, attributes, 0, 0, 0); }
+fn delay(interval) {
+  store64(mul(load64(add(interval, 8)), 1000), add(interval, 8));
+  return io.syscall(101, interval, 0, 0, 0, 0, 0);
+}
+fn pread(fd, data, n, offset) { return io.syscall(67, fd, data, n, offset, 0, 0); }
+fn mkdir(path) { return io.syscall(34, sub(0, 100), path, 448, 0, 0, 0); }
+fn remove(path, directory) { return io.syscall(35, sub(0, 100), path, mul(directory, 512), 0, 0, 0); }
+fn rename(old, new) { return io.syscall(38, sub(0, 100), old, sub(0, 100), new, 0, 0); }
+fn truncate(fd, n) { return io.syscall(46, fd, n, 0, 0, 0, 0); }
+fn chmod(fd, mode) { return io.syscall(52, fd, mode, 0, 0, 0, 0); }
+fn entries(fd, data, n) { return io.syscall(61, fd, data, n, 0, 0, 0); }
+fn name_offset() { return 19; }
+fn cpu(child) {
+  memory path 64;
+  memory data 4097;
+  store64(0x2f636f72702f, path);
+  let id = io.decimal(add(path, 6), child);
+  store64(0x746174732f, add(id, io.length(id)));
+  let fd = io.open(path, 0);
+  let result = 0xffffffffffffffff;
+  if eq(io.error(fd), 0) {
+    let n = io.read(fd, data, 4096);
+    drop io.close(fd);
+    store8(0, add(data, n));
+    let i = n;
+    while bitand(lt(0, i), eq(eq(load8(add(data, i)), 41), 0)) { i = sub(i, 1); }
+    # After the final ')' come state (field 3), utime (14) and stime (15).
+    let field = 3;
+    let ticks = 0;
+    i = add(i, 2);
+    while bitand(lt(i, n), lt(field, 16)) {
+      let value = 0;
+      while bitand(lt(i, n), eq(eq(load8(add(data, i)), 32), 0)) {
+        if lt(13, field) { value = add(mul(value, 10), sub(load8(add(data, i)), 48)); }
+        i = add(i, 1);
+      }
+      ticks = add(ticks, value);
+      i = add(i, 1); field = add(field, 1);
+    }
+    let aux = load64(add(host.startup(), 16));
+    while load64(aux) { aux = add(aux, 8); }
+    aux = add(aux, 8);
+    while bitand(lt(0, load64(aux)), eq(eq(load64(aux), 17), 0)) { aux = add(aux, 16); }
+    if bitand(eq(field, 16), eq(load64(aux), 17)) {
+      let hz = load64(add(aux, 8));
+      if hz { result = io.quotient(mul(ticks, 100), hz); }
+    }
+  }
+  return result;
+}

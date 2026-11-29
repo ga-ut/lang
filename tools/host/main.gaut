@@ -5,11 +5,15 @@ fn require(actual, wanted) {
 
 fn main() {
   memory frame 131072;
-  memory serial 262176;
+  memory serial 264208;
   let argc = load64(host.startup());
   let command = io.arg(1);
   let ok = 0;
-  if io.equal(command, text.share()) { drop require(argc, 2); drop packaging.share(); ok = 1; }
+  if io.equal(command, text.share()) {
+    if lt(3, argc) { drop io.fatal(text.args_error(), command); }
+    drop packaging.share(io.arg(2));
+    ok = 1;
+  }
   if io.equal(command, text.request()) {
     drop require(argc, 5);
     let size = requests.encode(frame, io.arg(2), io.arg(3));
@@ -29,18 +33,13 @@ fn main() {
     if input { drop io.close(input); }
     ok = 1;
   }
-  if io.equal(command, text.host_build()) {
-    drop require(argc, 3);
-    drop packaging.build_host(io.arg(2), frame, serial);
-    ok = 1;
-  }
   if io.equal(command, text.run()) { host.exit(session.run(frame, argc)); }
   if io.equal(command, text.case_cmd()) {
     drop require(argc, 4);
     drop cases.check(io.arg(2), io.arg(3), frame, serial);
     ok = 1;
   }
-  if io.equal(command, text.suite()) {
+  if io.equal(command, text.test_mode()) {
     if lt(3, argc) { drop io.fatal(text.args_error(), command); }
     drop release.tests(io.arg(2), frame);
     ok = 1;

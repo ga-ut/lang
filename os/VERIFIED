@@ -1,30 +1,52 @@
-Gaut current verification
-Date: 2026-11-29
+Gaut verification
+2026-11-29
 
-Retained source and artifacts:
-- gaut/compiler/, 8 source units, 3,224 lines, 98,041 bytes
-- gaut/adapters/gaut-os/platform.gaut, 574 lines, 14,000 bytes, SHA-256:
-  ffe51e9f8cc2d6111bda23368a6c70c53527543f840cd4990b21e8b725272a8d
-- gaut/adapters/common/cell.gaut, 129 lines, 2,662 bytes, SHA-256:
-  d8e3647abf9998a65c0ed890d0a8506bb23d45204f29f0e8f5229a2de7986e07
-- gaut/adapters/common/verification.gaut, 23 lines, 453 bytes, SHA-256:
-  3d5687f883c91dff5781647c33323c2e8a5209a1e0c2de5005c11f10636f9e1c
-- gaut/adapters/gaut-os/exchange.gaut, 37 lines, 623 bytes (v2 client adapter)
-- profile 2 compiler request, 11 source units, 115,440 bytes, SHA-256:
-  7bf6360d5f3d62d59f48aabba3e70037b4123ad3b887a71850683aa90e912716
-- os/examples/child1.gaut, 944 bytes, SHA-256:
-  7993fb55ddc99b884284c2e410f89495edb9c372a7145ee4c8d782a09b242eb3
-- os/examples/child2.gaut, 945 bytes, SHA-256:
-  9bae32c8e9594852151d092a5d0d704bbbb3e0911624e583822ab9e848f1d21e
-- dist/gaut.elf, 98,304-byte static AArch64 Linux bootstrap compiler
-- hosted compiler SHA-256:
-  ce9001d18bfe807a9332666a9d06247b37ce2f2edf29e865c528746f87cecfc9
-- dist/gaut-os.img, 114,688-byte raw AArch64 resident compiler
-- freestanding compiler SHA-256:
-  7fa04e6c2fcd563d3346b607f2665b00b040d38c2213e78cfbd115c3e028a658
+Retained release
 
-- dist/gaut-host, 120,848-byte Apple Silicon Mach-O, SHA-256
-  56f624dc8c680a6dc7f6af70913ccd449bebf81db10ef524fa96230d73110769
+  dist/gaut          135569 bytes   Native Apple Silicon compiler
+  dist/gaut-linux    110592 bytes   Static AArch64 Linux compiler
+  dist/gaut.elf      102400 bytes   Static AArch64 framed-input compiler
+  dist/gaut-os.img   122880 bytes   Freestanding resident compiler
+
+dist/SHA256SUMS contains the four SHA-256 digests. The Gaut verifier on each
+host reproduced all four artifacts byte for byte. An independent SHA-256
+check matched every entry.
+
+1. Apple Silicon macOS 26.5.2 ran the complete release check in an isolated
+   copy of the tracked tree. PATH contained only QEMU 11.1.0. The execution
+   sandbox denied shell interpreters, codesign, Git and host file utilities.
+   Control executions of /bin/sh and /usr/bin/codesign were denied. All 26
+   cases passed. Outside the checkout, a standalone Gaut compiler built and
+   ran a program returning 42 with an empty PATH. Its Mach-O passed Apple's
+   strict signature verification. Argument and environment forwarding, eight
+   concurrent builds, and preservation of an output on rejection also passed.
+2. A networkless AArch64 Linux 6.12.115 guest booted a Gaut init with the
+   native compiler, its sources and a test program. Its root filesystem had
+   no shell or dynamic loader. The program returned 42 and the rebuilt Linux
+   compiler matched the installed executable byte for byte. A second root
+   filesystem included QEMU 10.0.0 and its libraries for the reference-machine
+   checks. The Linux Gaut verifier passed all 26 cases without a shell. Both
+   Linux guests requested powerdown and their emulators exited zero.
+3. The retained Gaut OS compiler rebuilt gaut/resident.units over serial.
+   Booting each generated image as the next compiler reproduced the same
+   122880 bytes for three generations. In a separate boot, plain terminal
+   input stored all twelve units. The build command exported the release image
+   byte for byte. Two selfhost commands produced the guest's passing verdict.
+   Gaut OS also compiled the standalone Linux compiler directly from its
+   fourteen named units and reproduced dist/gaut-linux exactly.
+4. The release checks built the same two-unit fixture on all four profiles.
+   Both high-memory children returned in one boot. The guest recovered from
+   invalid code, replaced and restored named sources, and judged pass, fail
+   and pass in a single boot. The delayed serial test measured zero CPU
+   centiseconds over two seconds on both hosts and then woke successfully.
+   The reference guests shut down themselves. No Gaut QEMU process remained.
+5. Both native compilers ran the maintained file-copy program. On macOS,
+   copies of 0, 1 and 65536 bytes succeeded and a 65537-byte input preserved
+   the existing destination. The source-share and Git inventory both counted
+   103 Gaut files (230380 bytes) and zero Shell files. The native compilers
+   and Gaut repository programs replaced gaut-host and the 32 Shell scripts.
+
+Earlier release records
 
 Native host migration (2026-11-29)
 1. The resident compiler built the macOS host tool. The tool rebuilt and

@@ -25,7 +25,7 @@ fn path(name, out) {
         drop io.copy(out, list, n);
         if n { store8(47, add(out, n)); n = add(n, 1); }
         drop io.copy(add(out, n), name, add(io.length(name), 1));
-        found = eq(io.syscall(33, out, 1, 0, 0, 0, 0), 0);
+        found = eq(os.access(out), 0);
       }
       while bitand(lt(0, load8(list)), eq(eq(load8(list), 58), 0)) { list = add(list, 1); }
       more = eq(load8(list), 58);
@@ -38,21 +38,20 @@ fn path(name, out) {
 
 fn spawn_fds(vector, input, output, errors) {
   memory resolved 1024;
-  memory fork_args 48;
   drop path(load64(vector), resolved);
-  let pid = host.trap(2, fork_args);
+  let pid = os.fork();
   if io.error(pid) { drop io.fatal(text.process_error(), resolved); }
-  if load64(add(fork_args, 8)) {
+  if eq(pid, 0) {
     if eq(eq(input, 0), 0) {
-      drop io.checked(io.syscall(90, input, 0, 0, 0, 0, 0), resolved);
+      drop io.checked(os.dup(input, 0), resolved);
     }
     if eq(eq(output, 1), 0) {
-      drop io.checked(io.syscall(90, output, 1, 0, 0, 0, 0), resolved);
+      drop io.checked(os.dup(output, 1), resolved);
     }
     if eq(eq(errors, 2), 0) {
-      drop io.checked(io.syscall(90, errors, 2, 0, 0, 0, 0), resolved);
+      drop io.checked(os.dup(errors, 2), resolved);
     }
-    drop io.syscall(59, resolved, vector, load64(add(host.startup(), 16)), 0, 0, 0);
+    drop os.exec(resolved, vector);
     host.exit(127);
   }
   return pid;
@@ -63,7 +62,7 @@ fn spawn(vector, input, output) { return spawn_fds(vector, input, output, 2); }
 fn wait(pid) {
   memory status 8;
   let result = sub(0, 4);
-  while eq(result, sub(0, 4)) { result = io.syscall(7, pid, status, 0, 0, 0, 0); }
+  while eq(result, sub(0, 4)) { result = os.wait(pid, status, 0); }
   drop io.checked(result, text.empty());
   let code = load32(status);
   if bitand(code, 127) { code = add(128, bitand(code, 127)); } else { code = bitand(shr(code, 8), 255); }
@@ -73,7 +72,7 @@ fn wait(pid) {
 # Zero means running. A positive result is one plus the reaped exit status.
 fn poll(pid) {
   memory status 8;
-  let result = io.syscall(7, pid, status, 1, 0, 0, 0);
+  let result = os.wait(pid, status, 1);
   let code = 0;
   if eq(result, pid) {
     let raw = load32(status);
@@ -94,7 +93,7 @@ fn run(vector, input, output) {
 fn temp(pathname, directory) {
   memory digits 24;
   memory prefix 128;
-  let pid = io.syscall(20, 0, 0, 0, 0, 0, 0);
+  let pid = os.pid();
   drop io.join(prefix, 128, text.temp_prefix(), io.decimal(digits, pid));
   drop io.join(prefix, 128, prefix, text.dash());
   let result = sub(0, 17);
@@ -102,7 +101,7 @@ fn temp(pathname, directory) {
   while eq(result, sub(0, 17)) {
     drop io.join(pathname, 1024, prefix, io.decimal(digits, i));
     if directory {
-      result = io.syscall(136, pathname, 448, 0, 0, 0, 0);
+      result = os.mkdir(pathname);
     } else {
       result = io.open(pathname, 0xa02);
     }
@@ -114,7 +113,7 @@ fn temp(pathname, directory) {
 fn spool() {
   memory pathname 1024;
   let fd = temp(pathname, 0);
-  drop io.checked(io.syscall(10, pathname, 0, 0, 0, 0, 0), pathname);
+  drop io.checked(os.remove(pathname, 0), pathname);
   return fd;
 }
 
@@ -126,7 +125,7 @@ fn pause(microseconds) {
     microseconds = sub(microseconds, 1000000);
   }
   store64(microseconds, add(interval, 8));
-  return io.syscall(93, 0, 0, 0, 0, interval, 0);
+  return os.delay(interval);
 }
 
 fn bounded_wait(pid) {
@@ -134,7 +133,7 @@ fn bounded_wait(pid) {
   let complete = 0;
   let remaining = 2400;
   while bitand(eq(complete, 0), lt(0, remaining)) {
-    let result = io.syscall(7, pid, status, 1, 0, 0, 0);
+    let result = os.wait(pid, status, 1);
     if eq(result, pid) { complete = 1; } else {
       if eq(eq(result, sub(0, 4)), 0) { drop io.checked(result, text.qemu()); }
       drop pause(50000);
@@ -142,7 +141,7 @@ fn bounded_wait(pid) {
     remaining = sub(remaining, 1);
   }
   if eq(complete, 0) {
-    drop io.syscall(37, pid, 9, 0, 0, 0, 0);
+    drop os.signal(pid, 9);
     drop wait(pid);
     drop io.fatal(text.process_error(), text.qemu());
   }

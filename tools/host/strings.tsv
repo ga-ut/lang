@@ -1,17 +1,15 @@
 empty		Empty value
 space	 	Significant space
 newline	\n
-failed	gaut-host: 	Significant space
+failed	gaut tools: 	Significant space
 file_error	file operation failed
 args_error	invalid command arguments
 path_error	path exceeds host limit
 overflow	data exceeds buffer capacity
 process_error	child process failed
 missing_tool	executable not found
-temp_prefix	/tmp/gaut-host-
+temp_prefix	/tmp/gaut-tools-
 path_env	PATH
-rm	/bin/rm
-force_tree	-rf
 slash	/
 dot	.
 dash	-
@@ -22,14 +20,7 @@ units_max	a request needs between 1 and 64 source units
 store_file	a stored source must be one file
 name_limit	a stored name needs between 1 and 64 bytes
 unknown_mode	unknown build profile
-find	find
-type_flag	-type
-plain_file	f
-name_flag	-name
 gaut_glob	*.gaut
-not_flag	!
-metadata_glob	._*
-nul_flag	-print0
 suffix	.gaut
 linux_adapter	gaut/adapters/linux/platform.gaut
 os_adapter	gaut/adapters/gaut-os/platform.gaut
@@ -69,10 +60,6 @@ artifact_error	build channel returned a non-artifact payload
 macos	macos
 linux	linux
 os	gaut-os
-codesign	/usr/bin/codesign
-sign	--sign
-identifier	--identifier
-tool_id	org.gaut.tool
 temp_suffix	.gaut-tmp-
 git_args	ls-files\n--cached\n--others\n--exclude-standard\n--deduplicate\n-z\n--\n*.gaut\n*.sh\n
 share_head	| Language | Files | Bytes | Share |\n| --- | ---: | ---: | ---: |\n
@@ -80,18 +67,11 @@ gaut_row	| Gaut | 	Significant space
 shell_row	| Shell | 	Significant space
 column	 | 	Significant space
 row_end	% |\n
-resource_file	tools/host/strings.tsv
-host_dir	tools/host
-text_module	text
-fn_prefix	fn 	Significant space
-fn_body	() { return add(load64(add(host.startup(), 24)), 	Significant space
-fn_end	); }\n
 resource_error	invalid host text resource
 request	request
 boot	boot
 build	build
 share	source-share
-host_build	build-host
 run	run
 child	gaut-child
 store	store
@@ -102,28 +82,22 @@ child_two	os/examples/child2.gaut
 opening	Gaut OS is compiling and running 	Significant space
 children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
-usage	usage: dist/gaut-host <request|build|boot|run|source-share|build-host|test|verify> [arguments]\n
+usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
 case_list	tests/cases/index
-compare	/usr/bin/cmp
-cp	/bin/cp
 begin_main	fn main()
 default_image	resident
 receipt_lines	fn target(current) { return %; }\nfn version(current) { return %; }\nfn payload() { return %; }\nfn status() { return %; }\nfn reply_version() { return %; }\nfn reply_value() { return %; }\n
 metrics_file	tests/fixtures/codegen-baseline/EXPECTED.tsv
 case_cmd	case
-ps	/bin/ps
-pid_option	-p
-output_option	-o
-cpu_time	time=
 idle_error	serial wait exceeded its CPU or shutdown bound
 idle_record	Idle QEMU CPU in centiseconds over two seconds: 	Significant space
 compiler_dir	gaut/compiler
-compiler_layout	compiler\nemitter\nlexer\nparser\nrequest\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
+compiler_layout	compiler\nemitter\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
 work_test	workspace-test
 work_fixed	workspace-fixed-point
 unit_path	app.gaut
@@ -131,23 +105,25 @@ tiny_source	fn main() { return 0; }\n
 unit_dir	units
 test_mode	test
 verify	verify
-suite	test
 qualify	qualify
-dist	dist
-shasum	/usr/bin/shasum
-sha_args	-a\n256\n-c\nSHA256SUMS\n
 elf	dist/gaut.elf
-host	dist/gaut-host
 portable_fixture	tests/fixtures/host-names
 sample	sample
-host_binary	host
 elf_binary	compiler.elf
 os_binary	compiler.img
 default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready\ngaut-os: received 1\ngaut-os: child 1\ngaut-os: ready\ngaut-os: received 2\ngaut-os: child 2\ngaut-os: ready\nGaut OS shut down cleanly.\n
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-host_units	tools/host/units
-case_arities	323223521121222433372214141121
+case_arities	323223521121222433372214141121224
 case_glob	*.case
 help	--help
+sums	dist/SHA256SUMS
+dist_prefix	dist/
+macos_compiler	dist/gaut
+linux_compiler	dist/gaut-linux
+macos_units	gaut/native/macos.units
+linux_units	gaut/native/linux.units
+git_option	--git
+source_roots	gaut\nos\ntests\ntools\n
+shell_suffix	.sh

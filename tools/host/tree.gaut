@@ -1,0 +1,76 @@
+# Traverse private work directories and source trees without recursion. A
+# descriptor holds a queue of directory names, each with lengths at both ends.
+fn record(fd, path) {
+  memory length 8;
+  let n = add(io.length(path), 1);
+  store64(n, length);
+  drop io.write(fd, length, 8);
+  drop io.write(fd, path, n);
+  drop io.write(fd, length, 8);
+  return add(16, n);
+}
+
+fn fetch(fd, out, n, offset) {
+  let read = os.pread(fd, out, n, offset);
+  if eq(eq(read, n), 0) { drop io.fatal(text.file_error(), text.empty()); }
+  return 0;
+}
+
+fn walk(root, suffix, output, removing) {
+  memory directory 1024;
+  memory path 1024;
+  memory entries 8192;
+  memory word 8;
+  let queue = process.spool();
+  let end = record(queue, root);
+  let pos = 0;
+  let ext = io.length(suffix);
+  while lt(pos, end) {
+    drop fetch(queue, word, 8, pos);
+    let n = load64(word);
+    drop fetch(queue, directory, n, add(pos, 8));
+    pos = add(pos, add(n, 16));
+    let fd = io.checked(io.open(directory, 0), directory);
+    let bytes = io.checked(os.entries(fd, entries, 8192), directory);
+    while bytes {
+      let i = 0;
+      while lt(i, bytes) {
+        let entry = add(entries, i);
+        let stride = bitand(load32(add(entry, 16)), 65535);
+        if bitor(lt(stride, add(os.name_offset(), 1)), lt(sub(bytes, i), stride)) { drop io.fatal(text.file_error(), directory); }
+        let name = add(entry, os.name_offset());
+        let length = io.length(name);
+        let dot = bitand(eq(load8(name), 46), bitor(eq(length, 1), bitand(eq(length, 2), eq(load8(add(name, 1)), 46))));
+        if eq(dot, 0) {
+          drop io.join(path, 1024, directory, text.empty());
+          if eq(eq(load8(add(directory, sub(n, 2))), 47), 0) { drop io.join(path, 1024, path, text.slash()); }
+          drop io.join(path, 1024, path, name);
+          let kind = io.mode(path, 0);
+          if eq(kind, 0x4000) { end = add(end, record(queue, path)); }
+          else {
+            if removing { drop io.checked(os.remove(path, 0), path); }
+            else {
+              let metadata = bitand(eq(load8(name), 46), eq(load8(add(name, 1)), 95));
+              if bitand(eq(kind, 0x8000), bitand(eq(metadata, 0), eq(lt(length, ext), 0))) {
+                if io.equal(add(name, sub(length, ext)), suffix) { drop io.write(output, path, add(io.length(path), 1)); }
+              }
+            }
+          }
+        }
+        i = add(i, stride);
+      }
+      bytes = io.checked(os.entries(fd, entries, 8192), directory);
+    }
+    drop io.close(fd);
+  }
+  if removing {
+    while end {
+      drop fetch(queue, word, 8, sub(end, 8));
+      let size = load64(word);
+      end = sub(end, add(size, 16));
+      drop fetch(queue, directory, size, add(end, 8));
+      drop io.checked(os.remove(directory, 1), directory);
+    }
+  }
+  return io.close(queue);
+}

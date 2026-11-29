@@ -18,7 +18,7 @@ fn ready() {
   return 0;
 }
 
-fn read_request(source, capacity) {
+fn read_request(source, capacity, transport) {
   return host.read(0, source, capacity);
 }
 

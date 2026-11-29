@@ -255,17 +255,38 @@ fn emit_host_exit(state) {
   return 0;
 }
 
-fn emit_darwin_trap(state) {
-  # x9 retains the caller's buffer across svc. Darwin returns a second word in x1.
+fn emit_startup(state) {
+  drop flush_pending(state);
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emit_word(state, 0xaa1803e0);
+  } else {
+    # Linux initial sp is 0x100000 bytes above the immutable arena base x19.
+    # Place the four context words in the reserved gap above the fixed arena.
+    drop emit_word(state, 0x91440269);
+    drop emit_word(state, 0xf940012a);
+    drop emit_word(state, 0x9100212b);
+    drop emit_word(state, 0x8b0a0d6c);
+    drop emit_word(state, 0x9100218c);
+    drop emit_word(state, 0xd1008120);
+    drop emit_word(state, 0xa9002c0a);
+    drop emit_word(state, 0xa9017c0c);
+  }
+  return pending_set(state, 3, 0);
+}
+
+fn emit_host_trap(state) {
+  # Both kernels take six argument words. Darwin also returns a word in x1.
   drop emit_pop(state, 9);
-  drop emit_pop(state, 16);
+  if eq(compiler.state_get(state, 160), 3) { drop emit_pop(state, 16); }
+  else { drop emit_pop(state, 8); }
   drop emit_word(state, 0xa9400520);
   drop emit_word(state, 0xa9410d22);
   drop emit_word(state, 0xa9421524);
-  drop emit_word(state, 0xd4001001);
-  # cneg x0, x0, cs normalizes Darwin's carry/errno result.
-  drop emit_word(state, 0xda803400);
-  drop emit_word(state, 0xf9000521);
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emit_word(state, 0xd4001001);
+    drop emit_word(state, 0xda803400);
+    drop emit_word(state, 0xf9000521);
+  } else { drop emit_word(state, 0xd4000001); }
   drop pending_set(state, 3, 0);
   return 0;
 }
@@ -356,6 +377,8 @@ fn emit_qemu_read(state) {
   let body_loop = 0;
   let body_done = 0;
   let body_repeat = 0;
+  let framed = 0;
+  let raw = 0;
 
   drop emit_pop(state, 2);
   drop emit_pop(state, 1);
@@ -364,12 +387,18 @@ fn emit_qemu_read(state) {
   drop emit_move(state, 10, 0);
   drop emit_move(state, 12, 16);
   drop emit_move(state, 13, 16);
+  drop emit_move(state, 14, 80);
+  drop emit_move(state, 15, 0);
+  # The raw UART descriptor shares the framed reader's bounded byte loop.
+  drop emit_word(state, 0xf1000c1f);
+  framed = emit_word(state, 0x54000001);
+  drop emit_word(state, 0xaa0203ec);
+  raw = emit_word(state, 0x14000000);
+  drop patch_short_branch(state, framed, compiler.state_get(state, 136), 0x54000001);
   # Return all ones before consuming any input if the header cannot fit.
   drop emit_word(state, 0x92800000);
   drop emit_word(state, 0xeb0c005f);
   short_buffer = emit_word(state, 0x54000003);
-  drop emit_move(state, 14, 80);
-  drop emit_move(state, 15, 0);
 
   header_loop = compiler.state_get(state, 136);
   drop emit_word(state, 0xeb0c015f);
@@ -392,6 +421,7 @@ fn emit_qemu_read(state) {
   drop emit_word(state, 0x9100418c);
 
   body_loop = compiler.state_get(state, 136);
+  drop patch_branch(state, raw, body_loop, 0);
   drop emit_word(state, 0xeb0c015f);
   body_done = emit_word(state, 0x54000000);
   drop emit_qemu_uart_read_byte(state);

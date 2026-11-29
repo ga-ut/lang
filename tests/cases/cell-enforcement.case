@@ -141,9 +141,7 @@ boot
 
 begin	gaut-os
 file	app	tests/fixtures/cell-enforcement/supervisor.gaut
-source	compiler
-prefix	gaut/compiler/compiler.gaut
-end-source
+file	compiler	gaut/compiler/compiler.gaut
 file	emitter	gaut/compiler/emitter.gaut
 file	lexer	gaut/compiler/lexer.gaut
 file	parser	gaut/compiler/parser.gaut

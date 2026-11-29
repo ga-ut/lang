@@ -321,8 +321,12 @@ Commands `9` and `10` select the version 2 owner and sender ABI. Commands
 value. All five carry the same profile-3 source-unit payload. Both compiler
 passes start ordinary fixed storage after a 48-byte platform prefix. The
 framer supplies the ordinary Gaut module `exchange` for these builds.
-Command `14` carries one text line for the resident shell. Its commands and
-the approval protocol are described in [the OS contract](OS.md#three-cell-approval).
+Profile-3 command `14` carries one command line for the resident shell.
+Profile-2 command `15` has an empty payload after the command word. The
+supervisor compiles the stored workspace into a boot image and writes
+`gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
+The serial console also accepts plain commands and multiline source.
+[Console protocol](OS.md#gaut-shell) · [Cell approval protocol](OS.md#three-cell-approval)
 
 Profile `1` selects the current AArch64 Linux static ELF adapter. Profile `2`
 selects the current AArch64 QEMU virt boot-image adapter. Profile `3` selects
@@ -491,15 +495,22 @@ one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
 source units without adding module or import syntax.
 
-### Apple Silicon host programs
+### AArch64 host programs
 
 External profile `4` builds a position-independent AArch64 macOS executable.
-The host adapter uses the existing word grammar. Only this profile binds
+The host adapter uses the existing word grammar. Profiles `1` and `4` bind
 `host.startup()` and `host.trap(number, arguments)`. An externally supplied module named
-`host` takes precedence for these two names in every unit order. Startup provides four
-words holding argc, argv, envp and the address of 15360 read-only application
-bytes in the Mach-O header page. The packager can fill those bytes before
-ad-hoc signing. The trap takes a buffer of six argument words, writes the
-secondary result to the second word, and returns the primary word or negated
-Darwin errno. The host adapter owns file and process policy. The resident
-compiler and the Linux ELF keep their own entry and dependency contracts.
+`host` takes precedence for these two names in every unit order. The first
+three startup words hold argc, argv and envp. On macOS the fourth points to
+15360 read-only application bytes in the Mach-O header page. The packager
+can fill those bytes before ad-hoc signing. The trap takes a buffer of six
+argument words, writes the secondary result to its second word, and returns
+the primary word or negated Darwin errno. On Linux the fourth startup word
+is zero, and the trap returns the kernel's signed result. The static Linux
+ELF obtains its arguments from the initial process stack. File and process
+policy lives in the OS adapter.
+
+On the reference board, input descriptor 0 retains the bounded binary frame
+contract. Descriptor 3 reads exactly the requested number of bytes from the
+same UART. Both wait for receive interrupts while the UART is idle. Gaut
+code in the board adapter selects the console or binary transport.

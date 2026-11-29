@@ -3,6 +3,7 @@ expect	gaut-os: ready\n
 expect	gaut-os: stored abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl\n
 expect	gaut-os: ready\n
 expect	gaut-os: ready\n
+expect	store NAME (end with .) | build | selfhost\n
 expect	run NAME | test | help | exit\n
 expect	gaut-os: ready\n
 expect	gaut-shell: unknown command\n
@@ -22,9 +23,25 @@ terminal	\nhelp\r\nunknown\nrun missing\nrun abcdefghijklmnopqrstuvwxyzabcdefghi
 expect	gaut-os: ready\n
 expect	gaut: invalid source\n
 expect	gaut-os: ready\n
+expect	store NAME (end with .) | build | selfhost\n
 expect	run NAME | test | help | exit\n
 expect	gaut-os: ready\n
 terminal	test\nhelp	-	-
 
 expect	gaut-os: ready\n
 terminal	exit\nhelp\n	-	-
+
+expect	gaut-os: ready\ngaut-os: stored demo\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+terminal	store demo\nfn main() { return 0; }\n.\ntest\nexit\n	-	-
+
+expect	gaut-os: ready\n
+terminal	store demo\nfn main() { return 1; }\n	-	-
+
+# Direct operator input goes to the UART without a request-producing process.
+console	\bstorx\be demo\r\nfn main() { return 1; }\r\n.\r\ntest\r\nstore demo\nfn main() { return 0; }\n.\nrun demo\ntest\nexit\n
+expect	gaut-os: ready\ngaut-os: stored demo\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: stored demo\ngaut-os: ready\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot

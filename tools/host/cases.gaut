@@ -51,7 +51,9 @@ fn literal(dest, used, value, maximum) {
       byte = load8(add(value, i));
       if eq(byte, 110) { byte = 10; } else {
         if eq(byte, 116) { byte = 9; } else {
-          if eq(byte, 114) { byte = 13; } else { if eq(eq(byte, 92), 0) { drop io.fatal(text.case_error(), value); } }
+          if eq(byte, 114) { byte = 13; } else {
+            if eq(byte, 98) { byte = 8; } else { if eq(eq(byte, 92), 0) { drop io.fatal(text.case_error(), value); } }
+          }
         }
       }
     }
@@ -112,12 +114,25 @@ fn match(serial, n, expected, length, case_path) {
   return 0;
 }
 
-fn pair(command, left, right) {
-  memory args 32;
-  drop process.put(args, 0, command);
-  drop process.put(args, 1, left);
-  drop process.put(args, 2, right);
-  return process.run(args, 0, 1);
+fn pair(copy_file, left, right) {
+  memory data 8192;
+  memory other 8192;
+  let source = io.checked(io.open(left, 0), left);
+  let flags = 0;
+  if copy_file { flags = 0x601; }
+  let dest = io.checked(io.open(right, flags), right);
+  let more = 1;
+  while more {
+    let n = io.read(source, data, 8192);
+    if copy_file { drop io.write(dest, data, n); }
+    else {
+      let count = io.read(dest, other, 8192);
+      if bitor(eq(eq(n, count), 0), eq(io.same(data, other, n), 0)) { drop io.fatal(text.case_error(), right); }
+    }
+    more = eq(n, 8192);
+  }
+  drop io.close(source);
+  return io.close(dest);
 }
 
 fn metrics(expected, program) {
@@ -256,6 +271,7 @@ fn check(case_path, dir, frame, serial) {
         drop io.write(stream, frame, used);
       }
       if eq(op, 10) { drop machine.shutdown(stream); }
+      if eq(op, 31) { let plain = literal(serial, 0, a, 131072); drop io.write(stream, serial, plain); }
       if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
       if bitor(eq(op, 12), eq(op, 25)) {
         let output = process.spool();
@@ -292,7 +308,7 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 16) { # corrupt one byte in an independent copy of the flash
         drop in_dir(path, dir, a);
         drop in_dir(other, dir, b);
-        if eq(io.equal(path, other), 0) { drop pair(text.cp(), path, other); }
+        if eq(io.equal(path, other), 0) { drop pair(1, path, other); }
         let fd = io.checked(io.open(other, 2), other);
         drop io.seek(fd, requests.number(load64(add(vector, 24))));
         store8(0, serial);
@@ -306,7 +322,7 @@ fn check(case_path, dir, frame, serial) {
         store64(length_bytes, add(serial, 8));
         drop io.write(stream, serial, add(length_bytes, 16));
       }
-      if eq(op, 18) { drop pair(text.compare(), in_dir(path, dir, a), in_dir(other, dir, b)); }
+      if eq(op, 18) { drop pair(0, in_dir(path, dir, a), in_dir(other, dir, b)); }
       if eq(op, 19) {
         if eq(eq(io.file_size(in_dir(path, dir, a)), requests.number(b)), 0) { drop io.fatal(text.case_error(), case_path); }
       }
@@ -334,6 +350,13 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 28) { drop checks.capacity(dir, frame, serial); }
       if eq(op, 29) { drop checks.rejected_file(dir, a, serial); }
       if eq(op, 30) { stack_check = 1; }
+      if eq(op, 32) {
+        drop checks.export_image(kernel, stream, expected, expected_size, in_dir(path, dir, a), frame, serial);
+        drop io.close(stream);
+        stream = process.spool();
+        expected_size = 0; assertions = add(assertions, 1);
+      }
+      if eq(op, 33) { drop checks.native(dir, a, b, load64(add(vector, 24))); assertions = add(assertions, 1); }
     }
   }
   if bitor(eq(assertions, 0), bitor(stack_check, bitor(expected_size, source_header))) { drop io.fatal(text.case_error(), case_path); }

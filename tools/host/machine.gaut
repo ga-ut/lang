@@ -13,7 +13,7 @@ fn flash_file(file) {
   let fd = io.open(file, 0xa02);
   if eq(fd, sub(0, 17)) {} else {
     drop io.checked(fd, file);
-    drop io.checked(io.syscall(201, fd, 67108864, 0, 0, 0, 0), file);
+    drop io.checked(os.truncate(fd, 67108864), file);
     drop io.close(fd);
   }
   if eq(eq(io.file_size(file), 67108864), 0) { drop io.fatal(text.flash_error(), file); }
@@ -106,25 +106,15 @@ fn save(target, data, size, executable) {
   memory staged 1024;
   memory digits 32;
   drop io.join(staged, 1024, target, text.temp_suffix());
-  drop io.join(staged, 1024, staged, io.decimal(digits, io.syscall(20, 0, 0, 0, 0, 0, 0)));
+  drop io.join(staged, 1024, staged, io.decimal(digits, os.pid()));
+  if eq(executable, 1) { size = signature.seal(data, size); }
   let fd = io.checked(io.open(staged, 0xa02), staged);
   drop io.write(fd, data, size);
-  if executable { drop io.checked(io.syscall(124, fd, 493, 0, 0, 0, 0), staged); }
+  if executable { drop io.checked(os.chmod(fd, 493), staged); }
   drop io.close(fd);
-  let status = 0;
-  if executable {
-    memory args 56;
-    drop process.put(args, 0, text.codesign());
-    drop process.put(args, 1, text.sign());
-    drop process.put(args, 2, text.dash());
-    drop process.put(args, 3, text.identifier());
-    drop process.put(args, 4, text.tool_id());
-    drop process.put(args, 5, staged);
-    status = process.wait(process.spawn(args, 0, 1));
-  }
-  if eq(status, 0) { status = io.syscall(128, staged, target, 0, 0, 0, 0); }
+  let status = os.rename(staged, target);
   if status {
-    drop io.syscall(10, staged, 0, 0, 0, 0, 0);
+    drop os.remove(staged, 0);
     drop io.fatal(text.file_error(), target);
   }
   return 0;
@@ -138,6 +128,8 @@ fn build(kernel, profile, source, output, frame, serial) {
   let size = requests.encode(frame, profile, source);
   let bytes = artifact(kernel, frame, size, serial);
   if eq(bytes, 0) { drop io.fatal(text.artifact_error(), source); }
-  drop save(output, add(serial, io.length(text.ready())), bytes, io.equal(profile, text.macos()));
+  let executable = io.equal(profile, text.macos());
+  if io.equal(profile, text.linux()) { executable = 2; }
+  drop save(output, add(serial, io.length(text.ready())), bytes, executable);
   return bytes;
 }

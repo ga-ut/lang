@@ -1,0 +1,63 @@
+# Darwin descriptor and process ABI used by the optional reference-machine tests.
+fn native_profile() { return 4; }
+fn open(path, flags) { return io.syscall(5, path, bitor(flags, 0x1000000), 384, 0, 0, 0); }
+fn close(fd) { return io.syscall(6, fd, 0, 0, 0, 0, 0); }
+fn seek(fd, offset) { return io.syscall(199, fd, offset, 0, 0, 0, 0); }
+fn info(path, follow, size) {
+  memory buf 160;
+  let number = 340;
+  if follow { number = 338; }
+  let value = io.syscall(number, path, buf, 0, 0, 0, 0);
+  if eq(value, 0) { if size { value = load64(add(buf, 96)); } else { value = bitand(load32(add(buf, 4)), 0xf000); } }
+  return value;
+}
+fn access(path) { return io.syscall(33, path, 1, 0, 0, 0, 0); }
+fn pid() { return io.syscall(20, 0, 0, 0, 0, 0, 0); }
+fn fork() {
+  memory args 48;
+  let child = host.trap(2, args);
+  if eq(io.error(child), 0) { if load64(add(args, 8)) { child = 0; } }
+  return child;
+}
+fn dup(fd, to) { return io.syscall(90, fd, to, 0, 0, 0, 0); }
+fn exec(path, vector) { return io.syscall(59, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
+fn wait(child, status, flags) { return io.syscall(7, child, status, flags, 0, 0, 0); }
+fn signal(child, number) { return io.syscall(37, child, number, 0, 0, 0, 0); }
+fn pipe(pair) {
+  let fd = host.trap(42, pair);
+  if eq(io.error(fd), 0) {
+    drop io.checked(io.syscall(92, fd, 2, 1, 0, 0, 0), text.empty());
+    drop io.checked(io.syscall(92, load64(add(pair, 8)), 2, 1, 0, 0, 0), text.empty());
+  }
+  return fd;
+}
+fn tty(attributes) { return io.syscall(54, 0, 0x40487413, attributes, 0, 0, 0); }
+fn delay(interval) { return io.syscall(93, 0, 0, 0, 0, interval, 0); }
+fn pread(fd, data, n, offset) { return io.syscall(153, fd, data, n, offset, 0, 0); }
+fn mkdir(path) { return io.syscall(136, path, 448, 0, 0, 0, 0); }
+fn remove(path, directory) {
+  let number = 10;
+  if directory { number = 137; }
+  return io.syscall(number, path, 0, 0, 0, 0, 0);
+}
+fn rename(old, new) { return io.syscall(128, old, new, 0, 0, 0, 0); }
+fn truncate(fd, n) { return io.syscall(201, fd, n, 0, 0, 0, 0); }
+fn chmod(fd, mode) { return io.syscall(124, fd, mode, 0, 0, 0, 0); }
+fn entries(fd, data, n) {
+  memory base 8;
+  return io.syscall(344, fd, data, n, base, 0, 0);
+}
+fn name_offset() { return 21; }
+fn cpu(child) {
+  memory sample 128;
+  memory timebase 8;
+  let bytes = io.syscall(336, 2, child, 4, 0, sample, 96);
+  let result = 0xffffffffffffffff;
+  if eq(bytes, 96) {
+    if eq(io.syscall(sub(0, 89), timebase, 0, 0, 0, 0, 0), 0) {
+      let den = load32(add(timebase, 4));
+      if den { result = io.quotient(mul(add(load64(add(sample, 16)), load64(add(sample, 24))), load32(timebase)), mul(den, 10000000)); }
+    }
+  }
+  return result;
+}

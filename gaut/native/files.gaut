@@ -1,0 +1,65 @@
+fn read(path, data, limit) {
+  memory extra 1;
+  let fd = platform.open(path);
+  if sys.error(fd) { drop sys.message(path); }
+  let done = 0;
+  let size = 0;
+  while eq(done, 0) {
+    let dest = add(data, size);
+    let room = sub(limit, size);
+    if eq(room, 0) { dest = extra; room = 1; }
+    let n = host.read(fd, dest, room);
+    if eq(n, sub(0, 4)) {} else {
+      if bitor(sys.error(n), lt(sub(limit, size), n)) { drop sys.message(path); }
+      size = add(size, n);
+      done = eq(n, 0);
+    }
+  }
+  if sys.error(platform.close(fd)) { drop sys.message(path); }
+  return size;
+}
+
+fn hexword(out, value) {
+  let i = 0;
+  while lt(i, 16) {
+    let digit = bitand(shr(value, mul(sub(15, i), 4)), 15);
+    if lt(9, digit) { digit = add(digit, 39); }
+    store8(add(48, digit), add(out, i));
+    i = add(i, 1);
+  }
+  return add(out, 16);
+}
+
+# Write a new inode before publishing or executing it. A failed compile or
+# short write leaves an existing output intact, including a running compiler.
+fn publish(path, data, size, mode, argv) {
+  memory temp 1024;
+  let n = sys.length(path);
+  if lt(984, n) { drop sys.message(path); }
+  let tail = sys.copy(temp, path, n);
+  store64(0x2d747561672e, tail);
+  tail = hexword(add(tail, 6), platform.pid());
+  let tries = 0;
+  let fd = sub(0, 17);
+  while bitand(eq(fd, sub(0, 17)), lt(tries, 256)) {
+    store8(0, hexword(tail, tries));
+    fd = platform.create(temp, mode);
+    tries = add(tries, 1);
+  }
+  if sys.error(fd) { drop sys.message(path); }
+  let failed = sys.write(fd, data, size);
+  if sys.error(platform.close(fd)) { failed = 1; }
+  let result = 0;
+  if eq(failed, 0) {
+    if argv {
+      let original = load64(argv);
+      store64(temp, argv);
+      result = platform.execute(temp, argv);
+      store64(original, argv);
+    }
+    else { failed = sys.error(platform.rename(temp, path)); }
+  }
+  if bitor(failed, lt(0, argv)) { drop platform.remove(temp); }
+  if failed { drop sys.message(path); }
+  return result;
+}

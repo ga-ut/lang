@@ -1,0 +1,25 @@
+fn profile() { return 4; }
+fn run(address) { return 0; }
+fn open(path) { return sys.call(5, path, 0x1000000, 0, 0, 0, 0); }
+fn create(path, mode) { return sys.call(5, path, 0x1000a01, mode, 0, 0, 0); }
+fn close(fd) { return sys.call(6, fd, 0, 0, 0, 0, 0); }
+fn remove(path) { return sys.call(10, path, 0, 0, 0, 0, 0); }
+fn rename(from, to) { return sys.call(128, from, to, 0, 0, 0, 0); }
+fn pid() { return sys.call(20, 0, 0, 0, 0, 0, 0); }
+
+fn execute(path, argv) {
+  memory args 48;
+  memory status 8;
+  let child = host.trap(2, args);
+  let code = 126;
+  if eq(sys.error(child), 0) {
+    if load64(add(args, 8)) {
+      drop sys.call(59, path, argv, load64(add(host.startup(), 16)), 0, 0, 0);
+      host.exit(126);
+    }
+    let result = sub(0, 4);
+    while eq(result, sub(0, 4)) { result = sys.call(7, child, status, 0, 0, 0, 0); }
+    if eq(result, child) { code = sys.status(load32(status)); }
+  }
+  return code;
+}

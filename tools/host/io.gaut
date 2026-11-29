@@ -1,4 +1,4 @@
-# Byte operations and Darwin descriptor I/O for the repository driver.
+# Byte operations and descriptor I/O for the reference-machine driver.
 fn length(value) {
   let size = 0;
   while load8(add(value, size)) { size = add(size, 1); }
@@ -70,20 +70,10 @@ fn decimal(out, number) {
   let digits = 0;
   let more = 1;
   while more {
-    let bit = 64;
-    let quotient = 0;
-    let remainder = 0;
-    while bit {
-      bit = sub(bit, 1);
-      remainder = bitor(shl(remainder, 1), bitand(shr(number, bit), 1));
-      if lt(9, remainder) {
-        remainder = sub(remainder, 10);
-        quotient = bitor(quotient, shl(1, bit));
-      }
-    }
-    store8(add(48, remainder), add(reverse, digits));
+    let part = quotient(number, 10);
+    store8(add(48, sub(number, mul(part, 10))), add(reverse, digits));
     digits = add(digits, 1);
-    number = quotient;
+    number = part;
     more = lt(0, number);
   }
   let i = 0;
@@ -111,9 +101,9 @@ fn checked(value, path) {
   if error(value) { drop fatal(text.file_error(), path); }
   return value;
 }
-fn open(path, flags) { return syscall(5, path, bitor(flags, 0x1000000), 384, 0, 0, 0); }
-fn close(fd) { return checked(syscall(6, fd, 0, 0, 0, 0, 0), text.empty()); }
-fn seek(fd, offset) { return checked(syscall(199, fd, offset, 0, 0, 0, 0), text.empty()); }
+fn open(path, flags) { return os.open(path, flags); }
+fn close(fd) { return checked(os.close(fd), text.empty()); }
+fn seek(fd, offset) { return checked(os.seek(fd, offset), text.empty()); }
 
 fn read(fd, out, capacity) {
   let total = 0;
@@ -137,19 +127,22 @@ fn file(path, out, capacity) {
 }
 
 fn mode(path, follow) {
-  memory info 160;
-  let kind = 0;
-  let number = 340;
-  if follow { number = 338; }
-  let result = syscall(number, path, info, 0, 0, 0, 0);
-  if eq(result, 0) { kind = bitand(load32(add(info, 4)), 0xf000); }
+  let kind = os.info(path, follow, 0);
+  if error(kind) { kind = 0; }
   return kind;
 }
+fn file_size(path) { return checked(os.info(path, 1, 1), path); }
 
-fn file_size(path) {
-  memory info 160;
-  drop checked(syscall(338, path, info, 0, 0, 0, 0), path);
-  return load64(add(info, 96));
+fn quotient(value, divisor) {
+  let bit = 64;
+  let q = 0;
+  let remainder = 0;
+  while bit {
+    bit = sub(bit, 1);
+    remainder = bitor(shl(remainder, 1), bitand(shr(value, bit), 1));
+    if eq(lt(remainder, divisor), 0) { remainder = sub(remainder, divisor); q = bitor(q, shl(1, bit)); }
+  }
+  return q;
 }
 
 fn arg(index) {

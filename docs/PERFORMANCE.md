@@ -8,7 +8,7 @@ Gaut-native fixed point.
 
 ## Deterministic code-generation baseline
 
-`tests/codegen-baseline.sh` builds four small programs with the selected Gaut OS
+`tests/cases/codegen-baseline.case` builds four small programs with the selected Gaut OS
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
@@ -102,7 +102,7 @@ runtime branch, allocator, or dispatch. The compiler implementation itself adds
 one 4096-byte padding page: the retained freestanding image moves from 81920 to
 86016 bytes and the hosted compiler from 73728 to 77824 bytes.
 
-`tests/unreachable-functions.sh` proves byte-identical Linux images with an
+`tests/cases/unreachable-functions.case` proves byte-identical Linux images with an
 unused function inserted before both forward and backward cross-module calls.
 The moved backward callee includes `while` and `if` control flow, both directions
 execute under profile 3, and a 256-function reachable chain exercises the queue
@@ -117,7 +117,7 @@ The second parser pass writes final bytes. This retains one syntax path and one
 lowering implementation while allowing final branch targets and fixed local
 bases to be known before bytes are written.
 
-`tests/staged-emission.sh` records the deterministic boundary without host
+`tests/cases/staged-emission.case` records the deterministic boundary without host
 timing:
 
 | fixture | source bytes | functions | statements | result/image bytes |
@@ -176,10 +176,10 @@ compiler occupies 90112 bytes.
 The expanded compiler exceeded the old 64-entry forward-call table. The
 analysis pass now keeps a source address, a 32-bit name length and 32 bits of
 call metadata per pending site. Final layout supplies branch addresses. The
-same 2048 bytes now hold 128 pending calls. `tests/unreachable-functions.sh`
+same 2048 bytes now hold 128 pending calls. `tests/cases/unreachable-functions.case`
 executes 128 forward calls, rejects a 129th and runs a following valid request.
 
-`tests/capacity-baseline.sh` verifies both sides of the current fixed bounds:
+`tests/cases/capacity-baseline.case` verifies both sides of the current fixed bounds:
 
 - a 131072-byte request is accepted and the next byte is rejected;
 - 64 named source units are accepted and 65 are rejected by request framing;

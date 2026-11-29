@@ -1,5 +1,4 @@
-# The host sends one terminal line per frame. Gaut interprets the line and
-# hands executable commands back to the ordinary resident compiler.
+# The console and binary transports share this command interpreter.
 fn help() {
   memory text 32;
   # "run NAME | test | help | exit\n"
@@ -63,6 +62,25 @@ fn translate(source, size, catalog) {
     if eq(prefix, 0x706c6568) { drop help(); handled = 1; }
     if eq(prefix, 0x74697865) { host.exit(0); }
     if eq(prefix, 0x74736574) {
+      store64(8, add(source, 8));
+      store64(6, add(source, 16));
+      result = 24;
+      handled = 1;
+    }
+  }
+  if eq(length, 5) {
+    if bitand(eq(prefix, 0x6c697562), eq(load8(add(line, 4)), 100)) {
+      # Export the stored workspace as a freestanding image.
+      store64(2, source);
+      store64(8, add(source, 8));
+      store64(15, add(source, 16));
+      result = 24;
+      handled = 1;
+    }
+  }
+  if eq(length, 8) {
+    if eq(load64(line), 0x74736f68666c6573) {
+      store64(2, source);
       store64(8, add(source, 8));
       store64(6, add(source, 16));
       result = 24;

@@ -7,7 +7,7 @@
 - entry privilege: EL1 from QEMU direct-kernel boot
 - RAM: 128 MiB beginning at `0x40000000`
 - console: PL011 UART at `0x09000000`
-- build input: checked request records over the PL011 serial channel
+- build input: command lines, multiline source, and checked binary requests over PL011
 - network device: absent
 - persistent workspace: optional 64 MiB backing file on the second CFI flash
   bank beginning at `0x04000000`
@@ -18,7 +18,7 @@ QEMU is a replaceable hardware model, not part of Gaut semantics.
 ## Current compile-and-run flow
 
 `dist/gaut-os.img` is the readable Gaut compiler built with external profile
-`2`. `dist/gaut-host run` sends consecutive profile `3` child requests through PL011
+`2`. The repository batch runner sends consecutive profile `3` child requests through PL011
 serial input and terminates the bounded session with sixteen zero bytes. Each
 request contains its profile ID, remaining payload length, command ID, and
 command payload. An immediate build payload contains the source-unit count and
@@ -62,7 +62,7 @@ gaut-os: ready
 The guest path contains no Linux, libc, dynamic loader, Python, C, Rust, LLVM,
 assembler, linker, or foreign runtime.
 
-`os/build.sh` sends a profile `1` or `2` compiler request to the resident Gaut
+The repository build command sends a profile `1` or `2` compiler request to the resident Gaut
 compiler and retains the artifact framed between its two ready markers. This
 lets Gaut OS rebuild the split compiler through a byte-identical fixed point
 using QEMU without booting a Linux guest.
@@ -219,7 +219,7 @@ Commands 9 and 10 select this layout and accept ordinary profile-3 source
 records. The client adapter occupies one of the 64 source-unit slots. Earlier frames (`cell-owner` / 7 and `cell-request` / 8) keep their
 original layout, where the first fixed declaration locates the message. Both
 formats exchange the same four words, so either side can upgrade first.
-`tests/cell-exchange.sh` runs both combinations and the public counter example.
+`tests/cases/cell-exchange.case` runs both combinations and the public counter example.
 
 ## Three-cell approval
 
@@ -246,14 +246,26 @@ to install these cells belongs to the operator of the reference serial port.
 
 ## Gaut shell
 
-The host forwards a terminal line as profile 3 command 14 with the command
-word followed by the exact line bytes. A trailing CR is accepted for CRLF
-input. The guest interprets `help`, `run NAME`, `test` and `exit`. Names use
-the catalog's existing 1–64 byte module name rules. A blank line returns to
-ready. Unknown commands or missing names diagnose and return to ready.
-`run` reuses the named-source command and `test` reuses the native workspace
-test. `exit` requests guest shutdown. Host EOF sends the regular zero frame.
-The command interpreter, lookup, compilation and test verdict all run in Gaut.
+The serial console accepts plain ASCII commands. Enter `store NAME`, then
+the source lines and a line containing a single dot. CR, LF and CRLF end
+lines. Backspace or DEL removes the last byte of the current line. A stored
+source fits the existing 32680-byte payload and 64-byte module name bounds.
+The operator can enter `run NAME`, `test`, `help` and `exit` directly.
+`build` compiles the stored workspace to a freestanding image and sends
+`gaut-os: image\n`, its eight-byte little-endian length, and the exact image
+bytes. `selfhost` selects the existing workspace fixed-point operation for
+a stored compiler. Use it twice to judge successive generations. The export
+is also available as binary command 15 under profile 2 with no following payload.
+
+The optional repository terminal command preloads its source arguments and
+sends text lines directly to the UART. At EOF it finishes a partial line and
+sends the session terminator. An unfinished source upload is discarded.
+Binary clients can still send a command line as profile-3 command 14, with
+the exact line bytes after the command word. A trailing CR is accepted.
+Names use the catalog's existing 1–64 byte rules. A blank command, an unknown
+command or a missing name returns to ready. `run` reuses the named-source
+operation and `test` uses the native workspace test. `exit` requests guest
+shutdown. The command interpreter, lookup, compilation and verdict run in Gaut.
 
 ## Named source storage contract
 
@@ -286,7 +298,7 @@ commits the header block last. A missing, partial, wrongly indexed,
 out-of-bounds, or checksum-mismatched record is absent from the next catalog.
 Physical sector order is workspace order.
 
-`os/boot.sh` creates or attaches the exact 64 MiB backing file selected by
+The repository boot command creates or attaches the exact 64 MiB backing file selected by
 `GAUT_WORKSPACE_FLASH` and maps it as QEMU `pflash1`. The host does not parse,
 repair, select, or judge source records. There is no allocator, general disk
 format, filesystem, automatic dependency search, or second compiler path.
@@ -312,7 +324,7 @@ known boundary. A workspace command with trailing bytes uses the ordinary
 source diagnostic and recovers. A declaration exceeding the receiver capacity
 emits the frame diagnostic and ends the session through PSCI. A truncated
 in-range frame waits for its missing bytes because PL011 carries no EOF.
-`tests/serial-framing.sh` checks the exact transcripts, idle wait and wake-up.
+`tests/cases/serial-framing.case` checks the exact transcripts, idle wait and wake-up.
 
 ## Current limitations
 

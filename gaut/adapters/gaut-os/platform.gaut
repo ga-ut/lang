@@ -548,27 +548,139 @@ fn invalid_frame() {
   return 0;
 }
 
-fn read_request(source, capacity) {
+# A carriage return ends a terminal line. Consume its optional LF on the next read.
+fn console_byte(transport) {
+  memory input 1;
+  drop host.read(3, input, 1);
+  if bitand(load64(transport), eq(load8(input), 10)) { drop host.read(3, input, 1); }
+  store64(0, transport);
+  return load8(input);
+}
+
+fn console_line(out, limit, first, n, transport) {
+  let byte = first;
+  while eq(bitor(eq(byte, 10), eq(byte, 13)), 0) {
+    # A zero terminator delivered during a text upload discards that upload.
+    if eq(byte, 0) { host.exit(0); }
+    if bitor(eq(byte, 8), eq(byte, 127)) {
+      if n { n = sub(n, 1); }
+    } else {
+      if lt(n, limit) { store8(byte, add(out, n)); }
+      n = add(n, 1);
+    }
+    byte = console_byte(transport);
+  }
+  store64(eq(byte, 13), transport);
+  return n;
+}
+
+fn console_store(source, name_length, transport) {
+  memory name 64;
+  memory line 32680;
+  let i = 0;
+  while lt(i, name_length) {
+    store8(load8(add(add(source, 30), i)), add(name, i));
+    i = add(i, 1);
+  }
+  store64(3, source);
+  store64(2, add(source, 16));
+  store64(1, add(source, 24));
+  store64(name_length, add(source, 32));
+  i = 0;
+  while lt(i, name_length) { store8(load8(add(name, i)), add(add(source, 48), i)); i = add(i, 1); }
+  let used = 0;
+  let done = 0;
+  let valid = 1;
+  while eq(done, 0) {
+    let n = console_line(line, 32680, console_byte(transport), 0, transport);
+    done = bitand(eq(n, 1), eq(load8(line), 46));
+    if eq(done, 0) {
+      if lt(32680, add(add(used, n), 1)) { valid = 0; }
+      if valid {
+        let out = add(add(add(source, 48), name_length), used);
+        i = 0;
+        while lt(i, n) { store8(load8(add(line, i)), add(out, i)); i = add(i, 1); }
+        store8(10, add(out, n));
+        used = add(used, add(n, 1));
+      }
+    }
+  }
+  let size = 0;
+  if bitand(valid, lt(0, used)) {
+    size = add(add(48, name_length), used);
+    store64(used, add(source, 40));
+    store64(sub(size, 16), add(source, 8));
+  }
+  return size;
+}
+
+fn console_request(source, byte, prefix, transport) {
+  let line = add(source, 24);
+  let n = console_line(line, 70, byte, prefix, transport);
+  let size = 0;
+  if lt(n, 71) {
+    if bitand(lt(6, n), bitand(eq(load32(line), 0x726f7473), bitand(eq(load8(add(line, 4)), 101), eq(load8(add(line, 5)), 32)))) {
+      size = console_store(source, sub(n, 6), transport);
+    } else {
+      if bitand(eq(n, 4), eq(load32(line), 0x706c6568)) {
+        memory guide 48;
+        # store NAME (end with .) | build | selfhost and LF.
+        store64(0x414e2065726f7473, add(guide, 0));
+        store64(0x20646e652820454d, add(guide, 8));
+        store64(0x20292e2068746977, add(guide, 16));
+        store64(0x20646c697562207c, add(guide, 24));
+        store64(0x6f68666c6573207c, add(guide, 32));
+        store64(0xa7473, add(guide, 40));
+        drop host.write(1, guide, 43);
+      }
+      store64(3, source);
+      store64(add(n, 8), add(source, 8));
+      store64(14, add(source, 16));
+      size = add(n, 24);
+    }
+  }
+  return size;
+}
+
+fn read_request(source, capacity, transport) {
   let size = 0;
   let complete = 0;
   while eq(complete, 0) {
     drop platform.ready();
-    size = host.read(0, source, capacity);
-    if lt(capacity, size) {
-      # An oversized declaration gives no trustworthy next header.
-      drop invalid_frame();
-      host.exit(0);
+    let first = console_byte(transport);
+    let text_mode = bitor(eq(first, 10), eq(first, 13));
+    let consumed = 1;
+    let prefix = 0;
+    let byte = first;
+    store8(first, source);
+    let printable = bitand(lt(31, first), lt(first, 127));
+    if bitor(printable, bitor(eq(first, 8), eq(first, 127))) {
+      # Small binary profile IDs have a zero high byte, including unknown IDs.
+      byte = console_byte(transport);
+      store8(byte, add(source, 1));
+      store8(first, add(source, 24));
+      consumed = 2;
+      prefix = printable;
+      text_mode = lt(0, byte);
+    }
+    if text_mode {
+      size = console_request(source, byte, prefix, transport);
+    } else {
+      drop host.read(3, add(source, consumed), sub(16, consumed));
+      let payload = load64(add(source, 8));
+      if lt(sub(capacity, 16), payload) {
+        drop invalid_frame();
+        host.exit(0);
+      }
+      drop host.read(3, add(source, 16), payload);
+      size = add(16, payload);
     }
     if lt(size, 24) {
       if eq(size, 16) {
-        if eq(bitor(load64(source), load64(add(source, 8))), 0) {
-          host.exit(0);
-        }
+        if eq(bitor(load64(source), load64(add(source, 8))), 0) { host.exit(0); }
       }
       drop invalid_frame();
-    } else {
-      complete = 1;
-    }
+    } else { complete = 1; }
   }
   return size;
 }

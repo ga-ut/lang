@@ -49,26 +49,14 @@ fn before(left, right) {
 }
 
 fn list(root, mask, paths, pointers) {
-  memory args 112;
   memory start 1024;
-  # An explicit ./ keeps find from parsing a leading dash as an expression.
   let search_root = root;
   if eq(load8(root), 45) {
     drop io.join(start, 1024, text.dot(), text.slash());
     search_root = io.join(start, 1024, start, root);
   }
-  drop process.put(args, 0, text.find());
-  drop process.put(args, 1, search_root);
-  drop process.put(args, 2, text.type_flag());
-  drop process.put(args, 3, text.plain_file());
-  drop process.put(args, 4, text.name_flag());
-  drop process.put(args, 5, mask);
-  drop process.put(args, 6, text.not_flag());
-  drop process.put(args, 7, text.name_flag());
-  drop process.put(args, 8, text.metadata_glob());
-  drop process.put(args, 9, text.nul_flag());
   let fd = process.spool();
-  drop process.run(args, 0, fd);
+  drop tree.walk(search_root, add(mask, 1), fd, 0);
   drop io.seek(fd, 0);
   let bytes = io.read(fd, paths, 65537);
   drop io.close(fd);

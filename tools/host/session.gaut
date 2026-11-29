@@ -11,9 +11,9 @@ fn preload(fd, frame, mode, first, count) {
 fn terminal_input() {
   memory attributes 128;
   let fd = 0;
-  # TIOCGETA succeeds for a terminal. Use a separate open file description
-  # because QEMU changes the flags on its serial output.
-  if eq(io.syscall(54, 0, 0x40487413, attributes, 0, 0, 0), 0) {
+  # Use a separate open file description for a terminal because QEMU
+  # changes the flags on its serial output.
+  if eq(os.tty(attributes), 0) {
     fd = io.checked(io.open(text.terminal(), 0), text.terminal());
   }
   return fd;
@@ -32,9 +32,8 @@ fn writer(fd, terminal, frame, argc) {
       done = eq(n, 0);
       if bitor(done, eq(load8(byte), 10)) {
         if bitor(eq(done, 0), lt(0, used)) {
-          store8(0, add(line, used));
-          let size = requests.encode(frame, text.shell(), line);
-          drop io.write(fd, frame, size);
+          store8(10, add(line, used));
+          drop io.write(fd, line, add(used, 1));
         }
         used = 0;
       } else {
@@ -49,14 +48,11 @@ fn writer(fd, terminal, frame, argc) {
 
 fn interactive(frame, argc) {
   memory pipe_args 48;
-  memory fork_args 48;
   let terminal = terminal_input();
-  let reader = io.checked(host.trap(42, pipe_args), text.terminal());
+  let reader = io.checked(os.pipe(pipe_args), text.terminal());
   let output = load64(add(pipe_args, 8));
-  drop io.checked(io.syscall(92, reader, 2, 1, 0, 0, 0), text.terminal());
-  drop io.checked(io.syscall(92, output, 2, 1, 0, 0, 0), text.terminal());
-  let child = io.checked(host.trap(2, fork_args), text.terminal());
-  if load64(add(fork_args, 8)) {
+  let child = io.checked(os.fork(), text.terminal());
+  if eq(child, 0) {
     drop io.close(reader);
     drop writer(output, terminal, frame, argc);
     host.exit(0);
@@ -72,14 +68,14 @@ fn interactive(frame, argc) {
     if eq(written, 0) { written = process.poll(child); }
     if bitand(eq(done, 0), lt(1, written)) {
       # A failed writer cannot finish a serial frame. Reap the guest as well.
-      drop io.syscall(37, guest, 15, 0, 0, 0, 0);
+      drop os.signal(guest, 15);
       done = add(process.wait(guest), 1);
     }
     if eq(done, 0) { drop process.pause(20000); }
   }
   let status = sub(done, 1);
   if eq(written, 0) {
-    drop io.syscall(37, child, 15, 0, 0, 0, 0);
+    drop os.signal(child, 15);
     written = add(process.wait(child), 1);
   }
   written = sub(written, 1);

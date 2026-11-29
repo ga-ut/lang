@@ -132,11 +132,9 @@ fn emit_standard(state, info, address, length, arguments) {
 fn emit_callable(state, info, address, length, arguments) {
   let id = bitand(info, 255);
   if eq(id, 71) {
-    drop emitter.flush_pending(state);
-    drop emitter.emit_word(state, 0xaa1803e0);
-    drop emitter.pending_set(state, 3, 0);
+    drop emitter.emit_startup(state);
   } else {
-    if eq(id, 72) { drop emitter.emit_darwin_trap(state); }
+    if eq(id, 72) { drop emitter.emit_host_trap(state); }
     else { drop emit_standard(state, info, address, length, arguments); }
   }
   return 0;
