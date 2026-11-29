@@ -358,17 +358,7 @@ fn parse_function(state) {
     }
   }
 
-  if eq(function_length, 4) {
-    if eq(load8(function_address), 109) {
-      if eq(load8(add(function_address, 1)), 97) {
-        if eq(load8(add(function_address, 2)), 105) {
-          if eq(load8(add(function_address, 3)), 110) {
-            is_main = 1;
-          }
-        }
-      }
-    }
-  }
+  is_main = symbols.main_name(function_address, function_length);
 
   drop lexer.next_token(state);
   drop lexer.consume(state, 3);

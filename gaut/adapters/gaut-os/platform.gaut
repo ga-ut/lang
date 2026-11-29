@@ -794,15 +794,16 @@ fn console_request(source, byte, prefix, transport) {
       size = console_store(source, sub(n, 6), transport);
     } else {
       if bitand(eq(n, 4), eq(load32(line), 0x706c6568)) {
-        memory guide 48;
-        # store NAME (end with .) | build | selfhost and LF.
+        memory guide 56;
+        # store NAME (end with .) | build | rebuild | selfhost and LF.
         store64(0x414e2065726f7473, add(guide, 0));
         store64(0x20646e652820454d, add(guide, 8));
         store64(0x20292e2068746977, add(guide, 16));
         store64(0x20646c697562207c, add(guide, 24));
-        store64(0x6f68666c6573207c, add(guide, 32));
-        store64(0xa7473, add(guide, 40));
-        drop host.write(1, guide, 43);
+        store64(0x6c6975626572207c, add(guide, 32));
+        store64(0x666c6573207c2064, add(guide, 40));
+        store64(0xa74736f68, add(guide, 48));
+        drop host.write(1, guide, 53);
       }
       store64(3, source);
       store64(add(n, 8), add(source, 8));
@@ -883,4 +884,51 @@ fn read_request(source, capacity, transport) {
     }
   }
   return size;
+}
+
+# Two privileged build buffers. Children have no user mapping for this RAM.
+fn cache_memory() { return 0x46000000; }
+
+fn compiler_id() {
+  let image = 0x40080000;
+  let generation = retained_compiler_base();
+  if load64(add(add(generation, maximum_image_size()), 8)) { image = generation; }
+  return checksum_bytes(image, maximum_image_size());
+}
+
+# Sectors 80 through 96 belong to the optional build cache. Its first block
+# contains the byte count and commit word. A cold build recovers a torn cache.
+fn cache_read(destination) {
+  let flash = 0x05400000;
+  let size = 0;
+  if eq(load32(flash), 0x31434947) {
+    size = load32(add(flash, 8));
+    if lt(4194304, size) { size = 0; }
+    let i = 0;
+    while lt(i, size) {
+      store32(load32(add(add(flash, 4096), i)), add(destination, i));
+      i = add(i, 4);
+    }
+  }
+  return size;
+}
+
+fn cache_save(source, size, previous_size) {
+  let flash = 0x05400000;
+  let same = 0;
+  if eq(previous_size, size) { same = verification.bytes_equal(cache_memory(), source, size); }
+  if eq(same, 0) {
+    let good = eq(flash_erase_sector(flash), 0);
+    let i = 0;
+    while bitand(good, lt(i, size)) {
+      let dest = add(add(flash, 4096), i);
+      if eq(bitand(dest, sub(workspace_sector_size(), 1)), 0) { good = eq(flash_erase_sector(dest), 0); }
+      if good { drop flash_write_block(add(source, i), dest); }
+      i = add(i, 4096);
+    }
+    if good { good = eq(checksum_bytes(add(flash, 4096), size), checksum_bytes(source, size)); }
+    if good { good = flash_program_word(add(flash, 8), size); }
+    if good { drop flash_program_word(flash, 0x31434947); }
+  }
+  return 0;
 }

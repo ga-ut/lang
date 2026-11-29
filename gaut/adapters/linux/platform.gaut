@@ -37,3 +37,8 @@ fn install_approver(address) {
 fn exchange_owner(address, command) {
   return 1;
 }
+
+fn cache_memory() { return 0; }
+fn cache_read(destination) { return 0; }
+fn cache_save(source, size, previous_size) { return 0; }
+fn compiler_id() { return 0; }

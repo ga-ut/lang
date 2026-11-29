@@ -280,7 +280,7 @@ fn workspace(project, frame, size, catalog, state) {
   store64(load64(frame), project);
   store64(0, add(project, 24));
   if selected {
-    drop request.decode(project, frame, size, 6, state);
+    drop request.decode(project, frame, size, load64(add(frame, 16)), state);
     count = load64(add(project, 24));
   }
   let index = 0;

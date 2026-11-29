@@ -211,7 +211,8 @@ fn read_project(project, profile, path, resource, resource_size, list) {
 
 # Serialize either the bounded inline request or one store per module followed
 # by an ordered selection. The latter also carries the original source paths.
-fn send(project, workspace, path, frame) {
+fn send(project, command, path, frame) {
+  let workspace = eq(eq(command, 1), 0);
   let count = load64(add(project, 24));
   let total = 32;
   let i = 0;
@@ -273,8 +274,8 @@ fn send(project, workspace, path, frame) {
     i = add(i, 1);
   }
   store64(sub(total, 16), add(frame, 8));
-  store64(1, add(frame, 16));
-  if workspace { store64(6, add(frame, 16)); }
+  store64(load64(project), frame);
+  store64(command, add(frame, 16));
   store64(count, add(frame, 24));
   return sys.write(1, frame, total);
 }

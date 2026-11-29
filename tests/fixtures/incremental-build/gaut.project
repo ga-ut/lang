@@ -1,0 +1,5 @@
+[modules]
+app = app.gaut
+view = view.gaut
+seed = seed.gaut
+independent = independent.gaut

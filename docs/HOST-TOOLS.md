@@ -6,9 +6,10 @@ Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
 
 | Command | Behavior |
 | --- | --- |
-| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
+| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child] [--incremental]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. The optional flag retains modules for the next build. |
 | `run [INPUT [ARG ...]]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
 | `request INPUT` | Write the selected `child` source units to standard output as a binary profile 3, command 1 request. The guest compiles the source when it receives the request. |
+| `workspace PROJECT [PROFILE [--incremental]]` | Send the selected modules as separate store frames. With a profile, the final request exports the full or incremental image. With no profile it runs the child as a test. `workspace PROJECT gaut-os selfhost` selects the resident fixed-point operation. |
 | `--help` | Display command usage. |
 
 A standalone compiler may be installed under the name `gaut` on either OS.
@@ -98,6 +99,51 @@ selects the same source set as the original list, including when the caller
 explicitly requests a different output profile. Edit the referenced project
 to change its modules. Projects and forwarding paths require a native compiler
 from the project-manifest release or later.
+
+## Incremental builds
+
+Keep the same output path across edits. On macOS and Linux the native
+compiler writes one `OUTPUT.gaut-cache` file after a successful build.
+Each run prints `compile NAME` or `reuse NAME` on standard error, in
+manifest order. The first build compiles every module. The following
+commands produce independently comparable executables.
+
+```text
+gaut build /path/to/project ./app --incremental
+gaut build /path/to/project ./app.full
+cmp ./app ./app.full
+```
+
+Gaut reads the selected sources on every invocation and compares their exact
+bytes, module name and position in the manifest. A match restores the
+module's declarations and calls. The compiler
+resolves the current graph, checks arities and lays out all reachable
+functions. It copies the old machine code when the module's fixed addresses,
+frame slots, reachable functions and call displacements still match. A
+longer function can therefore cause another module to emit a new branch.
+An edit to a text resource always updates the embedded bytes, including when
+its generated accessors can be reused.
+
+The cache holds up to 4 MiB, including its tables, machine code and source.
+A missing, damaged or incompatible cache starts a cold build. Changing
+the target or compiler also starts a cold build. If the project outgrows
+the cache, the compiler can still finish within its ordinary language
+limits. A source error preserves the published executable and previous cache.
+
+On Gaut OS, enter `rebuild` at the serial console or send an external
+project through the launcher. The guest prints the module decisions before
+the framed image. Use the same flash file across boots. The `workspace-export`
+mode produces an independent full build of the selected sources.
+
+```text
+./dist/gaut run . boot --requests /tmp/app.flash incremental-build /path/to/project
+./dist/gaut run . boot --requests /tmp/app.flash workspace-export /path/to/project
+```
+
+From the checkout, run `./dist/gaut run . test incremental-build` on macOS or
+`./dist/gaut-linux run . test incremental-build` on Linux. The regression
+stages an external project, edits one leaf and checks the module decisions
+and every output byte. [Incremental build regression](../tests/cases/incremental-build.case)
 
 The native front end reads files and starts processes through the selected
 OS adapter. Gaut generates machine code, assembles ELF and Mach-O containers

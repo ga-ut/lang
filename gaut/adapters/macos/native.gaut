@@ -1,4 +1,11 @@
 fn profile() { return 4; }
+# The entry supplies the address of the header's text resource bank. The
+# executable section in Gaut's Mach-O starts at file offset 16384.
+fn compiler_text(length) {
+  let header = sub(load64(add(host.startup(), 24)), 1024);
+  store64(load64(add(header, 216)), length);
+  return add(header, 16384);
+}
 fn run(address) { return 0; }
 fn source_memory(size) { return sys.call(197, 0, size, 3, 0x1002, sub(0, 1), 0); }
 fn open(path) { return sys.call(5, path, 0x1000000, 0, 0, 0, 0); }

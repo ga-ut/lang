@@ -139,17 +139,7 @@ expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
 expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
 boot
 
-begin	gaut-os
-file	app	tests/fixtures/cell-enforcement/supervisor.gaut
-file	compiler	gaut/compiler/compiler.gaut
-file	emitter	gaut/compiler/emitter.gaut
-file	lexer	gaut/compiler/lexer.gaut
-file	parser	gaut/compiler/parser.gaut
-file	request	gaut/compiler/request.gaut
-file	shell	gaut/compiler/shell.gaut
-file	storage	gaut/compiler/storage.gaut
-file	symbols	gaut/compiler/symbols.gaut
-emit
+request	gaut-os	tests/fixtures/cell-enforcement/gaut.project
 artifact	supervisor
 
 kernel	supervisor

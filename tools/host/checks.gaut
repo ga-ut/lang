@@ -184,21 +184,28 @@ fn terminal(dir, input, source, name, serial, expected, expected_size) {
 }
 
 fn layout(frame) {
-  let size = requests.encode(frame, text.os(), text.compiler_dir(), 0);
+  let input = process.spool();
+  drop requests.encode(frame, text.os(), text.resident_project(), input);
+  drop io.seek(input, 0);
   let names = text.compiler_layout();
-  let used = 32;
+  let offset = 0;
   let i = 0;
   while load8(names) {
     let n = 0;
     while eq(eq(load8(add(names, n)), 10), 0) { n = add(n, 1); }
-    let entry = add(frame, used);
-    if eq(bitand(eq(load64(entry), n), io.same(names, add(entry, 16), n)), 0) { drop io.fatal(text.case_error(), names); }
-    used = add(used, add(16, add(n, load64(add(entry, 8)))));
+    if eq(eq(io.read(input, frame, add(48, n)), add(48, n)), 0) { drop io.fatal(text.case_error(), names); }
+    if eq(bitand(eq(load64(add(frame, 16)), 2), eq(load64(add(frame, 32)), n)), 0) { drop io.fatal(text.case_error(), names); }
+    if eq(io.same(names, add(frame, 48), n), 0) { drop io.fatal(text.case_error(), names); }
+    offset = add(offset, add(16, load64(add(frame, 8))));
+    drop io.seek(input, offset);
     names = add(names, add(n, 1));
     i = add(i, 1);
   }
-  if eq(bitand(eq(i, load64(add(frame, 24))), eq(used, size)), 0) { drop io.fatal(text.case_error(), text.compiler_dir()); }
-  size = requests.encode(frame, text.work_test(), text.dash(), 0);
+  let bytes = io.read(input, frame, 131072);
+  if eq(bitand(eq(i, load64(add(frame, 24))), eq(bytes, add(load64(add(frame, 8)), 16))), 0) { drop io.fatal(text.case_error(), text.resident_project()); }
+  if eq(eq(load64(add(frame, 16)), 15), 0) { drop io.fatal(text.case_error(), text.resident_project()); }
+  drop io.close(input);
+  let size = requests.encode(frame, text.work_test(), text.dash(), 0);
   if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_test()); }
   size = requests.encode(frame, text.work_fixed(), text.dash(), 0);
   if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_fixed()); }
@@ -340,10 +347,10 @@ fn project(dir, profile, project_path, flat) {
   return cases.pair(0, reference, output);
 }
 
-fn export_image(kernel, stream, expected, expected_size, path, frame, serial) {
+fn export_image(kernel, flash, stream, expected, expected_size, path, frame, serial) {
   let reply = process.spool();
   drop io.seek(stream, 0);
-  drop machine.checked_boot(kernel, text.empty(), stream, reply);
+  drop machine.checked_boot(kernel, flash, stream, reply);
   drop io.seek(reply, 0);
   drop cases.match(serial, io.read(reply, serial, expected_size), expected, expected_size, path);
   let size = io.file_size(path);

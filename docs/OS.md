@@ -251,9 +251,20 @@ source fits the existing 32680-byte payload and 64-byte module name bounds.
 The operator can enter `run NAME`, `test`, `help` and `exit` directly.
 `build` compiles the stored workspace to a freestanding image and sends
 `gaut-os: image\n`, its eight-byte little-endian length, and the exact image
-bytes. `selfhost` selects the existing workspace fixed-point operation for
-a stored compiler. Use it twice to judge successive generations. The export
-is also available as binary command 15 under profile 2 with no following payload.
+bytes. `rebuild` performs an incremental build and prints each module's
+compile or reuse decision before the same image header. `selfhost` selects
+the workspace fixed-point operation for a stored compiler. Use it twice to
+judge successive generations. Binary commands 15 and 19 export full and
+incremental images respectively. A profile selects the output target and an
+optional ordered selection names the source records.
+
+The resident compiler uses two 4 MiB supervisor buffers beginning at
+`0x46000000` and `0x46400000`. The reference adapter stores its latest
+successful build cache in sectors 80–96 of the second CFI bank, beginning
+at `0x05400000`. The adapter verifies the written payload and writes its
+commit word last. The source catalog and durable settings occupy independent
+sectors. A missing commit or a damaged cache causes a cold build from the
+stored sources. A flash backing file retains this cache across boots.
 
 The optional repository terminal command preloads its source arguments and
 sends text lines directly to the UART. At EOF it finishes a partial line and

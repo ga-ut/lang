@@ -3,7 +3,7 @@ expect	gaut-os: ready\n
 expect	gaut-os: stored abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl\n
 expect	gaut-os: ready\n
 expect	gaut-os: ready\n
-expect	store NAME (end with .) | build | selfhost\n
+expect	store NAME (end with .) | build | rebuild | selfhost\n
 expect	run NAME | test | help | exit\n
 expect	gaut-os: ready\n
 expect	gaut-shell: unknown command\n
@@ -23,7 +23,7 @@ terminal	\nhelp\r\nunknown\nrun missing\nrun abcdefghijklmnopqrstuvwxyzabcdefghi
 expect	gaut-os: ready\n
 expect	gaut: invalid source\n
 expect	gaut-os: ready\n
-expect	store NAME (end with .) | build | selfhost\n
+expect	store NAME (end with .) | build | rebuild | selfhost\n
 expect	run NAME | test | help | exit\n
 expect	gaut-os: ready\n
 terminal	test\nhelp	-	-

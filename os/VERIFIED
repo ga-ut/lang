@@ -1,6 +1,55 @@
 Gaut verification
 2026-11-30
 
+Incremental module builds (2026-11-30)
+
+The external four-module fixture has app call view and independent, and
+view call seed. tests/cases/incremental-build.case stages the project and
+retained release outside the compiler checkout.
+
+  Edit or build                       Recompiled           Reused
+  Cold                                all four             none
+  No change                           none                 all four
+  seed returns 7 instead of 2          seed                 app, view, independent
+  seed returns add(3, 4) instead of 7  app, seed            view, independent
+
+The longer seed moves independent and changes the branch from app to
+independent. For the 2-to-7 edit, the incremental and separate clean
+builds had the following identical sizes and SHA-256 values.
+
+  macOS arm64 Mach-O    37073  5ff09cb9febe2d01bff3b3fef3eb3fdde73211210b678ef2e96cb745983b1cf0
+  Linux AArch64 ELF      4096  18af4b8ab4d1c68567f62635d1e9d4880a5aa856dd92ce055ac800b80db02f74
+  Gaut OS boot image     4096  0993ba0a2086849b11ce8847ed9ad6a14194ae999152d76601185657d1f361b2
+
+The native compilers ran on Apple Silicon macOS 26.5.2 and in AArch64
+Linux 6.12.115. Each environment used its native compiler for both builds
+and ran the resulting application. The Gaut OS compiler exported the
+comparison images in separate networkless QEMU boots. Booting its incremental freestanding image printed
+8 and requested shutdown. Selecting the Gaut OS profile on both native hosts
+also reproduced the guest's incremental and clean 4096-byte image.
+The unchanged, same-size and longer-code cases
+each compared the complete artifacts, including native container metadata.
+
+Changing seed's argument count identified view.gaut:1:21 in the unchanged
+caller. Restoring the source reused the previous objects. A truncated native
+cache and a damaged guest flash cache led to a full rebuild. Separate native
+checks covered changed fixed-memory offsets, reachability, a reordered
+manifest, an equal-length text-resource edit, a compiler change and a
+4445000-byte input exceeding the cache budget.
+
+The previous resident compiler built the new image from source. Booting that
+image and then its successor reproduced all 114688 bytes in two following
+generations. All three exported images had SHA-256
+e63daba9a0c9894e35c5aefa14d9ed92964e63568b55a2d96bcd0f781c5d173f.
+The new guest also compiled all 13 compiler modules incrementally, rebooted
+on the same flash, and reused all 13 to reproduce the identical image.
+
+Both complete native release runs reproduced all four retained artifacts and
+passed all 35 cases. Overlapping VM runs had failed the service availability
+check. Sequential qualification passed with its original timing limits.
+The guest requested poweroff, the emulators exited zero and no AArch64 QEMU
+process remained. All four dist/SHA256SUMS entries matched.
+
 Module-at-a-time project input (2026-11-30)
 
 1. An external eight-module application contained 133016 bytes of selected

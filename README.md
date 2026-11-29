@@ -81,7 +81,7 @@ same Gaut source. Gaut emits the executable format and machine instructions dire
 freestanding compiler runs on the reference board and the Linux compilers
 are static ELF programs.
 
-Every function is parsed and validated. After calls and local storage resolve,
+A clean build parses and validates every function. After calls and local storage resolve,
 the compiler lays out and writes only `main` and its transitive callees. One
 parser pass validates and records sizes; the same parser writes the resolved layout.
 This removes both retained and temporary unreachable code without adding
@@ -129,6 +129,10 @@ and then selects their names in manifest order.
 
 Each stored module can hold 32680 source bytes, with up to 64 modules per
 workspace. Native builds accept 128 KiB per module. [Build limits and usage](docs/HOST-TOOLS.md)
+
+Use `gaut build PROJECT OUTPUT --incremental` on macOS or Linux, or
+`rebuild` on the Gaut OS console. Each build reports which modules were
+compiled and which reused their machine code. [Incremental builds](docs/HOST-TOOLS.md#incremental-builds)
 
 
 ## Run inside Gaut OS

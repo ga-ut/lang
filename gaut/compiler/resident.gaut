@@ -41,6 +41,7 @@ fn main() {
   memory catalog_memory 8192;
   memory project 3104;
   memory transport 8;
+  memory session_storage 552;
   let input_size = 0;
   let received = 49;
   let command = 0;
@@ -76,9 +77,9 @@ fn main() {
     test_mode = bitor(eq(command, 4), cell_command);
     fixed_point_mode = eq(command, 5);
     workspace_mode = eq(command, 6);
-    exporting = eq(command, 15);
+    exporting = bitor(eq(command, 15), eq(command, 19));
     if exporting {
-      if bitor(eq(eq(input_size, 24), 0), eq(eq(load64(source), 2), 0)) { drop compiler.fail(state); }
+      if bitor(eq(load64(source), 0), lt(4, load64(source))) { drop compiler.fail(state); }
       drop storage.workspace(project, source, input_size, catalog_memory, state);
     }
 
@@ -117,7 +118,7 @@ fn main() {
         named_run = 1;
       }
 
-      if bitand(eq(load64(source), 3), eq(bitor(named_run, cell_command), 0)) {
+      if bitand(eq(load64(source), 3), eq(bitor(exporting, bitor(named_run, cell_command)), 0)) {
         store64(4211832317539606887, add(state, 64944));
         store64(7311146929262785056, add(state, 64952));
         store8(100, add(state, 64960));
@@ -129,8 +130,21 @@ fn main() {
       }
 
       if eq(bitor(named_run, bitor(workspace_mode, exporting)), 0) { drop request.decode(project, source, input_size, 1, state); }
-      result = request.compile_project(project, output, state,
-        bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix);
+      let session = 0;
+      let old_size = 0;
+      if eq(command, 19) {
+        let banks = platform.cache_memory();
+        if eq(banks, 0) { drop compiler.fail(state); }
+        session = session_storage;
+        old_size = platform.cache_read(banks);
+        drop incremental.open(session, banks, old_size, add(banks, incremental.capacity()), platform.compiler_id());
+      }
+      result = request.build(project, output, state,
+        bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix, session);
+      if session {
+        let candidate = load64(add(session, 8));
+        if candidate { drop platform.cache_save(candidate, load64(add(candidate, 16)), old_size); }
+      }
       if exporting {
         memory header 24;
         # "gaut-os: image" and LF, followed by an unaligned little-endian size.

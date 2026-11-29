@@ -26,6 +26,15 @@ fn span_has_dot(address, length) {
   return found;
 }
 
+fn main_name(name, length) {
+  let found = 0;
+  if eq(length, 4) {
+    found = bitand(bitand(eq(load8(name), 109), eq(load8(add(name, 1)), 97)),
+                   bitand(eq(load8(add(name, 2)), 105), eq(load8(add(name, 3)), 110)));
+  }
+  return found;
+}
+
 fn module_name_valid(address, length) {
   let index = 0;
   let expect_start = 1;
@@ -345,6 +354,7 @@ fn call_edge(state, caller, callee) {
 }
 
 fn call_add(state, address, length, module_index, arguments, callee) {
+  drop incremental.note_call(state, address, length, arguments);
   let index = compiler.state_get(state, 192);
   let entry = 0;
   let callee_index = 0;

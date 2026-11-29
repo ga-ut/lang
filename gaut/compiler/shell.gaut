@@ -78,6 +78,13 @@ fn translate(source, size, catalog) {
       handled = 1;
     }
   }
+  if eq(length, 7) {
+    if bitand(eq(prefix, 0x75626572), bitand(eq(load8(add(line, 4)), 105),
+        bitand(eq(load8(add(line, 5)), 108), eq(load8(add(line, 6)), 100)))) {
+      store64(2, source); store64(8, add(source, 8)); store64(19, add(source, 16));
+      result = 24; handled = 1;
+    }
+  }
   if eq(length, 8) {
     if eq(load64(line), 0x74736f68666c6573) {
       store64(2, source);

@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 *.log
+*.gaut-cache
 *.img
 !/dist/gaut-os.img
 

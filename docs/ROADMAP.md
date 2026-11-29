@@ -184,9 +184,10 @@ At the original staged-emission gate:
 5. every retained regression, both following fixed-point generations, hosted
    build, networkless boot, shutdown, and checksum verification pass.
 
-Retained per-module compilation state remains a later optimization. Its owner
-and invalidation contract must follow the uniform-cell boundary instead of
-assuming one permanent supervisor-owned cache.
+The incremental-build milestone now retains per-module analysis and machine
+code. The caller supplies storage and the compiler validates each reuse
+decision against the current request and program layout.
+See [incremental builds](HOST-TOOLS.md#incremental-builds).
 
 ## Completed: uniform cell lifecycle v0a
 
@@ -296,6 +297,13 @@ printed result from 42 to 47. A bad forward call after the first 128 KiB identif
 its source location. Repair restores the previous image. The resident compiler
 also rebuilds from a stored workspace larger than one serial frame.
 [External project acceptance](../tests/cases/large-project.case) · [Guest fixed point](../tests/cases/persistent-self-host-workspace-qemu.case)
+
+The incremental-build milestone covers the native compilers and Gaut OS.
+Editing a leaf from `2` to `7` recompiles that module and reuses three.
+Growing the same leaf moves a separate function and also recompiles the
+caller whose branch displacement changed. The acceptance compares both
+edits with independent clean builds, executes the native images, and
+checks cache recovery and interface diagnostics. [Acceptance project and byte comparisons](../tests/cases/incremental-build.case)
 
 The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target

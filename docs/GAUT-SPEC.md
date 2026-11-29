@@ -334,9 +334,12 @@ value. All five carry the same profile-3 source-unit payload. Both compiler
 passes start ordinary fixed storage after a 48-byte platform prefix. The
 framer supplies the ordinary Gaut module `exchange` for these builds.
 Profile-3 command `14` carries one command line for the resident shell.
-Profile-2 command `15` has an empty payload after the command word. The
-supervisor compiles the stored workspace into a boot image and writes
+Command `15` compiles stored sources for the requested profile and writes
 `gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
+Command `19` uses the same protocol and prints one `compile NAME\n` or
+`reuse NAME\n` line per module before the image header. Both accept profiles
+1–4 and the ordered selection payload of command `6`. An empty payload
+after the command word selects the entire catalog in slot order.
 Profile-3 commands `16`, `17` and `18` install a durable settings owner,
 write and read. They carry the same named source payload and reserve the
 same 48-byte prefix as the version 2 exchange. The serial console also
@@ -481,8 +484,8 @@ programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
 
 Each platform owns exactly one lowering function for each supported primitive.
-An unsupported primitive is a compile error. After every function has been
-parsed, calls have resolved, call cycles and local capacity have been checked,
+An unsupported primitive is a compile error. On a clean build, after every
+function has been parsed, calls have resolved, call cycles and local capacity have been checked,
 the compiler marks `main` and its transitive callees in the existing call graph.
 The validated function sizes lay out reachable functions in source order. The
 same parser then performs one final pass that writes only those functions.
@@ -491,6 +494,15 @@ positions before output bytes are written. An unreachable function is still
 fully validated and can still reject the request, but consumes no output
 workspace. These two parser passes add no second parser, lowering, runtime
 dispatch, source form, or observable effect.
+
+An incremental request can restore a previously validated module's function
+information and call sites from an exact source match. It resolves those
+calls using the current project and recomputes reachability, local-slot
+allocation and code positions. A module can reuse its emitted bytes when
+the compiler, target, fixed-storage base for its declarations, reachable
+function set, required frame offsets and live call displacements agree.
+The entry branch and container are produced for each build. A successful
+incremental build must produce every byte of a full build of the same input.
 
 ## 13. Conformance gate
 

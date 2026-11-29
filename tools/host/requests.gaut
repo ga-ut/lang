@@ -27,17 +27,49 @@ fn capacity(used, extra) {
   return add(used, extra);
 }
 
-fn append_unit(frame, used, name, path) {
+fn append_unit(frame, used, name, path, stream) {
   let bytes = io.file_size(path);
   let namesize = io.length(name);
-  let end = capacity(capacity(capacity(used, 16), namesize), bytes);
-  let dest = add(frame, used);
-  store64(namesize, dest);
-  store64(bytes, add(dest, 8));
-  dest = io.copy(add(dest, 16), name, namesize);
-  if eq(eq(io.file(path, dest, bytes), bytes), 0) { drop io.fatal(text.file_error(), path); }
-  store64(add(load64(add(frame, 24)), 1), add(frame, 24));
-  return end;
+  let total = add(used, add(16, add(namesize, bytes)));
+  if stream {
+    if bitor(lt(64, namesize), bitor(eq(bytes, 0), lt(32680, bytes))) { drop io.fatal(text.request_max(), path); }
+    memory header 48;
+    store64(3, header);
+    store64(add(32, add(namesize, bytes)), add(header, 8));
+    store64(2, add(header, 16)); store64(1, add(header, 24));
+    store64(namesize, add(header, 32)); store64(bytes, add(header, 40));
+    drop io.write(stream, header, 48);
+    drop io.write(stream, name, namesize);
+    if eq(eq(io.file(path, add(frame, 32), bytes), bytes), 0) { drop io.fatal(text.file_error(), path); }
+    drop io.write(stream, add(frame, 32), bytes);
+    # The selected request shares this buffer with one store, in disjoint spans.
+    let selection = add(frame, 32792);
+    let cursor = add(selection, load64(add(frame, 32784)));
+    let path_size = io.length(path);
+    if lt(1023, path_size) { drop io.fatal(text.path_error(), path); }
+    store64(namesize, cursor); store64(add(8, path_size), add(cursor, 8));
+    cursor = io.copy(add(cursor, 16), name, namesize);
+    let hash = 0xcbf29ce484222325;
+    let i = 0;
+    while lt(i, bytes) {
+      hash = mul(bitxor(hash, load8(add(add(frame, 32), i))), 0x100000001b3);
+      i = add(i, 1);
+    }
+    store64(hash, cursor);
+    cursor = io.copy(add(cursor, 8), path, path_size);
+    store64(sub(cursor, selection), add(frame, 32784));
+  } else {
+    if frame {
+      drop capacity(capacity(capacity(used, 16), namesize), bytes);
+      let dest = add(frame, used);
+      store64(namesize, dest);
+      store64(bytes, add(dest, 8));
+      dest = io.copy(add(dest, 16), name, namesize);
+      if eq(eq(io.file(path, dest, bytes), bytes), 0) { drop io.fatal(text.file_error(), path); }
+    }
+  }
+  if frame { store64(add(load64(add(frame, 24)), 1), add(frame, 24)); }
+  return total;
 }
 
 fn before(left, right) {
@@ -82,21 +114,23 @@ fn list(root, suffix, paths, pointers) {
   return count;
 }
 
-fn adapters(frame, used, adapter) {
-  if eq(adapter, 69) { used = append_unit(frame, used, text.exchange(), text.exchange_adapter()); }
+fn adapters(frame, used, adapter, stream) {
+  if eq(adapter, 69) { used = append_unit(frame, used, text.exchange(), text.exchange_adapter(), stream); }
   if bitor(eq(adapter, 76), eq(adapter, 71)) {
     let platform_file = text.os_adapter();
     if eq(adapter, 76) { platform_file = text.linux_adapter(); }
-    used = append_unit(frame, used, text.platform(), platform_file);
-    used = append_unit(frame, used, text.cell(), text.cell_adapter());
-    used = append_unit(frame, used, text.verification(), text.verify_adapter());
+    used = append_unit(frame, used, text.platform(), platform_file, stream);
+    used = append_unit(frame, used, text.cell(), text.cell_adapter(), stream);
+    used = append_unit(frame, used, text.verification(), text.verify_adapter(), stream);
   }
-  let count = load64(add(frame, 24));
-  if bitor(eq(count, 0), lt(64, count)) { drop io.fatal(text.units_max(), text.empty()); }
+  if frame {
+    let count = load64(add(frame, 24));
+    if bitor(eq(count, 0), lt(64, count)) { drop io.fatal(text.units_max(), text.empty()); }
+  }
   return used;
 }
 
-fn source_units(frame, root, command, adapter) {
+fn source_units(frame, root, command, adapter, stream) {
   memory paths 65544;
   memory pointers 512;
   memory module 1024;
@@ -119,7 +153,7 @@ fn source_units(frame, root, command, adapter) {
   }
   let used = 32;
   let i = 0;
-  store64(0, add(frame, 24));
+  if frame { store64(0, add(frame, 24)); }
   while lt(i, count) {
     let path = load64(add(pointers, mul(i, 8)));
     let relative = add(path, prefix);
@@ -137,16 +171,16 @@ fn source_units(frame, root, command, adapter) {
       j = add(j, 1);
     }
     store8(0, add(module, n));
-    used = append_unit(frame, used, module, path);
+    used = append_unit(frame, used, module, path, stream);
     i = add(i, 1);
   }
-  return adapters(frame, used, adapter);
+  return adapters(frame, used, adapter, stream);
 }
 
 # A project owns the complete child unit list, including the exchange adapter.
 # Use the installed compiler's manifest reader for both builds and guest tests.
-fn project_frame(frame, source) {
-  memory args 32;
+fn project_frame(frame, source, stream, profile, command) {
+  memory args 48;
   memory path 1024;
   memory filename 16;
   # gaut.project
@@ -174,12 +208,30 @@ fn project_frame(frame, source) {
     drop process.put(args, 0, compiler);
     drop process.put(args, 1, text.request());
     drop process.put(args, 2, source);
-    let output = process.spool();
-    drop process.run(args, 0, output);
-    drop io.seek(output, 0);
-    size = io.read(output, frame, 131072);
-    if bitor(lt(size, 32), io.read(output, path, 1)) { drop io.fatal(text.request_max(), source); }
-    drop io.close(output);
+    if stream {
+      memory verb 16;
+      store64(0x636170736b726f77, verb); store64(101, add(verb, 8));
+      drop process.put(args, 1, verb);
+      drop process.put(args, 2, source);
+      drop process.put(args, 3, profile);
+      if bitor(eq(command, 5), eq(command, 19)) {
+        memory action 16;
+        store64(0x74736f68666c6573, action); store64(0, add(action, 8));
+        if eq(command, 19) {
+          store64(0x6d6572636e692d2d, action); store64(0x6c61746e65, add(action, 8));
+        }
+        drop process.put(args, 4, action);
+      }
+      drop process.run(args, 0, stream);
+      size = 1;
+    } else {
+      let output = process.spool();
+      drop process.run(args, 0, output);
+      drop io.seek(output, 0);
+      size = io.read(output, frame, 131072);
+      if bitor(lt(size, 32), io.read(output, path, 1)) { drop io.fatal(text.request_max(), source); }
+      drop io.close(output);
+    }
   }
   return size;
 }
@@ -196,8 +248,29 @@ fn encode(frame, profile_name, source, stream) {
   store64(command, add(frame, 16));
   if eq(kind, 115) {
     used = 0;
-    if bitand(eq(profile, 3), eq(eq(command, 2), 0)) { used = project_frame(frame, source); }
-    if eq(used, 0) { used = source_units(frame, source, command, load8(add(fields, 2))); }
+    let staged = 0;
+    let adapter = load8(add(fields, 2));
+    if bitand(lt(0, stream), bitor(eq(command, 1), eq(command, 5))) {
+      if eq(eq(profile, 3), 0) {
+        let target = profile_name;
+        if eq(command, 5) { target = text.os(); }
+        staged = project_frame(frame, source, stream, target, command);
+        if eq(staged, 0) { if lt(131072, source_units(0, source, command, adapter, 0)) {
+          store64(32, add(frame, 32784));
+          drop source_units(frame, source, command, adapter, stream);
+          let selection = add(frame, 32792);
+          let size = load64(add(frame, 32784));
+          store64(profile, selection); store64(sub(size, 16), add(selection, 8));
+          store64(15, add(selection, 16));
+          if eq(command, 5) { store64(6, add(selection, 16)); }
+          store64(load64(add(frame, 24)), add(selection, 24));
+          drop io.write(stream, selection, size);
+          staged = 1;
+        } }
+      }
+    }
+    if bitand(eq(profile, 3), eq(eq(command, 2), 0)) { used = project_frame(frame, source, 0, 0, 0); }
+    if bitand(eq(staged, 0), eq(used, 0)) { used = source_units(frame, source, command, adapter, 0); }
     store64(command, add(frame, 16));
   }
   if bitor(eq(kind, 108), eq(kind, 110)) {
@@ -210,6 +283,11 @@ fn encode(frame, profile_name, source, stream) {
     let end = capacity(used, n);
     drop io.copy(add(frame, used), source, n);
     used = end;
+  }
+  if bitand(bitor(eq(command, 15), eq(command, 19)), eq(io.equal(source, text.dash()), 0)) {
+    if eq(stream, 0) { drop io.fatal(text.args_error(), source); }
+    if eq(project_frame(frame, source, stream, text.os(), command), 0) { drop io.fatal(text.file_error(), source); }
+    used = 0;
   }
   store64(sub(used, 16), add(frame, 8));
   if eq(kind, 112) {

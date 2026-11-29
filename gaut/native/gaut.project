@@ -1,6 +1,7 @@
 [modules]
 compiler = ../compiler/compiler.gaut
 emitter = ../compiler/emitter.gaut
+incremental = ../compiler/incremental.gaut
 lexer = ../compiler/lexer.gaut
 parser = ../compiler/parser.gaut
 request = ../compiler/request.gaut

@@ -32,34 +32,58 @@ fn hexword(out, value) {
 
 # Write a new inode before publishing or executing it. A failed compile or
 # short write leaves an existing output intact, including a running compiler.
-fn publish(path, data, size, mode, argv) {
+fn try_publish(path, data, size, mode, argv) {
   memory temp 1024;
   let n = sys.length(path);
-  if lt(984, n) { drop sys.message(path); }
-  let tail = sys.copy(temp, path, n);
-  store64(0x2d747561672e, tail);
-  tail = hexword(add(tail, 6), platform.pid());
-  let tries = 0;
-  let fd = sub(0, 17);
-  while bitand(eq(fd, sub(0, 17)), lt(tries, 256)) {
-    store8(0, hexword(tail, tries));
-    fd = platform.create(temp, mode);
-    tries = add(tries, 1);
-  }
-  if sys.error(fd) { drop sys.message(path); }
-  let failed = sys.write(fd, data, size);
-  if sys.error(platform.close(fd)) { failed = 1; }
-  let result = 0;
-  if eq(failed, 0) {
-    if argv {
-      let original = load64(argv);
-      store64(temp, argv);
-      result = platform.execute(temp, argv);
-      store64(original, argv);
+  let result = sub(0, 1);
+  if eq(lt(984, n), 0) {
+    let tail = sys.copy(temp, path, n);
+    store64(0x2d747561672e, tail);
+    tail = hexword(add(tail, 6), platform.pid());
+    let tries = 0;
+    let fd = sub(0, 17);
+    while bitand(eq(fd, sub(0, 17)), lt(tries, 256)) {
+      store8(0, hexword(tail, tries));
+      fd = platform.create(temp, mode);
+      tries = add(tries, 1);
     }
-    else { failed = sys.error(platform.rename(temp, path)); }
+    if eq(sys.error(fd), 0) {
+      let failed = sys.write(fd, data, size);
+      if sys.error(platform.close(fd)) { failed = 1; }
+      if eq(failed, 0) {
+        if argv {
+          let original = load64(argv);
+          store64(temp, argv);
+          result = platform.execute(temp, argv);
+          store64(original, argv);
+        } else { if eq(platform.rename(temp, path), 0) { result = 0; } }
+      }
+      if bitor(sys.error(result), lt(0, argv)) { drop platform.remove(temp); }
+    }
   }
-  if bitor(failed, lt(0, argv)) { drop platform.remove(temp); }
-  if failed { drop sys.message(path); }
   return result;
+}
+
+fn publish(path, data, size, mode, argv) {
+  let result = try_publish(path, data, size, mode, argv);
+  if sys.error(result) { drop sys.message(path); }
+  return result;
+}
+
+# An absent, incomplete or oversized optional cache is a cold build.
+fn cached(path, buffer, capacity) {
+  let fd = platform.open(path);
+  let size = 0;
+  if eq(sys.error(fd), 0) {
+    let reading = 1;
+    while reading {
+      let n = host.read(fd, add(buffer, size), sub(add(capacity, 1), size));
+      if eq(n, sub(0, 4)) {} else {
+        if sys.error(n) { size = 0; reading = 0; }
+        else { size = add(size, n); reading = bitand(lt(0, n), eq(lt(capacity, size), 0)); }
+      }
+    }
+    drop platform.close(fd);
+  }
+  return size;
 }
