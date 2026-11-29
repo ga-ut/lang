@@ -305,6 +305,11 @@ caller whose branch displacement changed. The acceptance compares both
 edits with independent clean builds, executes the native images, and
 checks cache recovery and interface diagnostics. [Acceptance project and byte comparisons](../tests/cases/incremental-build.case)
 
+The function-workspace milestone removes the 256-function and 128-pending-call
+limits. A 1,101-function external application runs on all three systems.
+An edit to the last module reuses the other three and produces the same bytes
+as an independent full build on each system. [Function workspace regression](../tests/cases/function-workspace.case)
+
 The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.

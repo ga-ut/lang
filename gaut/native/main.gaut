@@ -55,7 +55,7 @@ fn main() {
   memory blob_size 8;
   memory temporary 24;
   memory cache_path 1024;
-  memory session_storage 552;
+  memory session_storage 1064;
   let session = 0;
   let argc = load64(host.startup());
   if eq(argc, 2) { if sys.word(sys.arg(1), 6, 0x706c65682d2d) { drop usage(0); } }

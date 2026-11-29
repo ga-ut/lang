@@ -889,6 +889,11 @@ fn read_request(source, capacity, transport) {
 # Two privileged build buffers. Children have no user mapping for this RAM.
 fn cache_memory() { return 0x46000000; }
 
+# EL1-only RAM, immediately after the two incremental cache banks.
+fn table_memory() { return 0x46800000; }
+fn table_bytes() { return 4194304; }
+fn release_tables(base) { return 0; }
+
 fn compiler_id() {
   let image = 0x40080000;
   let generation = retained_compiler_base();

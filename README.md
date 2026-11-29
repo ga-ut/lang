@@ -301,7 +301,7 @@ rows with the checked-in table. Gaut reads the generated ELF bytes, counts
 instructions and evaluation-stack operations, and checks the stack limits
 for `dist/gaut run . test direct-expression-lowering`. [Measurement source](tests/support/codegen_metrics.gaut)
 
-`dist/gaut run . test capacity-baseline` checks the accepted and rejected sides of the current request, module, function,
+`dist/gaut run . test capacity-baseline` checks 256 and 257 functions alongside the request, module,
 local, fixed-memory, and output-image bounds. These are implementation and
 platform capacities rather than new Gaut syntax; see `docs/PERFORMANCE.md`.
 `dist/gaut run . test direct-expression-lowering` builds the current compiler source with
@@ -318,7 +318,10 @@ local storage, caller values survive reachable callees, a 513-slot active call
 chain and call cycles are rejected, and the resident compiler recovers.
 `dist/gaut run . test unreachable-functions` verifies byte-identical clean/dead images,
 forward and backward cross-module calls, moved structured control flow, the
-256-function reachability boundary, and full validation of unreachable source.
+256-function call chain, and full validation of unreachable source.
+`dist/gaut run . test function-workspace` builds an external app with 1,101
+reachable functions. Its 257th function calls its 300th. The case edits one
+module, compares the full and incremental images, and checks the values 42 and 47.
 `dist/gaut run . test staged-emission` verifies that a 76502-byte, two-module
 source with 5458 unreachable calls produces the same 4096-byte image as a clean
 `main`. With the calls reachable, the child profile accepts 5457, rejects 5458

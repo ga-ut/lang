@@ -495,6 +495,12 @@ fully validated and can still reject the request, but consumes no output
 workspace. These two parser passes add no second parser, lowering, runtime
 dispatch, source form, or observable effect.
 
+Function declarations receive project-wide IDs in source order. The reference
+compiler grows their records in blocks of 64 within a platform-supplied build
+workspace. It records distinct call edges and keeps the original source span,
+module, caller ID and argument count for each unresolved call. The workspace
+budget bounds the number of records that fit in a build.
+
 An incremental request can restore a previously validated module's function
 information and call sites from an exact source match. It resolves those
 calls using the current project and recomputes reachability, local-slot

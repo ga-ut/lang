@@ -409,11 +409,11 @@ fn parse_function(state) {
     if eq(eq(load64(add(entry, 16)), parameter_count), 0) {
       drop compiler.fail(state);
     }
-    function_index = shr(sub(entry, add(state, 8192)), 5);
+    function_index = load32(add(entry, 32));
     drop compiler.state_set(
       state,
       224,
-      eq(load64(add(add(state, 45056), mul(function_index, 8))), 0)
+      eq(load32(add(entry, 68)), 0)
     );
     if eq(eq(load64(add(entry, 24)), code_start), 0) {
       drop compiler.fail(state);
@@ -421,6 +421,7 @@ fn parse_function(state) {
   }
   drop compiler.state_set(state, 184, function_index);
   if is_main {
+    store64(function_index, add(state, 2088));
     drop compiler.state_set(state, 144, code_start);
     drop compiler.state_set(state, 104, 1);
   }

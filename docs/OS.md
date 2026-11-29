@@ -259,7 +259,11 @@ incremental images respectively. A profile selects the output target and an
 optional ordered selection names the source records.
 
 The resident compiler uses two 4 MiB supervisor buffers beginning at
-`0x46000000` and `0x46400000`. The reference adapter stores its latest
+`0x46000000` and `0x46400000`. The next 4 MiB, starting at `0x46800000`,
+hold the current build's function records, pending calls, call edges and
+traversal queue. The supervisor resets this area for each build. Child
+page tables grant access to the child's own code and data only.
+The reference adapter stores its latest
 successful build cache in sectors 80–96 of the second CFI bank, beginning
 at `0x05400000`. The adapter verifies the written payload and writes its
 commit word last. The source catalog and durable settings occupy independent

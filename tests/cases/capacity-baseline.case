@@ -1,4 +1,4 @@
-# Alternate accepted and rejected memory, function, local and image bounds in one boot.
+# Exercise memory, the old function boundary, local slots and image size in one boot.
 begin	test
 source	memory_at_limit
 line	fn main() {
@@ -17,13 +17,13 @@ line	}
 end-source
 emit
 begin	test
-source	functions_at_limit
+source	functions_256
 range	0	1	255	fn f%() { return 0; }\n
 line	fn main() { return 0; }
 end-source
 emit
 begin	test
-source	functions_over_limit
+source	functions_257
 range	0	1	256	fn f%() { return 0; }\n
 line	fn main() { return 0; }
 end-source
@@ -89,9 +89,9 @@ expect	gaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
-expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
-expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
-expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 4\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n

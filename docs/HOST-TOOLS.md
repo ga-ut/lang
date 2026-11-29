@@ -124,6 +124,10 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
+The version 2 cache stores each module's function records at a file-relative
+byte offset. Calls identify their caller within that module. A new build
+assigns current project-wide function IDs even when an earlier module gains a
+declaration. The first build using a version 1 cache compiles from source.
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing
 the target or compiler also starts a cold build. If the project outgrows

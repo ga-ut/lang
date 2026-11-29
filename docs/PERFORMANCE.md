@@ -284,8 +284,8 @@ one 4096-byte padding page: the retained freestanding image moves from 81920 to
 `tests/cases/unreachable-functions.case` proves byte-identical Linux images with an
 unused function inserted before both forward and backward cross-module calls.
 The moved backward callee includes `while` and `if` control flow, both directions
-execute under profile 3, and a 256-function reachable chain exercises the queue
-boundary. Unresolved calls and call cycles inside unreachable functions still
+execute under profile 3, and a 256-function reachable chain exercises the queue.
+Unresolved calls and call cycles inside unreachable functions still
 reject before a following passing request.
 
 Staged emission removes the remaining temporary output cost of unreachable
@@ -352,17 +352,19 @@ The supervisor stores one 32-byte approval record. The retained OS compiler
 with approval and the text shell occupies 106496 bytes. The static Linux
 compiler occupies 90112 bytes.
 
-The expanded compiler exceeded the old 64-entry forward-call table. The
-analysis pass now keeps a source address, a 32-bit name length and 32 bits of
-call metadata per pending site. Final layout supplies branch addresses. The
-same 2048 bytes now hold 128 pending calls. `tests/cases/unreachable-functions.case`
-executes 128 forward calls, rejects a 129th and runs a following valid request.
+Earlier releases held 128 pending calls in 2048 bytes. The current compiler
+uses a 4 MiB arena shared by function records, deferred call sites, distinct
+call edges and a traversal queue. A 64-function block occupies 5120 bytes,
+including the 32-byte symbol and 48 bytes of per-function analysis data.
+Each deferred site uses 32 bytes and each distinct edge uses 16 bytes.
+The name table uses 1024 buckets with collision chains and full name comparisons.
+`tests/cases/unreachable-functions.case` executes both 128 and 129 forward calls.
 
-`tests/cases/capacity-baseline.case` verifies both sides of the current fixed bounds:
+`tests/cases/capacity-baseline.case` verifies these capacities:
 
 - a 131072-byte request is accepted and the next byte is rejected;
 - 64 named source units are accepted and 65 are rejected by request framing;
-- 256 functions are accepted and 257 are rejected by the Gaut compiler;
+- programs on both sides of the old 256-function limit execute successfully;
 - a two-function active call chain can consume 256 locals in each function,
   while one more active slot is rejected;
 - three mutually non-overlapping functions can declare 600 total locals and

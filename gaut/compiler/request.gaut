@@ -129,7 +129,6 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   let cursor = 0;
   let profile = load64(project);
   let count = load64(add(project, 24));
-  let clear_index = 0;
   let result = 0;
   if bitor(lt(917504, fixed_prefix), bitor(eq(count, 0), lt(64, count))) { drop compiler.fail(state); }
   if bitor(eq(profile, 0), lt(4, profile)) { drop compiler.fail(state); }
@@ -144,19 +143,7 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   drop compiler.state_set(state, 128, add(output, 262144));
   drop compiler.state_set(state, 160, sub(profile, 1));
   drop compiler.state_set(state, 216, 1);
-  while lt(clear_index, 256) {
-    # Function local counts, activation depths, and per-depth slot ranges.
-    store64(0, add(add(state, 38912), mul(clear_index, 8)));
-    store64(0, add(add(state, 40960), mul(clear_index, 8)));
-    store64(0, add(add(state, 43008), mul(clear_index, 8)));
-    store64(0, add(add(state, 45056), mul(clear_index, 8)));
-    store64(0, add(add(state, 52736), mul(clear_index, 32)));
-    store64(0, add(add(state, 52744), mul(clear_index, 32)));
-    store64(0, add(add(state, 52752), mul(clear_index, 32)));
-    store64(0, add(add(state, 52760), mul(clear_index, 32)));
-    store64(0, add(add(state, 60928), mul(clear_index, 8)));
-    clear_index = add(clear_index, 1);
-  }
+  drop compiler.open_tables(state, platform.table_memory(), platform.table_bytes());
 
   drop symbols.init_canonical(state);
   let found = 0;
@@ -180,8 +167,9 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   }
 
   drop symbols.resolve_calls(state);
-  drop symbols.allocate_local_slots(state);
-  drop symbols.mark_reachable_functions(state);
+  let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
+  drop symbols.allocate_local_slots(state, queue);
+  drop symbols.mark_reachable_functions(state, queue);
   drop symbols.layout_reachable_functions(state);
 
   # Reparse through the same parser and write only the reachable functions.
@@ -210,6 +198,7 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   drop emitter.patch_branch(state, entry_call, compiler.state_get(state, 144), 1);
 
   if session { drop incremental.finish(state); }
+  drop platform.release_tables(load64(add(state, 2048)));
   file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
   if eq(compiler.state_get(state, 160), 3) {
     file_size = add(bitand(add(file_size, 16383), 0xffffffffffffc000), 4096);

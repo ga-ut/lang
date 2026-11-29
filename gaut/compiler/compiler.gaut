@@ -32,6 +32,77 @@ fn diagnostic_write(data, size) {
   return failed;
 }
 
+# One bump arena per build. Its first words index blocks of 64 function
+# records. A block takes 5120 bytes, so one directory word per 4096 arena
+# bytes is sufficient even if the entire remaining budget goes to functions.
+fn table_full(state) {
+  memory message 40;
+  # "gaut: compiler workspace exhausted"
+  store64(0x6f63203a74756167, message);
+  store64(0x772072656c69706d, add(message, 8));
+  store64(0x65636170736b726f, add(message, 16));
+  store64(0x7473756168786520, add(message, 24));
+  store8(101, add(message, 32));
+  store8(100, add(message, 33));
+  drop diagnostic_write(message, 34);
+  let project = state_get(state, 240);
+  let index = state_get(state, 176);
+  if lt(index, load64(add(project, 24))) {
+    let unit = request.entry(project, index);
+    store8(32, message);
+    drop diagnostic_write(message, 1);
+    drop diagnostic_write(load64(unit), load64(add(unit, 8)));
+  }
+  store8(10, message);
+  drop diagnostic_write(message, 1);
+  host.exit(2);
+  return 0;
+}
+
+fn open_tables(state, base, bytes) {
+  if eq(base, 0) { drop table_full(state); }
+  store64(base, add(state, 2048));
+  store64(add(base, mul(shr(bytes, 12), 8)), add(state, 2056));
+  store64(add(base, bytes), add(state, 2064));
+  store64(0, add(state, 2072));
+  store64(0, add(state, 2080));
+  let bucket = add(state, 8192);
+  let end = add(bucket, 8192);
+  while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
+  return 0;
+}
+
+fn table_space(state, bytes) {
+  let cursor = load64(add(state, 2056));
+  bytes = bitand(add(bytes, 7), 0xfffffffffffffff8);
+  if lt(sub(load64(add(state, 2064)), cursor), bytes) { drop table_full(state); }
+  store64(add(cursor, bytes), add(state, 2056));
+  return cursor;
+}
+
+# Symbol fields +0..31 keep the name, arity and code start. The remainder
+# holds the ID, local count, register plan, call list, incoming count, depth,
+# per-depth frame range, reachability and link in the name lookup bucket.
+fn function_at(state, id) {
+  let blocks = load64(add(state, 2048));
+  let block = load64(add(blocks, mul(shr(id, 6), 8)));
+  return add(block, mul(bitand(id, 63), 80));
+}
+
+fn new_function(state, id) {
+  if eq(bitand(id, 63), 0) {
+    let blocks = load64(add(state, 2048));
+    store64(table_space(state, 5120), add(blocks, mul(shr(id, 6), 8)));
+  }
+  let record = function_at(state, id);
+  store64(id, add(record, 32));
+  store64(0, add(record, 40));
+  store64(0, add(record, 48));
+  store64(0, add(record, 56));
+  store64(0, add(record, 64));
+  return record;
+}
+
 fn decimal(value) {
   memory digits 24;
   let end = add(digits, 24);

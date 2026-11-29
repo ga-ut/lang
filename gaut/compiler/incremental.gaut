@@ -1,15 +1,19 @@
 # Persist offsets throughout the object file. The caller owns both banks and
 # publishes the candidate only after compilation succeeds.
 # The header holds the compiler identity, request profile and code length.
-# A module record stores name and source spans, function range, arena bounds,
+# A module record stores name and source spans, function-file offset and count, arena bounds,
 # call range and emitted byte range (each pair occupies two words).
 # Each function records its name span, arity, word and local counts, register
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn data_start() { return 286720; }
+fn code_start() { return 8192; }
+fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 96)); }
-fn function_record(bank, index) { return add(add(bank, 8192), mul(index, 64)); }
+fn function_record(bank, module, local_id) {
+  return add(add(bank, load64(add(module, 32))), mul(local_id, 64));
+}
+fn first_id_slot(session, unit) { return add(add(session, 552), mul(unit, 8)); }
 fn copy(to, from, size) {
   while size {
     store8(load8(from), to);
@@ -24,7 +28,7 @@ fn within(offset, length, end) {
 fn valid(bank, bytes, compiler_id) {
   let ok = bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0));
   if ok {
-    ok = bitand(eq(load64(bank), 0x31434e4954554147), eq(load64(add(bank, 8)), compiler_id));
+    ok = bitand(eq(load64(bank), 0x32434e4954554147), eq(load64(add(bank, 8)), compiler_id));
     ok = bitand(ok, eq(load64(add(bank, 16)), bytes));
     ok = bitand(ok, eq(lt(64, load64(add(bank, 56))), 0));
     ok = bitand(ok, eq(lt(262144, load64(add(bank, 64))), 0));
@@ -35,14 +39,18 @@ fn valid(bank, bytes, compiler_id) {
     let module = module_record(bank, index);
     ok = within(load64(module), load64(add(module, 8)), bytes);
     ok = bitand(ok, within(load64(add(module, 16)), load64(add(module, 24)), bytes));
-    ok = bitand(ok, within(load64(add(module, 32)), load64(add(module, 40)), 256));
+    let records = load64(add(module, 32));
+    let count = load64(add(module, 40));
+    ok = bitand(ok, bitand(eq(lt(records, data_start()), 0), eq(bitand(records, 7), 0)));
+    ok = bitand(ok, eq(lt(shr(bytes, 6), count), 0));
+    ok = bitand(ok, within(records, mul(count, 64), bytes));
     let calls = load64(add(module, 72));
     ok = bitand(ok, eq(lt(capacity(), calls), 0));
     ok = bitand(ok, within(load64(add(module, 64)), mul(calls, 24), bytes));
     ok = bitand(ok, within(load64(add(module, 80)), load64(add(module, 88)), load64(add(bank, 64))));
     let i = 0;
     while bitand(ok, lt(i, load64(add(module, 40)))) {
-      let function = function_record(bank, add(load64(add(module, 32)), i));
+      let function = function_record(bank, module, i);
       ok = within(load64(function), load64(add(function, 8)), load64(add(module, 24)));
       ok = bitand(ok, eq(lt(256, load64(add(function, 32))), 0));
       i = add(i, 1);
@@ -60,13 +68,14 @@ fn valid(bank, bytes, compiler_id) {
 }
 
 # Session words hold the previous bank, candidate, used bytes, current module
-# and source start. The following 64 words hold per-module analysis hits.
+# and source start. Two 64-word arrays hold per-module hits and current
+# first function IDs. No build-process address or global ID is persisted.
 fn open(session, previous, bytes, next, compiler_id) {
   store64(0, session);
   if valid(previous, bytes, compiler_id) { store64(previous, session); }
   store64(next, add(session, 8));
   store64(data_start(), add(session, 16));
-  store64(0x31434e4954554147, next);
+  store64(0x32434e4954554147, next);
   store64(compiler_id, add(next, 8));
   return 0;
 }
@@ -117,7 +126,7 @@ fn start_unit(state, unit, index) {
       store64(used, module); store64(length, add(module, 8));
       store64(add(used, length), add(module, 16)); store64(size, add(module, 24));
       drop copy(copy(data, load64(unit), length), source, size);
-      store64(load64(add(state, 64)), add(module, 32));
+      store64(load64(add(state, 64)), first_id_slot(session, index));
       store64(load64(add(state, 88)), add(module, 48));
       store64(load64(add(session, 16)), add(module, 64)); store64(0, add(module, 72));
       if prior {
@@ -146,7 +155,8 @@ fn note_call(state, spelling, length, arguments) {
         let module = load64(add(session, 24));
         store32(sub(spelling, load64(add(session, 32))), call);
         store32(length, add(call, 4)); store32(arguments, add(call, 8));
-        store32(sub(load64(add(state, 184)), load64(add(module, 32))), add(call, 12));
+        let first = load64(first_id_slot(session, load64(add(state, 176))));
+        store32(sub(load64(add(state, 184)), first), add(call, 12));
         store64(0, add(call, 16)); store64(add(load64(add(module, 72)), 1), add(module, 72));
       }
     }
@@ -163,7 +173,7 @@ fn replay(state, unit, old) {
   let call_index = 0;
   let call = add(prior, load64(add(old, 64)));
   while lt(i, load64(add(old, 40))) {
-    let function = function_record(prior, add(load64(add(old, 32)), i));
+    let function = function_record(prior, old, i);
     let name = add(source, load64(function));
     let length = load64(add(function, 8));
     let start = load64(add(state, 136));
@@ -171,9 +181,10 @@ fn replay(state, unit, old) {
     store64(index, add(state, 184));
     if symbols.main_name(name, length) {
       if load64(add(state, 104)) { drop compiler.fail(state); }
+      store64(index, add(state, 2088));
       store64(1, add(state, 104)); store64(start, add(state, 144));
     }
-    store64(load64(add(function, 40)), add(add(state, 2048), mul(index, 8)));
+    store64(load64(add(function, 40)), add(compiler.function_at(state, index), 40));
     drop symbols.function_locals_set(state, index, load64(add(function, 32)));
     let reading = lt(call_index, load64(add(old, 72)));
     while reading {
@@ -202,21 +213,24 @@ fn analyzed(state) {
   let next = load64(add(session, 8));
   if next {
     let module = load64(add(session, 24));
-    let i = load64(add(module, 32));
+    let first = load64(first_id_slot(session, load64(add(state, 176))));
+    let i = first;
     let end = load64(add(state, 64));
     store64(sub(end, i), add(module, 40));
     store64(load64(add(state, 88)), add(module, 56));
-    while lt(i, end) {
-      let symbol = add(add(state, 8192), mul(i, 32));
-      let function = function_record(next, i);
+    store64(load64(add(session, 16)), add(module, 32));
+    let records = reserve(session, mul(sub(end, i), 64));
+    while bitand(lt(0, records), lt(i, end)) {
+      let symbol = compiler.function_at(state, i);
+      let function = function_record(next, module, sub(i, first));
       store64(sub(load64(symbol), load64(add(session, 32))), function);
       store64(load32(add(symbol, 8)), add(function, 8));
       store64(load64(add(symbol, 16)), add(function, 16));
       let after = load64(add(state, 136));
-      if lt(add(i, 1), end) { after = load64(add(symbol, 56)); }
+      if lt(add(i, 1), end) { after = load64(add(compiler.function_at(state, add(i, 1)), 24)); }
       store64(sub(after, load64(add(symbol, 24))), add(function, 24));
-      store64(load64(add(add(state, 38912), mul(i, 8))), add(function, 32));
-      store64(load64(add(add(state, 2048), mul(i, 8))), add(function, 40));
+      store64(load32(add(symbol, 36)), add(function, 32));
+      store64(load64(add(symbol, 40)), add(function, 40));
       i = add(i, 1);
     }
   }
@@ -242,23 +256,23 @@ fn emission(state, unit, index) {
   let reuse = bitand(lt(0, old), lt(0, next));
   if next {
     let module = module_record(next, index);
-    let first = load64(add(module, 32));
+    let first = load64(first_id_slot(session, index));
     let start = load64(add(state, 136));
     let words = 0;
     let i = 0;
     let main_at = 0;
     while lt(i, load64(add(module, 40))) {
       let fn_index = add(first, i);
-      let function = function_record(next, fn_index);
-      let depth = load64(add(add(state, 40960), mul(fn_index, 8)));
-      let base = load64(add(add(state, 43008), mul(depth, 8)));
-      let reachable = load64(add(add(state, 45056), mul(fn_index, 8)));
-      let symbol = add(add(state, 8192), mul(fn_index, 32));
+      let function = function_record(next, module, i);
+      let symbol = compiler.function_at(state, fn_index);
+      let depth = load32(add(symbol, 60));
+      let base = load32(add(compiler.function_at(state, depth), 64));
+      let reachable = load32(add(symbol, 68));
       if symbols.main_name(load64(symbol), load32(add(symbol, 8))) { main_at = add(1, load64(add(symbol, 24))); }
       if reachable { words = add(words, load64(add(function, 24))); }
       store64(base, add(function, 48)); store64(reachable, add(function, 56));
       if reuse {
-        let previous = function_record(prior, add(load64(add(old, 32)), i));
+        let previous = function_record(prior, old, i);
         if eq(eq(reachable, load64(add(previous, 56))), 0) { reuse = 0; }
         if bitand(reachable, lt(0, load64(add(function, 32)))) {
           if eq(eq(base, load64(add(previous, 48))), 0) { reuse = 0; }
@@ -269,10 +283,10 @@ fn emission(state, unit, index) {
     let call_index = 0;
     let call = add(next, load64(add(module, 64)));
     while lt(call_index, load64(add(module, 72))) {
-      let caller = add(first, load32(add(call, 12)));
-      if load64(add(add(state, 45056), mul(caller, 8))) {
+      let caller = compiler.function_at(state, add(first, load32(add(call, 12))));
+      if load32(add(caller, 68)) {
         let target = symbols.function_resolve(state, add(load64(add(unit, 16)), load32(call)), load32(add(call, 4)), index);
-        let delta = sub(load64(add(target, 24)), load64(add(add(state, 8216), mul(caller, 32))));
+        let delta = sub(load64(add(target, 24)), load64(add(caller, 24)));
         store64(delta, add(call, 16));
         if reuse {
           let prior_call = add(add(prior, load64(add(old, 64))), mul(call_index, 24));
@@ -289,7 +303,7 @@ fn emission(state, unit, index) {
     if reuse {
       let cursor = load64(add(state, 16));
       if lt(sub(load64(add(state, 128)), cursor), size) { drop compiler.fail(state); }
-      drop copy(cursor, add(add(prior, 24576), load64(add(old, 80))), size);
+      drop copy(cursor, add(add(prior, code_start()), load64(add(old, 80))), size);
       store64(add(cursor, size), add(state, 16)); store64(add(start, words), add(state, 136));
       if main_at { store64(1, add(state, 104)); store64(sub(main_at, 1), add(state, 144)); }
       if eq(eq(load64(add(module, 48)), load64(add(module, 56))), 0) { store64(load64(add(module, 56)), add(state, 88)); }
@@ -305,7 +319,7 @@ fn finish(state) {
   if next {
     let bytes = mul(load64(add(state, 136)), 4);
     store64(bytes, add(next, 64));
-    drop copy(add(next, 24576), load64(add(state, 152)), bytes);
+    drop copy(add(next, code_start()), load64(add(state, 152)), bytes);
     let used = load64(add(session, 16));
     store64(used, add(next, 16));
     store64(request.checksum(add(next, 32), sub(used, 32)), add(next, 24));

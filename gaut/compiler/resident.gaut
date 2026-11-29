@@ -41,7 +41,7 @@ fn main() {
   memory catalog_memory 8192;
   memory project 3104;
   memory transport 8;
-  memory session_storage 552;
+  memory session_storage 1064;
   let input_size = 0;
   let received = 49;
   let command = 0;

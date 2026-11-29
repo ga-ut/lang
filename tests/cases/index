@@ -11,6 +11,7 @@ expression-registers.case
 external-application.case
 fixed-point-comparison.case
 flash-source-catalog.case
+function-workspace.case
 gaut-shell.case
 hex-literals.case
 incremental-build.case
