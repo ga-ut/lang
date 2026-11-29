@@ -1,0 +1,18 @@
+# QEMU virt PL011. The host sends a different byte at each of the four reads.
+fn main() {
+  let data = 0x09000000;
+  let flags = add(data, 24);
+  let round = 0;
+  while lt(round, 2) {
+    store32(add(65, round), data);
+    while bitand(load32(flags), 16) {}
+    let first = bitand(load32(data), 255);
+    store32(first, data);
+    while bitand(load32(flags), 16) {}
+    let second = bitand(load32(data), 255);
+    store32(second, data);
+    store32(first, data);
+    round = add(round, 1);
+  }
+  return 0;
+}

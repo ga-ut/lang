@@ -1,6 +1,35 @@
 Gaut verification
 2026-11-29
 
+Loop-local register allocation (2026-11-29)
+
+1. The retained compiler from 8e02faa received the 130596-byte compiler
+   request over serial in networkless QEMU. Its bridge image built the first
+   optimized generation. Two following guest generations reproduced all
+   139264 bytes, SHA-256
+   333cf84e217645ddef91e286d8d5dff135e05c254775b8e228a3356a3e70a4b4.
+   The native compiler emitted the same freestanding image and the same
+   106496-byte framed Linux ELF as the resident compiler. Two successive
+   native macOS builds also matched. All four dist checksums passed.
+2. The reference verifier passed all 32 cases on Apple Silicon macOS and
+   inside a shell-free AArch64 Linux guest, including all four build
+   profiles, the two resident children and persistent self-hosting. Both
+   serial-wait checks measured zero CPU centiseconds over two seconds.
+   Both verifiers exited zero, the outer Linux guest powered off, and no
+   Gaut QEMU process remained.
+3. The loop-registers case exercised nested calls and loops, conditional
+   assignment, scalar spills, a zero-trip loop and local slot 255. The old
+   compiler returned 0 on the register-code check. The new compiler
+   returned 1. The four non-loop code-generation baselines still matched.
+4. In independent before/after QEMU boots, paced serial input followed
+   an observed PL011 empty-FIFO poll at each of four reads. Both traces
+   contained the same ordered register events after collapsing repeated
+   identical status polls, including four data reads and eight writes.
+   Both printed AazaBbyb and requested shutdown with QEMU exit zero.
+5. Twelve alternating native trials per workload and compiler returned the
+   same reference words every time. docs/PERFORMANCE.md records the CPU
+   and wall medians and the instruction counts for both loops.
+
 Installed settings release and rollback (2026-11-29)
 
 1. Clean checkouts of 5749572 and 2a46fbd ran the full reference verifier

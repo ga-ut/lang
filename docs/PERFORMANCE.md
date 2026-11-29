@@ -6,6 +6,46 @@ canonical primitive. A backend change is accepted only when an ordinary Gaut
 program demonstrates the need and the retained compiler still reaches the
 Gaut-native fixed point.
 
+## Loop-local register allocation
+
+The AArch64 backend counts scalar reads and assignments in each function's
+`while` conditions and bodies. An access contributes its lexical loop depth.
+Up to four locals or parameters with positive weights keep their values in
+`x25` through `x28` throughout the function. Ties follow declaration order.
+On entry and return, each selected register exchanges values with its original
+frame word. This preserves callers across nested calls and retains the frame's
+contents across a skipped initializer. Other scalars use their usual slots.
+Explicit loads, stores and platform calls still execute in source order.
+
+On 2026-11-29 the same Apple M4 running macOS 26.5.2 executed arm64 Mach-O
+programs built with baseline `8e02faa` and the loop allocator. Each executable
+ran once to warm up, then 12 times per workload, alternating which build ran
+first. Every invocation read the same input and wrote the expected eight bytes.
+CPU is the median child user plus system time from `wait4`. Wall time includes
+startup, input, output and exit.
+
+| Workload | CPU before → after | CPU time saved | Wall before → after | Inner-loop scalar loads/stores | All inner-loop loads/stores |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| xorshift64, 50 million updates | 935.018 → 625.287 ms | 33.1% | 1124.979 → 757.746 ms | 12 → 0 | 28 → 16 |
+| FNV-1a 64, 64 KiB × 512 passes | 255.417 → 223.076 ms | 12.7% | 297.286 → 257.975 ms | 6 → 0 | 17 → 11 |
+
+The inner-loop totals are static instructions from condition through back edge.
+The integer loop has 64 instructions in both builds, including 16 evaluation-stack
+accesses. The hash loop has 44, including ten evaluation-stack accesses and one
+input-byte load. The integer seed was `0x7ad8db373fb1a20d` and the result was
+`0x0596f8ed643d42a2`. The hash input had SHA-256
+`65503d0b8552601f8eb9ff8ed6c99c69c8d180712ddbb1ecf00d64f1e59b01c4`
+and produced `0xe64f545bf9cfaf25`. Both programs accept binary input on stdin
+and write a little-endian word on stdout. [Integer source](../tests/benchmarks/integer.gaut) · [Hash source](../tests/benchmarks/hash.gaut)
+
+`./dist/gaut run . test loop-registers` checks nested calls and loops, register
+pressure, a skipped loop, scalar slot 255, a generated loop with no scalar-frame
+accesses, and ordered reads and writes on the QEMU virt PL011. In a separate
+handshake, the host waited for each empty-FIFO poll before supplying one byte.
+Both images issued the same four data-register reads and eight writes, produced
+`AazaBbyb`, and powered down. Only the number of repeated empty-status polls
+varied with host timing. [Regression case](../tests/cases/loop-registers.case) · [UART source](../tests/fixtures/loop-registers/uart.gaut)
+
 ## Deterministic code-generation baseline
 
 `tests/cases/codegen-baseline.case` builds four small programs with the selected Gaut OS
@@ -54,8 +94,8 @@ These values are characterization results, not performance targets. A backend
 optimization should normally reduce one or more values. Any intentional change
 updates `tests/fixtures/codegen-baseline/EXPECTED.tsv` only after the generated
 programs run correctly and the compiler passes fixed-point verification. Local
-slot lifetime reuse is now complete. Later code-generation candidates are
-register allocation and measured call-site inlining.
+slot lifetime reuse and loop-local register allocation are now implemented.
+Measured call-site inlining remains a candidate.
 
 The lowercase hexadecimal-literal lexer gate did not change any of the four
 generated-program rows above. It increased the retained freestanding compiler

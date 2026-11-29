@@ -153,9 +153,11 @@ Gaut grammar. Performance work begins from the reproducible records in
 `docs/PERFORMANCE.md`. Direct expression lowering removed the first measured
 stack traffic, local lifetime reuse removed the global accumulation of mutually
 exclusive function slots, and unreachable-function removal deleted profile code
-that `main` cannot call. Register allocation and measured inlining follow only
-when an acceptance program justifies them. None requires new Gaut keywords or
-types.
+that `main` cannot call. The AArch64 backend now retains frequently used loop
+locals in four callee-saved registers. Integer and hash timings, loop-body
+memory counts and the PL011 ordering regression are recorded in
+[the performance baseline](PERFORMANCE.md#loop-local-register-allocation).
+Measured inlining remains a candidate.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
@@ -286,7 +288,7 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The current resident compiler uses 130808 of the 131072 bytes available in one
+The current resident compiler uses 130596 of the 131072 bytes available in one
 source request. The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.

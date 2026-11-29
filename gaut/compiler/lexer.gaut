@@ -191,3 +191,13 @@ fn next_token(state) {
 
   return 0;
 }
+
+fn require_kind(state, expected) {
+  if eq(eq(compiler.state_get(state, 32), expected), 0) { drop compiler.fail(state); }
+  return 0;
+}
+
+fn consume(state, expected) {
+  drop require_kind(state, expected);
+  return next_token(state);
+}

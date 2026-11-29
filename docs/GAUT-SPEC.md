@@ -261,6 +261,8 @@ The backend may assign the same physical slot range to functions that cannot be
 active together. Every caller and reachable callee receive disjoint ranges, so
 this compile-time reuse changes neither value lifetime nor call behavior. Slot
 selection is not source syntax and adds no runtime allocation or release step.
+The AArch64 backend may keep scalar parameters and locals in registers across
+loop iterations and function calls. Each explicit memory access remains ordered.
 The backend has one calling convention. Stack underflow cannot be a source
 concept because the maintained language has expression arity; arity mismatch
 is rejected before emission.

@@ -96,10 +96,7 @@ fn emit_pending(state, register) {
     drop emit_move(state, register, value);
   } else {
     if eq(kind, 2) {
-      drop emit_word(
-        state,
-        bitor(bitor(bitor(0xf9400000, shl(value, 10)), shl(19, 5)), register)
-      );
+      drop emit_scalar_access(state, value, register, 1);
     } else {
       if eq(kind, 3) {
         if eq(register, 0) {
@@ -147,44 +144,99 @@ fn emit_constant(state, value) {
   return 0;
 }
 
-fn emit_local_get(state, slot) {
-  if eq(eq(compiler.state_get(state, 216), 1), 0) {
-    slot = add(
-      slot,
-      load64(
-        add(
-          add(state, 43008),
-          mul(load64(add(add(state, 40960), mul(compiler.state_get(state, 184), 8))), 8)
-        )
-      )
-    );
-    if eq(lt(slot, 512), 0) {
-      drop compiler.fail(state);
-    }
-  }
-  drop flush_pending(state);
-  drop pending_set(state, 2, slot);
+# Loop depth at 256, activation base at 264, 256 counters (or final register
+# numbers) at 512, and a packed allocation per function at 2048.
+fn frame_access(state, slot, register, reading) {
+  let opcode = 0xf9000260;
+  if reading { opcode = 0xf9400260; }
+  let physical = add(compiler.state_get(state, 264), slot);
+  if eq(lt(physical, 512), 0) { drop compiler.fail(state); }
+  return emit_word(state, bitor(opcode, bitor(shl(physical, 10), register)));
+}
+
+fn emit_scalar_access(state, slot, register, reading) {
+  let entry = add(add(state, 512), mul(slot, 4));
+  let assigned = 0;
+  if eq(compiler.state_get(state, 216), 1) {
+    store32(add(load32(entry), compiler.state_get(state, 256)), entry);
+  } else { assigned = load32(entry); }
+  if assigned {
+    let source = register;
+    let target = assigned;
+    if reading { source = assigned; target = register; }
+    drop emit_word(state, bitor(0xaa0003e0, bitor(shl(source, 16), target)));
+  } else { drop frame_access(state, slot, register, reading); }
   return 0;
 }
 
-fn emit_local_set(state, slot) {
-  if eq(eq(compiler.state_get(state, 216), 1), 0) {
-    slot = add(
-      slot,
-      load64(
-        add(
-          add(state, 43008),
-          mul(load64(add(add(state, 40960), mul(compiler.state_get(state, 184), 8))), 8)
-        )
-      )
-    );
-    if eq(lt(slot, 512), 0) {
-      drop compiler.fail(state);
-    }
+fn exchange_locals(state, plan) {
+  let register = 25;
+  while plan {
+    let slot = sub(bitand(plan, 0xffff), 1);
+    store32(register, add(add(state, 512), mul(slot, 4)));
+    # Exchange with the original slot on entry and return, even for a skipped let.
+    drop frame_access(state, slot, 9, 1);
+    drop frame_access(state, slot, register, 0);
+    drop emit_word(state, bitor(0xaa0903e0, register));
+    plan = shr(plan, 16);
+    register = add(register, 1);
   }
-  drop emit_pop(state, 0);
-  drop emit_word(state, bitor(bitor(0xf9000000, shl(slot, 10)), shl(19, 5)));
   return 0;
+}
+
+fn begin_locals(state, index) {
+  let offset = 0;
+  while lt(offset, 1024) {
+    store64(0, add(add(state, 512), offset));
+    offset = add(offset, 8);
+  }
+  drop compiler.state_set(state, 256, 0);
+  drop compiler.state_set(state, 264, 0);
+  if eq(compiler.state_get(state, 216), 3) {
+    let depth = load64(add(add(state, 40960), mul(index, 8)));
+    drop compiler.state_set(state, 264, load64(add(add(state, 43008), mul(depth, 8))));
+    drop exchange_locals(state, load64(add(add(state, 2048), mul(index, 8))));
+  }
+  return 0;
+}
+
+fn end_locals(state, index) {
+  let record = add(add(state, 2048), mul(index, 8));
+  if eq(compiler.state_get(state, 216), 1) {
+    let count = compiler.state_get(state, 80);
+    let shift = 0;
+    let plan = 0;
+    while lt(shift, 64) {
+      let slot = 0;
+      let best = 0;
+      let score = 0;
+      while lt(slot, count) {
+        let weight = load32(add(add(state, 512), mul(slot, 4)));
+        if lt(score, weight) { best = slot; score = weight; }
+        slot = add(slot, 1);
+      }
+      if score {
+        plan = bitor(plan, shl(add(best, 1), shift));
+        store32(0, add(add(state, 512), mul(best, 4)));
+        shift = add(shift, 16);
+      } else { shift = 64; }
+    }
+    store64(plan, record);
+    # Analysis learns the prologue size here, before the next function starts.
+    drop exchange_locals(state, plan);
+  }
+  drop exchange_locals(state, load64(record));
+  return 0;
+}
+
+fn emit_local_get(state, slot) {
+  drop flush_pending(state);
+  return pending_set(state, 2, slot);
+}
+
+fn emit_local_set(state, slot) {
+  drop emit_pop(state, 0);
+  return emit_scalar_access(state, slot, 0, 0);
 }
 
 fn emit_memory_base(state, offset) {
@@ -484,6 +536,10 @@ fn emit_qemu_write(state) {
 }
 
 fn emit_call_image(state) {
+  # Preserve the loop registers borrowed by the raw-image trampoline.
+  drop emit_word(state, 0xa9006ab9);
+  drop emit_word(state, 0xa90172bb);
+  drop emit_word(state, 0x910082b5);
   drop emit_word(state, 0x910003f8);
   drop emit_word(state, 0xaa1303f9);
   drop emit_word(state, 0xaa1403fa);
@@ -495,6 +551,9 @@ fn emit_call_image(state) {
   drop emit_word(state, 0xaa1a03f4);
   drop emit_word(state, 0xaa1b03f5);
   drop emit_word(state, 0xaa1c03f6);
+  drop emit_word(state, 0xd10082b5);
+  drop emit_word(state, 0xa94172bb);
+  drop emit_word(state, 0xa9406ab9);
   drop pending_set(state, 3, 0);
   return 0;
 }

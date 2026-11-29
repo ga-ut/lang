@@ -60,15 +60,45 @@ fn report(image, size, mode) {
   return 0;
 }
 
+# The single-loop ELF fixture must update register locals on its back edge
+# without touching the x19 scalar frame from inside the loop.
+fn report_loop(image, size) {
+  let end = 120;
+  let loops = 0;
+  let frame_accesses = 0;
+  let register_updates = 0;
+  while lt(end, size) {
+    let word = load32(add(image, end));
+    if eq(bitand(word, 0xfe000000), 0x16000000) {
+      let span = mul(sub(0x4000000, bitand(word, 0x3ffffff)), 4);
+      if lt(sub(end, 120), span) {} else {
+        loops = add(loops, 1);
+        let cursor = sub(end, span);
+        while lt(cursor, end) {
+          word = load32(add(image, cursor));
+          if eq(bitand(word, 0xff8003e0), 0xf9000260) { frame_accesses = add(frame_accesses, 1); }
+          if eq(bitand(word, 0xffe0ffe0), 0xaa0003e0) {
+            let target = bitand(word, 31);
+            if bitand(lt(24, target), lt(target, 29)) { register_updates = add(register_updates, 1); }
+          }
+          cursor = add(cursor, 4);
+        }
+      }
+    }
+    end = add(end, 4);
+  }
+  return print_field(bitand(eq(loops, 1), bitand(eq(frame_accesses, 0), lt(1, register_updates))), 10);
+}
+
 fn main() {
   memory frame 262160;
   let count = host.read(0, frame, 262160);
   if bitand(lt(16, count), lt(count, 262161)) {
-    # Frame tag 1 requests the baseline TSV fields, tag 2 the stack verdict and counts.
     let mode = load64(frame);
     let size = sub(count, 16);
-    if bitand(bitor(eq(mode, 1), eq(mode, 2)), eq(bitand(size, 4095), 0)) {
-      drop report(add(frame, 16), size, mode);
+    if eq(bitand(size, 4095), 0) {
+      if eq(mode, 3) { drop report_loop(add(frame, 16), size); }
+      else { if bitor(eq(mode, 1), eq(mode, 2)) { drop report(add(frame, 16), size, mode); } }
     }
   }
   return 0;

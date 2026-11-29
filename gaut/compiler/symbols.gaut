@@ -216,6 +216,13 @@ fn local_add(state, address, length, kind, value) {
   return 0;
 }
 
+fn add_scalar(state, address, length) {
+  let slot = compiler.state_get(state, 80);
+  drop local_add(state, address, length, 1, slot);
+  drop compiler.state_set(state, 80, add(slot, 1));
+  return slot;
+}
+
 fn local_find(state, address, length) {
   let index = 0;
   let result = 0;

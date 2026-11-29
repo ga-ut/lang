@@ -13,6 +13,7 @@ flash-source-catalog.case
 gaut-shell.case
 hex-literals.case
 local-slot-reuse.case
+loop-registers.case
 native-test.case
 persistent-self-host-workspace-qemu.case
 persistent-workspace-qemu.case
