@@ -92,17 +92,19 @@ fn manifest(data) {
   return 0;
 }
 
-fn reproduce_native(profile, units, expected, dir) {
-  memory args 48;
-  memory path 1024;
-  drop cases.in_dir(path, dir, profile);
+fn native_args(args, profile, source, path) {
   let compiler = text.macos_compiler();
   if eq(os.native_profile(), 1) { compiler = text.linux_compiler(); }
   drop process.put(args, 0, compiler);
   drop process.put(args, 1, text.build());
-  drop process.put(args, 2, units);
+  drop process.put(args, 2, source);
   drop process.put(args, 3, path);
-  drop process.put(args, 4, profile);
+  return process.put(args, 4, profile);
+}
+
+fn reproduce_project(profile, project_path, expected, path) {
+  memory args 48;
+  drop native_args(args, profile, project_path, path);
   drop process.run(args, 0, 1);
   return cases.pair(0, path, expected);
 }
@@ -130,17 +132,17 @@ fn qualify(dir, frame, serial) {
   drop unset_local(text.image_env());
   drop unset_local(text.flash_env());
   drop manifest(serial);
-  drop cases.in_dir(path, dir, text.os_binary());
+  drop cases.in_dir(path, dir, text.sample());
   drop machine.build(text.image(), text.os(), text.compiler_dir(), path, frame, serial);
   drop cases.pair(0, path, text.image());
-  drop cases.in_dir(path, dir, text.elf_binary());
   drop machine.build(text.image(), text.linux(), text.compiler_dir(), path, frame, serial);
   drop cases.pair(0, path, text.elf());
-  drop reproduce_native(text.macos(), text.macos_units(), text.macos_compiler(), dir);
-  drop reproduce_native(text.linux(), text.linux_units(), text.linux_compiler(), dir);
+  drop reproduce_project(text.macos(), text.native_project(), text.macos_compiler(), path);
+  drop reproduce_project(text.linux(), text.native_project(), text.linux_compiler(), path);
+  drop reproduce_project(text.os(), text.resident_project(), text.image(), path);
+  drop reproduce_project(text.linux(), text.resident_project(), text.elf(), path);
 
   # Use exactly the same source, including ordinary host module names, on all profiles.
-  drop cases.in_dir(path, dir, text.sample());
   drop machine.build(text.image(), text.linux(), text.portable_fixture(), path, frame, serial);
   let n = io.file(path, serial, 4);
   if eq(bitand(eq(n, 4), eq(load32(serial), 0x464c457f)), 0) { drop io.fatal(text.case_error(), path); }

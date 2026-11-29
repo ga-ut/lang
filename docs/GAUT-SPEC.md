@@ -168,7 +168,10 @@ does not contain `module` or `import` declarations.
 A filesystem adapter may remove the final `.gaut` suffix from a path relative
 to its source root and replace path separators with dots. Therefore
 `browser/render/html.gaut` becomes module `browser.render.html`. Filesystem
-paths are adapter input, not Gaut syntax or compiler behavior.
+paths are adapter input, not Gaut syntax or compiler behavior. The native
+compiler takes explicit module names and paths from the
+[project file](HOST-TOOLS.md#project-files) and supplies the selected units
+in the same build-request format.
 
 ## 7. Canonical value primitives
 

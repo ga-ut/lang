@@ -1,15 +1,1 @@
-@text	strings.tsv
-os	darwin.gaut
-sha256	../../gaut/native/sha256.gaut
-signature	../../gaut/native/signature.gaut
-io	io.gaut
-process	process.gaut
-tree	tree.gaut
-requests	requests.gaut
-machine	machine.gaut
-packaging	packaging.gaut
-session	session.gaut
-cases	cases.gaut
-checks	checks.gaut
-release	release.gaut
-main	main.gaut
+@project	macos	../../gaut.project

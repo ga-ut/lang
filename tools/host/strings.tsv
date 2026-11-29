@@ -84,7 +84,7 @@ children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
 usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
@@ -109,21 +109,19 @@ qualify	qualify
 elf	dist/gaut.elf
 portable_fixture	tests/fixtures/host-names
 sample	sample
-elf_binary	compiler.elf
-os_binary	compiler.img
 default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready\ngaut-os: received 1\ngaut-os: child 1\ngaut-os: ready\ngaut-os: received 2\ngaut-os: child 2\ngaut-os: ready\nGaut OS shut down cleanly.\n
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-case_arities	323223521121222433372214141121224
+case_arities	3232235211212224333722141411212244
 case_glob	*.case
 help	--help
 sums	dist/SHA256SUMS
 dist_prefix	dist/
 macos_compiler	dist/gaut
 linux_compiler	dist/gaut-linux
-macos_units	gaut/native/macos.units
-linux_units	gaut/native/linux.units
+native_project	gaut/native/gaut.project
+resident_project	gaut/gaut.project
 git_option	--git
 source_roots	gaut\nos\ntests\ntools\n
 shell_suffix	.sh

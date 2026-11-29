@@ -274,23 +274,16 @@ native compilers. Gaut OS accepts readable source directly on its serial
 console. Its binary request protocol remains available.
 
 The repository checks are Gaut programs. The native compiler runs the
-appropriate repository manifest and its `verify` command to reproduce all
-four retained artifacts and exercise the reference machine. The earlier
+root project and its `verify` command to reproduce all four retained artifacts
+and exercise the reference machine. The earlier
 macOS launcher and repository Shell scripts are preserved in Git history.
 See the [native compiler and repository command contract](HOST-TOOLS.md).
 
-## Project manifest migration
-
-Give each independently built program a `gaut.project` file. Keep its common
-modules in source order and select its adapter using the requested target.
-The repository root will describe the verification tools. The native compiler,
-resident compiler and copy example will each have their own project.
-
-Before retiring the eight duplicated platform lists, compare builds from the
-new files with builds from the original lists on the same sources. Preserve
-the flat `.units` reader and the published list paths. Qualify directory and
-explicit-file builds, cross-compilation, both native hosts and the resident
-compiler's serial fixed point before replacing the retained native binaries.
+Each independently built program has one `gaut.project`. Its common modules
+and target-specific adapters form an ordered compiler request. The eight
+previous platform lists point to their respective projects. The
+[project regression](../tests/cases/project.case) compares all four targets
+against independent flat lists and checks rejection of a missing selected file.
 
 The next product gate is milestone 2, durable settings and retry identity
 across an interrupted write. Module and source-location diagnostics remain

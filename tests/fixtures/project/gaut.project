@@ -1,0 +1,14 @@
+[modules]
+app = ../workspace/app.gaut
+
+[targets.macos]
+helper = ../workspace/helper.gaut
+
+[targets.linux]
+helper = ../workspace/replacement/helper.gaut
+
+[targets.gaut-os]
+helper = ../workspace/helper.gaut
+
+[targets.child]
+helper = ../workspace/replacement/helper.gaut

@@ -35,17 +35,39 @@ fn write(fd, data, size) {
   return failed;
 }
 
-fn message(path) {
-  memory text 16;
+fn message_line(path, line) {
+  memory text 32;
   # "gaut: " followed by the failing filename or argument.
   store64(0x203a74756167, text);
   drop write(2, text, 6);
   drop write(2, path, length(path));
+  if line {
+    # A manifest is at most 16384 bytes. Print its one-based line number.
+    let end = add(text, 32);
+    let cursor = end;
+    while line {
+      let quotient = 0;
+      while lt(9, line) { line = sub(line, 10); quotient = add(quotient, 1); }
+      cursor = sub(cursor, 1);
+      store8(add(48, line), cursor);
+      line = quotient;
+    }
+    cursor = sub(cursor, 1);
+    store8(58, cursor);
+    drop write(2, cursor, sub(end, cursor));
+    # ": invalid manifest entry"
+    store64(0x696c61766e69203a, text);
+    store64(0x6566696e616d2064, add(text, 8));
+    store64(0x7972746e65207473, add(text, 16));
+    drop write(2, text, 24);
+  }
   store8(10, text);
   drop write(2, text, 1);
   host.exit(1);
   return 0;
 }
+
+fn message(path) { return message_line(path, 0); }
 
 fn arg(index) { return load64(add(load64(add(host.startup(), 8)), mul(index, 8))); }
 

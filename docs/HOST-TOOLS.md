@@ -6,33 +6,77 @@ Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
 
 | Command | Behavior |
 | --- | --- |
-| `build SOURCE OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
-| `run SOURCE [ARG ...]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
+| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
+| `run [INPUT [ARG ...]]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
 | `--help` | Display command usage. |
 
 A standalone compiler may be installed under the name `gaut` on either OS.
 `run` uses a writable, executable `/tmp`. With `build`, the caller selects
 the executable's destination directory.
 
-A single file is the unit `app`. A `.units` manifest lists each external
-module name, a tab and a path relative to the manifest. Absolute paths are
-also supported. Blank lines and lines beginning with `#` are ignored. The
-compiler enforces the same bounded request format, language grammar and
-code generator for single files and manifests.
+## Project files
 
-A manifest can include one `@text<TAB>path` row for a native program. The
-TSV contains accessor names and text with backslash-n and backslash-t escapes.
-Gaut creates a named `text` unit and embeds the bytes in the executable. A
-Mach-O uses its header-page data area. A resource-bearing Linux ELF appends a
-15360-byte bank to its loadable segment. The native source compiler can build
-itself without a resource table.
+A single source file supplies the module `app`. For a multi-file program,
+pass its directory or its `gaut.project` to `build` or `run`. A directory
+selects the file named `gaut.project` immediately inside it. With no input,
+`gaut run` uses the current directory. To pass arguments to that project,
+write `gaut run . ARG ...`.
+
+The [copy project](../gaut/examples/copy/gaut.project) shares its program,
+file operations and syscall interface between both native targets.
 
 ```text
-./dist/gaut build gaut/native/macos.units /tmp/gaut-macos macos
-./dist/gaut build gaut/native/linux.units /tmp/gaut-linux linux
-./dist/gaut build gaut/resident.units /tmp/gaut-os.img gaut-os
-./dist/gaut build gaut/framed-linux.units /tmp/gaut.elf linux
+[modules]
+app = copy.gaut
+files = ../../native/files.gaut
+sys = ../../native/sys.gaut
+
+[targets.macos]
+platform = ../../adapters/macos/native.gaut
+
+[targets.linux]
+platform = ../../adapters/linux/native.gaut
 ```
+
+- `[modules]` contributes entries for every target. `[targets.NAME]`
+  contributes entries when the requested output target is `NAME`. The
+  accepted names are `macos`, `linux`, `gaut-os` and `child`. For example,
+  a Linux build on macOS reads the Linux adapter.
+- Entries take the form `module.name = path`. Relative paths start at the
+  directory containing the project file. Write paths without quotes. Spaces,
+  `#` and `=` inside a path are literal. Absolute paths are supported.
+  Blank lines, surrounding spaces or tabs, and whole
+  lines beginning with `#` after whitespace are ignored. LF and CRLF work.
+- Selected entries reach the compiler in file order. A section can be
+  reopened to place a target-specific module between common modules. Each
+  selected module name must occur once. The compiler opens files in selected
+  sections only. An unknown section, target or malformed entry fails the build.
+- A native program may use one `@text = path` entry. The TSV file contains
+  accessor names and text with backslash-n and backslash-t escapes. Gaut
+  generates a module named `text` and embeds the bytes in the executable.
+  Mach-O uses its header-page data area. Linux ELF appends a 15360-byte bank
+  to its loadable segment.
+
+The project file is a build input outside the source language. It is limited
+to 16 KiB. The compiler accepts up to 64 selected units in its existing
+131072-byte request. The native compiler can emit a Gaut OS image or a child
+image from a project directory. The resident console and serial interface
+accept named source units.
+
+```text
+./dist/gaut build gaut/native /tmp/gaut-macos macos
+./dist/gaut build gaut/native /tmp/gaut-linux linux
+./dist/gaut build gaut /tmp/gaut-os.img gaut-os
+./dist/gaut build gaut /tmp/gaut.elf linux
+```
+
+Existing `.units` files still accept `NAME<TAB>PATH` and the optional
+`@text<TAB>PATH` row. The eight earlier repository paths now each contain
+a single `@project<TAB>TARGET<TAB>path/to/gaut.project` row. This form
+selects the same source set as the original list, including when the caller
+explicitly requests a different output profile. Edit the referenced project
+to change its modules. Projects and forwarding paths require a native compiler
+from the project-manifest release or later.
 
 The native front end reads files and starts processes through the selected
 OS adapter. Gaut generates machine code, assembles ELF and Mach-O containers
@@ -46,9 +90,9 @@ require only the selected OS and its Gaut compiler.
 
 ## Repository automation
 
-From the repository root, pass `tools/host/macos.units` or
-`tools/host/linux.units` to the native compiler's `run` command, followed by
-a repository command. This builds and runs the maintained Gaut sources.
+From the repository root, use `./dist/gaut run . verify` on macOS or
+`./dist/gaut-linux run . verify` on Linux. Replace `verify` with any
+repository command below.
 
 | Repository command | Behavior |
 | --- | --- |

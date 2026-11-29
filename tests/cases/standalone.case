@@ -1,3 +1,4 @@
+# Keep the published copy-program paths executable on both hosts.
 # Run, build and copy a native executable. Preserve it after rejected source.
 native	gaut/examples/return42.gaut	gaut/examples/copy/macos.units	gaut/examples/copy/linux.units
 

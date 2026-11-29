@@ -231,6 +231,31 @@ fn native(dir, example, mac_copy, linux_copy) {
   return 0;
 }
 
+# Compare a project against an independently written flat list. A dash asks for
+# rejection and checks that the compiler preserved an existing output.
+fn project(dir, profile, project_path, flat) {
+  memory args 48;
+  memory output 1024;
+  memory reference 1024;
+  drop cases.in_dir(output, dir, text.sample());
+  drop cases.in_dir(reference, dir, text.request());
+  if io.equal(flat, text.dash()) {
+    drop machine.save(reference, text.ready(), io.length(text.ready()), 0);
+    drop cases.pair(1, reference, output);
+    drop release.native_args(args, profile, project_path, output);
+    let errors = process.spool();
+    let status = process.wait(process.spawn_fds(args, 0, errors, errors));
+    drop io.close(errors);
+    if eq(status, 0) { drop io.fatal(text.case_error(), project_path); }
+  } else {
+    drop release.native_args(args, profile, flat, reference);
+    drop process.run(args, 0, 1);
+    drop release.native_args(args, profile, project_path, output);
+    drop process.run(args, 0, 1);
+  }
+  return cases.pair(0, reference, output);
+}
+
 fn export_image(kernel, stream, expected, expected_size, path, frame, serial) {
   let reply = process.spool();
   drop io.seek(stream, 0);

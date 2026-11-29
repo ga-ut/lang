@@ -1,4 +1,1 @@
-app	copy.gaut
-files	../../native/files.gaut
-sys	../../native/sys.gaut
-platform	../../adapters/linux/native.gaut
+@project	linux	gaut.project

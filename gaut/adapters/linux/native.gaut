@@ -1,6 +1,12 @@
 fn profile() { return 1; }
 fn run(address) { return 0; }
 fn open(path) { return sys.call(56, sub(0, 100), path, 0x80000, 0, 0, 0); }
+fn directory(path) {
+  memory info 160;
+  let kind = 0;
+  if eq(sys.call(79, sub(0, 100), path, info, 0, 0, 0), 0) { kind = bitand(load32(add(info, 16)), 0xf000); }
+  return eq(kind, 0x4000);
+}
 fn create(path, mode) { return sys.call(56, sub(0, 100), path, 0x800c1, mode, 0, 0); }
 fn close(fd) { return sys.call(57, fd, 0, 0, 0, 0, 0); }
 fn remove(path) { return sys.call(35, sub(0, 100), path, 0, 0, 0, 0); }

@@ -1,12 +1,1 @@
-compiler	compiler/compiler.gaut
-emitter	compiler/emitter.gaut
-lexer	compiler/lexer.gaut
-parser	compiler/parser.gaut
-request	compiler/request.gaut
-resident	compiler/resident.gaut
-shell	compiler/shell.gaut
-storage	compiler/storage.gaut
-symbols	compiler/symbols.gaut
-platform	adapters/linux/platform.gaut
-cell	adapters/common/cell.gaut
-verification	adapters/common/verification.gaut
+@project	linux	gaut.project
