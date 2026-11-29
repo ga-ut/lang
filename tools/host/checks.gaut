@@ -5,36 +5,120 @@ fn kill_guest(pid) {
   return 0;
 }
 
+# Bound each request independently, including the one following a failed cell.
+fn await_output(pid, output, offset, marker, attempts) {
+  memory reply 8192;
+  let end = 0;
+  let length = io.length(marker);
+  while bitand(eq(end, 0), lt(0, attempts)) {
+    let n = os.pread(output, reply, 8192, offset);
+    let pos = length;
+    while bitand(eq(end, 0), bitand(eq(lt(8192, n), 0), eq(lt(n, pos), 0))) {
+      if io.same(add(reply, sub(pos, length)), marker, length) { end = pos; }
+      pos = add(pos, 1);
+    }
+    if eq(end, 0) { drop process.pause(50000); }
+    attempts = sub(attempts, 1);
+  }
+  if eq(end, 0) { drop kill_guest(pid); }
+  return add(offset, end);
+}
+
+fn idle_cpu(pid, microseconds, limit) {
+  let before = os.cpu(pid);
+  drop process.pause(microseconds);
+  let after = os.cpu(pid);
+  let used = sub(after, before);
+  if bitor(bitor(io.error(before), io.error(after)), lt(limit, used)) { drop kill_guest(pid); }
+  return used;
+}
+
+# The UART stays powered while independent FIFO writers connect and close.
+# Truncate the selected frame twice, then let the next client start at ready.
+fn service(dir, kernel, flash, stream, output, scratch, arguments) {
+  memory path 1024;
+  memory pending 1;
+  let cut = requests.number(load64(add(arguments, 8)));
+  let overlap = requests.number(load64(add(arguments, 16)));
+  let started = load64(add(arguments, 24));
+  if bitor(eq(load8(started), 0), eq(lt(cut, overlap), 0)) { drop io.fatal(text.case_error(), kernel); }
+  drop cases.in_dir(path, dir, text.serial());
+  drop io.checked(os.fifo(path), path);
+  let carrier = io.checked(io.open(path, 2), path);
+  let pid = machine.start(kernel, flash, carrier, output, 0, 1);
+  let offset = await_output(pid, output, 0, text.ready(), 200);
+  drop idle_cpu(pid, 2000000, 10);
+  let index = 0;
+  let stopped = 0;
+  while eq(stopped, 0) {
+    if eq(eq(io.read(stream, scratch, 16), 16), 0) { drop kill_guest(pid); }
+    let payload = load64(add(scratch, 8));
+    if lt(131056, payload) { drop kill_guest(pid); }
+    if eq(eq(io.read(stream, add(scratch, 16), payload), payload), 0) { drop kill_guest(pid); }
+    stopped = eq(bitor(load64(scratch), payload), 0);
+    index = add(index, 1);
+    let n = add(payload, 16);
+    let writer = io.checked(io.open(path, 1), path);
+    if eq(index, cut) {
+      if lt(n, 25) { drop kill_guest(pid); }
+      drop io.write(writer, scratch, 5);
+      drop io.close(writer);
+      drop idle_cpu(pid, 500000, 5);
+      offset = await_output(pid, output, offset, text.ready(), 100);
+      writer = io.checked(io.open(path, 1), path);
+      # Later progress must not renew the two-second frame deadline.
+      drop io.write(writer, scratch, 16);
+      drop process.pause(1200000);
+      drop io.write(writer, add(scratch, 16), sub(payload, 1));
+      drop io.close(writer);
+      offset = await_output(pid, output, offset, text.ready(), 30);
+      # An interrupted oversized frame can carry zeros in its discarded body.
+      writer = io.checked(io.open(path, 1), path);
+      store64(131057, add(scratch, 8));
+      store64(0, add(scratch, 16));
+      store64(0, add(scratch, 24));
+      drop io.write(writer, scratch, 32);
+      drop io.close(writer);
+      offset = await_output(pid, output, offset, text.ready(), 100);
+    } else {
+      let queued = eq(index, add(overlap, 1));
+      if queued {
+        if bitor(stopped, os.pread(output, pending, 1, offset)) { drop kill_guest(pid); }
+      }
+      drop io.write(writer, scratch, n);
+      drop io.close(writer);
+      if eq(index, overlap) { offset = await_output(pid, output, offset, started, 100); }
+      else {
+        if queued { offset = await_output(pid, output, offset, text.ready(), 100); }
+        if eq(stopped, 0) { offset = await_output(pid, output, offset, text.ready(), 100); }
+      }
+    }
+  }
+  drop io.close(carrier);
+  drop process.bounded_wait(pid);
+  drop io.checked(os.remove(path, 0), path);
+  if bitor(eq(cut, 0), eq(lt(add(overlap, 1), index), 0)) { drop io.fatal(text.case_error(), kernel); }
+  return 0;
+}
+
 fn idle(kernel, stream, output, scratch) {
   memory pipes 48;
   memory observed 24;
   memory digits 24;
   let input = io.checked(os.pipe(pipes), kernel);
   let writer = load64(add(pipes, 8));
-  let pid = machine.start(kernel, text.empty(), input, output);
+  let pid = machine.start(kernel, text.empty(), input, output, 0, 0);
   drop io.close(input);
-  let attempts = 0;
-  let ready = 0;
-  let marker = io.length(text.ready());
-  while bitand(eq(ready, 0), lt(attempts, 200)) {
-    let n = os.pread(output, observed, marker, 0);
-    ready = bitand(eq(n, marker), io.same(observed, text.ready(), marker));
-    if eq(ready, 0) { drop process.pause(50000); }
-    attempts = add(attempts, 1);
-  }
-  if eq(ready, 0) { drop kill_guest(pid); }
+  drop await_output(pid, output, 0, text.ready(), 200);
   drop process.pause(200000);
-  let before = os.cpu(pid);
-  drop process.pause(2000000);
-  let after = os.cpu(pid);
-  if bitor(bitor(io.error(before), io.error(after)), lt(10, sub(after, before))) { drop kill_guest(pid); }
+  let used = idle_cpu(pid, 2000000, 10);
   drop io.print(1, text.idle_record());
-  drop io.print(1, io.decimal(digits, sub(after, before)));
+  drop io.print(1, io.decimal(digits, used));
   drop io.print(1, text.newline());
   let bytes = io.read(stream, scratch, 4096);
   while bytes { drop io.write(writer, scratch, bytes); bytes = io.read(stream, scratch, 4096); }
   drop io.close(writer);
-  attempts = 0;
+  let attempts = 0;
   let finished = 0;
   while bitand(eq(finished, 0), lt(attempts, 200)) {
     let result = os.wait(pid, observed, 1);

@@ -20,6 +20,7 @@ project.case
 self-host-qemu.case
 self-host-workspace-qemu.case
 serial-framing.case
+service-availability.case
 settings-power.case
 settings-requests.case
 source-storage.case

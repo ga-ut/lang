@@ -1,0 +1,118 @@
+# Independent writers disconnect during a header, a payload and an oversized frame.
+flash	settings.flash
+request	settings-owner	os/examples/settings/owner.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+request	settings-write	os/examples/settings/set_seven.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	1	3	9
+end-source
+emit
+request	settings-read	os/examples/settings/read.gaut
+
+# A non-returning sender is removed before delivery. A healthy writer queues a replay as soon as the sender prints busy.
+begin	settings-write
+source	app
+line	fn main() { memory label 4; store32(0x79737562, label); drop host.write(1, label, 4); while 1 { } return 0; }
+end-source
+emit
+request	settings-write	os/examples/settings/set_seven.gaut
+
+# Exiting with either status ends only the application. A following reader still sees seven.
+begin	test
+source	app
+line	fn main() { host.exit(0); return 0; }
+end-source
+emit
+request	test	tests/fixtures/cell-enforcement/exit.gaut
+request	settings-read	os/examples/settings/read.gaut
+
+# A stalled owner loses its uncommitted private change. Further writes need a replacement owner.
+begin	settings-owner
+source	app
+line	fn main() { store64(99, exchange.state()); while 1 { } return 0; }
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	2	0	0
+end-source
+emit
+request	settings-read	os/examples/settings/read.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	2	0	0
+end-source
+emit
+request	settings-owner	os/examples/settings/owner.gaut
+
+# A stalled approver is retired. The original ID remains available after replacement.
+begin	cell-approver
+source	app
+line	fn main() { while 1 { } return 1; }
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	2	0	0
+end-source
+emit
+request	cell-approver	os/examples/counter/limit.gaut
+
+# The sender stalls after the owner commits. A replacement reads and replays once, then issues a new ID.
+begin	settings-write
+source	app
+line	fn main() { if eq(exchange.status(), 0) { drop exchange.request(1, 2, 9); } else { while 1 { } } return 0; }
+end-source
+emit
+request	settings-read	os/examples/settings/read.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	1	3	9
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	8	1	4	8
+end-source
+emit
+request	settings-read	os/examples/settings/read.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid frame\ngaut-os: ready\ngaut: invalid frame\ngaut-os: ready\ngaut: invalid frame\ngaut-os: ready\n
+expect	version=0x0000000000000002 value=0x0000000000000007\ngaut-os: test passed\ngaut-os: ready\n
+expect	busygaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test failed\ngaut-os: ready\n
+expect	version=0x0000000000000002 value=0x0000000000000007\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	version=0x0000000000000002 value=0x0000000000000007\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test failed\ngaut-os: ready\n
+expect	version=0x0000000000000003 value=0x0000000000000009\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	version=0x0000000000000004 value=0x0000000000000008\ngaut-os: test passed\ngaut-os: ready\n
+service	4	6	busy

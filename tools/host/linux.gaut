@@ -1,6 +1,7 @@
 # Linux AArch64 syscalls. File flags entering this adapter are the three
 # access modes used by the driver, plus its exclusive-create and truncate modes.
 fn native_profile() { return 1; }
+fn fifo(path) { return io.syscall(33, sub(0, 100), path, 0x1180, 0, 0, 0); }
 fn open(path, flags) {
   let mode = bitand(flags, 3);
   if bitand(flags, 0x200) { mode = bitor(mode, 64); }

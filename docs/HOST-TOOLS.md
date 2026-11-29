@@ -101,6 +101,7 @@ repository command below.
 | `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
 | `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
 | `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
+| `boot --service FLASH [MODE INPUT ...]` | Start the bounded settings deployment. With pairs, encode the requests and append operator shutdown. Without pairs, relay binary standard input directly to the UART. |
 | `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
 | `test [NAME]` | Run a named case or the complete case inventory. |
 | `verify` | Check four SHA-256 entries, reproduce the retained artifacts, exercise the four build profiles, boot the default children and run every case. |
@@ -122,3 +123,8 @@ pause at flash accesses. The Gaut test runner sends the packets, checks the
 watchpoint address and UART transcript, then kills the paused emulator. It
 boots the release image again to check recovery and normal shutdown.
 [Settings contract](OS.md#durable-settings-contract)
+
+In the service case, `service CUT BUSY MARKER` numbers frames starting at 1.
+Independent FIFO writers stop during the selected CUT frame. When the BUSY
+cell emits MARKER, the runner submits the following healthy frame before
+the stalled cell returns. It checks both verdicts and the final shutdown.

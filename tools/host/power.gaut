@@ -96,7 +96,7 @@ fn cut(dir, kernel, flash, stream, expected, expected_size, first, after, scratc
   let output = process.spool();
   let reader = io.checked(os.pipe(pair), kernel);
   let writer = load64(add(pair, 8));
-  let pid = machine.launch(kernel, flash, reader, output, uart);
+  let pid = machine.start(kernel, flash, reader, output, uart, 0);
   drop io.close(reader);
   store64(0, position);
   let good = command(writer, output, position, 90, 2, first);

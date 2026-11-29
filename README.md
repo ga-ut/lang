@@ -210,8 +210,8 @@ with the existing approval policy. This client sends request ID 1 and value 7.
 On AArch64 Linux use `./dist/gaut-linux` for the same commands.
 
 ```text
-./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-owner os/examples/settings/owner.gaut cell-approver os/examples/counter/limit.gaut settings-write os/examples/settings/set_seven.gaut
-./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-write os/examples/settings/set_seven.gaut settings-read os/examples/settings/read.gaut
+./dist/gaut run . boot --service /tmp/gaut-settings.flash settings-owner os/examples/settings/owner.gaut cell-approver os/examples/counter/limit.gaut settings-write os/examples/settings/set_seven.gaut
+./dist/gaut run . boot --service /tmp/gaut-settings.flash settings-write os/examples/settings/set_seven.gaut settings-read os/examples/settings/read.gaut
 ```
 
 Each command cold-boots and shuts down Gaut OS. The second replays the write
@@ -220,6 +220,14 @@ before reinstalling either cell. Its read prints
 A fresh write uses the next ID and requires the owner and approver. Run the
 power-cut regression with `./dist/gaut run . test settings-power`.
 [Client and owner examples](os/examples/settings) · [Storage and retry contract](docs/OS.md#durable-settings-contract)
+
+For a long-lived service, `./dist/gaut run . boot --service /tmp/gaut-settings.flash`
+reads binary frames from standard input. Each cell entry gets one second.
+If a writer disconnects after starting a frame, the guest discards it within
+two board-clock seconds and emits a new ready marker. The replacement client
+can then read the setting or retry its last write. Run the regression with
+`./dist/gaut run . test service-availability`.
+[Service transport and execution bounds](docs/OS.md#settings-service-availability-contract)
 
 ## Run the Gaut shell
 

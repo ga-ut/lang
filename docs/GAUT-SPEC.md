@@ -383,8 +383,10 @@ lowerings may differ only where the selected machine boundary requires it:
   read. In the QEMU `virt` compiler image, it reads one complete build request
   from the PL011 serial receive channel. When no byte is available, the adapter
   waits through a PL011/GIC wake event and `WFI` rather than polling
-  continuously. The descriptor is accepted for source compatibility but is not
-  interpreted. An output buffer shorter than the 16-byte header returns the
+  continuously. Descriptor 3 reads raw UART bytes. Descriptor 4 reads raw
+  bytes until the count is reached or the board alarm expires, returning the
+  number copied. Other descriptors use the framed reader.
+  A framed output buffer shorter than the 16-byte header returns the
   all-ones word before reading or writing a byte. A payload exceeding the
   remaining capacity returns the same error after copying only the header.
   A successful read returns the full frame length for an aligned or unaligned
@@ -398,8 +400,9 @@ lowerings may differ only where the selected machine boundary requires it:
   status zero invokes PSCI `SYSTEM_OFF` through the configured HVC conduit,
   while a nonzero status abandons the current build request, restores the
   resident compiler entry state, and accepts another request. Under profile
-  `3`, it invokes PSCI `SYSTEM_OFF` for every status. A wait loop exists only as
-  a fallback when the machine does not implement the shutdown contract.
+  `3`, the development board policy invokes PSCI `SYSTEM_OFF` for every
+  status. In the settings service deployment any status aborts the cell entry
+  and returns failure to the supervisor.
 - `call_image(address)` is the irreducible profile `2` control-transfer
   operation. It preserves the resident supervisor continuation and runtime
   registers and calls a generated raw-image entry. A retained profile `2`
@@ -439,8 +442,9 @@ enters an image at EL0, and restores the EL1 caller on return or access fault.
 An access fault returns the all-ones word. Table layout and cell policy belong
 to the supplied Gaut platform module. Profile-3 output uses the same
 `host.write` spelling through a checked exception adapter; the buffer must be
-inside the current cell data arena. Profile-3 `host.exit` retains machine
-shutdown behavior. The return exception is platform ABI, not Gaut syntax.
+inside the current cell data arena. The service adapter also returns the
+all-ones word when an entry exceeds its board-clock budget or invokes
+`host.exit`. [Service deployment](OS.md#settings-service-availability-contract)
 
 ## 11. Determinism and failure
 

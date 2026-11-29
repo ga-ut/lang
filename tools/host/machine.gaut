@@ -20,12 +20,13 @@ fn flash_file(file) {
   return 0;
 }
 
-fn launch(kernel, flash, input, output, uart) {
+fn start(kernel, flash, input, output, uart, service) {
   memory args 320;
   memory board 128;
   memory debug 64;
   memory drive 1200;
   memory binding 64;
+  memory service_args 96;
   let index = 3;
   drop process.put(args, 0, text.qemu());
   drop process.put(args, 1, text.machine());
@@ -38,6 +39,7 @@ fn launch(kernel, flash, input, output, uart) {
     drop process.put(args, 4, drive);
     index = packaging.lines(args, 5, text.flash_binding(), binding, 64);
   }
+  if service { index = packaging.lines(args, index, text.service_binding(), service_args, 96); }
   index = packaging.lines(args, index, text.board_args(), board, 128);
   drop process.put(args, index, kernel);
   drop process.put(args, add(index, 1), text.serial());
@@ -48,18 +50,14 @@ fn launch(kernel, flash, input, output, uart) {
   return process.spawn(args, input, output);
 }
 
-fn start(kernel, flash, input, output) {
-  return launch(kernel, flash, input, output, 0);
-}
-
-fn boot(kernel, flash, input, output) {
-  let status = process.wait(start(kernel, flash, input, output));
+fn boot(kernel, flash, input, output, service) {
+  let status = process.wait(start(kernel, flash, input, output, 0, service));
   if status { drop io.fatal(text.process_error(), kernel); }
   return 0;
 }
 
 fn checked_boot(kernel, flash, input, output) {
-  return process.bounded_wait(start(kernel, flash, input, output));
+  return process.bounded_wait(start(kernel, flash, input, output, 0, 0));
 }
 
 fn shutdown(fd) {

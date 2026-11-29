@@ -1,11 +1,11 @@
 # Gaut roadmap
 
-The next implementation is bounded service availability. A healthy client
-must continue when another cell stalls or a sender stops midway through a
-frame. The settings owner and its independent approver already recover an
-acknowledged value and reject duplicate application across power loss on
-networkless AArch64 QEMU. The [production milestones](#route-to-a-first-production-deployment)
-describe the remaining deployment gates.
+The next implementation is application diagnostics. A multi-module settings
+client built outside the compiler tree needs a diagnostic that identifies a
+bad call by module and source location. The reference settings service
+recovers its acknowledged value after power loss and accepts a replacement
+client after a stalled cell or an interrupted frame.
+[Production milestones](#route-to-a-first-production-deployment)
 
 ## Current verified boundary
 
@@ -224,10 +224,10 @@ examples' UART helpers now use `host.write`, since direct device access
 intentionally violates the new cell contract. Their output and maximum-memory
 acceptance remain unchanged.
 
-The current compiler supervisor still executes at EL1; installed profile-3
-programs execute at EL0. These CPU roles implement the platform boundary and
-are not two Gaut language classes. There is no timer preemption, and explicit
-`host.exit` retains shutdown behavior. MMU-less enforcement has not been built.
+The compiler supervisor executes at EL1 and installed profile-3 programs
+execute at EL0. The development console permits explicit machine shutdown.
+The settings deployment enforces cell timeouts and contains application
+exit. MMU-less enforcement remains a future platform gate.
 
 ## Completed: one bounded cell request and response
 
@@ -266,7 +266,7 @@ The following milestones describe the guarantees of the settings service.
 | --- | --- |
 | 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
 | 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
-| 3. Keep the service available | Exercise a slow or non-returning cell alongside a healthy client and a sender that disconnects midway through a frame. Define bounded execution and transport recovery for the selected deployment profile. Demonstrate that a failed client can be replaced and that an ordinary application cannot shut down that deployment. Use cooperative progress where it meets the measured bound. |
+| 3. Keep the service available — verified in QEMU | The selected settings deployment bounds each cell entry to one second and each started frame to two. Independent writers disconnect during a header and payload. A replacement reads the committed value, retries once and makes a new write in the same boot. Stalled owners and approvers are retired, and application exit leaves the machine available. [Service acceptance test](../tests/cases/service-availability.case) |
 | 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
 | 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
 
@@ -287,10 +287,11 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The next product gate is milestone 3, bounded execution for a stalled cell
-and recovery from an interrupted transport. Module and source-location diagnostics remain
-part of milestone 4. Installing, upgrading and restoring a product on its
-selected target remain part of milestone 5.
+The next product gate is milestone 4, building the external application and
+reporting module and source locations. The current resident compiler uses
+130500 of the 131072 bytes available in one source request. Installing,
+upgrading and restoring the product on its selected target remain part of
+milestone 5.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can

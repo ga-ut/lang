@@ -35,6 +35,7 @@ fn tty(attributes) { return io.syscall(54, 0, 0x40487413, attributes, 0, 0, 0); 
 fn delay(interval) { return io.syscall(93, 0, 0, 0, 0, interval, 0); }
 fn pread(fd, data, n, offset) { return io.syscall(153, fd, data, n, offset, 0, 0); }
 fn mkdir(path) { return io.syscall(136, path, 448, 0, 0, 0, 0); }
+fn fifo(path) { return io.syscall(132, path, 384, 0, 0, 0, 0); }
 fn remove(path, directory) {
   let number = 10;
   if directory { number = 137; }

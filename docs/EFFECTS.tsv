@@ -3,6 +3,6 @@ id	canonical_name	inputs	outputs	meaning
 41	host.write	3	1	write bytes to the selected platform output descriptor
 42	host.exit	1	0	terminate or halt the selected platform program
 45	call_image	1	1	call a generated image address and return its main word
-46	enter_image	2	1	enter an EL0 image using explicit translation tables; return its word or all-ones on fault
+46	enter_image	2	1	enter an EL0 image using explicit translation tables and board policy, returning its word or all-ones on failure
 47	host.startup	0	1	read the selected host entry context (Linux or macOS)
 48	host.trap	2	1	enter the selected host kernel ABI with an explicit argument buffer (Linux or macOS)

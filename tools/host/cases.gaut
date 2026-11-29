@@ -273,11 +273,16 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 10) { drop machine.shutdown(stream); }
       if eq(op, 31) { let plain = literal(serial, 0, a, 131072); drop io.write(stream, serial, plain); }
       if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
-      if bitor(eq(op, 12), eq(op, 25)) {
+      if bitor(bitor(eq(op, 12), eq(op, 25)), eq(op, 36)) {
         let output = process.spool();
         drop io.seek(stream, 0);
-        if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
-        else { drop machine.checked_boot(kernel, flash, stream, output); }
+        if eq(op, 36) {
+          drop checks.service(dir, kernel, flash, stream, output, serial, vector);
+          assertions = add(assertions, 1);
+        } else {
+          if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
+          else { drop machine.checked_boot(kernel, flash, stream, output); }
+        }
         drop io.seek(output, 0);
         let actual = io.read(output, serial, 8193);
         drop io.close(output);

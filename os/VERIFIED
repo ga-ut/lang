@@ -1,6 +1,46 @@
 Gaut verification
 2026-11-29
 
+Bounded settings service (2026-11-29)
+
+1. With the preceding image, an incomplete header and a non-returning cell
+   each blocked for more than 2.8 seconds. A cell calling host.exit(0)
+   powered off the machine before a following client could run.
+2. The service acceptance program queued a healthy writer after a sender
+   printed its start marker and before its failure verdict. The guest
+   retired the stalled sender and processed the queued request in one boot.
+   On the public service CLI a settings read sent while that cell was
+   running returned value 7 at version 2 after 1029 ms.
+   Separate cases in that boot stalled the owner, approver and reply
+   recipient. A failed owner could not publish private state. Retrying a
+   committed write after a failed recipient returned the original receipt.
+   Application exits with status 0 and 2 both left the service available.
+3. With three separate Unix-socket disconnects on the reference UART,
+   elapsed times to a new ready marker were 2006 ms for a partial header,
+   2005 ms for a partial body and 2005 ms for an interrupted oversized
+   frame. All three replacement connections read value 7 at version 2.
+   Idle QEMU CPU was 0 centiseconds over two seconds, and 0 in each
+   450 ms partial-input sample. A non-returning cell produced its failure
+   and ready marker in 1009 ms. A replacement write, retry and read took
+   19, 15 and 25 ms respectively and left value 9 at version 3. These are
+   host observations on Apple Silicon. The guest requested shutdown.
+4. The preceding retained compiler received a 130500-byte source request
+   over serial. Its bootstrap image produced three following byte-identical
+   135168-byte resident images, each booted to compile the next artifact.
+   SHA-256 0f3d31ac79fc9e720c819e6a802ed7be071ef73d646e61c76998912f0ffe4f8f.
+   The last resident and the native compiler independently reproduced the
+   102400-byte framed Linux compiler. The native compilers reproduced their
+   own artifacts and all four retained files passed dist/SHA256SUMS.
+5. Apple Silicon macOS 26.5.2 and a networkless AArch64 Linux 6.12.115
+   guest ran all 30 cases across four build profiles with QEMU 11.1.0
+   and 10.0.0 respectively. The development-console and power-cut cases
+   remained in the suite. Shell execution was denied on macOS and the
+   Linux guest contained no shell. Both hosts ran the public service CLI.
+   The new service also recovered a flash written by the preceding release
+   and replayed its latest request before reinstalling any cells. Every
+   recovery boot requested shutdown and exited zero. No Gaut QEMU process
+   remained after verification.
+
 Durable settings release (2026-11-29)
 
 1. The preceding retained Gaut OS compiler built its updated freestanding

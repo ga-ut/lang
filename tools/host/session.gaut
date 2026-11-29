@@ -58,7 +58,7 @@ fn interactive(frame, argc) {
     host.exit(0);
   }
   drop io.close(output);
-  let guest = machine.start(machine.image(), io.env(text.flash_env()), reader, 1);
+  let guest = machine.start(machine.image(), io.env(text.flash_env()), reader, 1, 0, 0);
   drop io.close(reader);
   if terminal { drop io.close(terminal); }
   let done = 0;
@@ -105,7 +105,7 @@ fn run(frame, argc) {
     drop io.print(1, text.opening());
     drop io.print(1, io.decimal(digits, count));
     drop io.print(1, text.children());
-    drop machine.boot(machine.image(), io.env(text.flash_env()), fd, 1);
+    drop machine.boot(machine.image(), io.env(text.flash_env()), fd, 1, 0);
     drop io.close(fd);
     drop io.print(1, text.closing());
   }

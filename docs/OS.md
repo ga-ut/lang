@@ -212,8 +212,8 @@ The owner changes its own state and returns zero to accept. A nonzero return
 or access fault retires the owner, because its private state may already have
 changed. The adapter re-enters the sender with the response. That return word
 determines the serial test verdict. A failed receive leaves an accepted owner
-change committed. A failed prepare skips delivery. The existing explicit
-`host.exit` still shuts down the guest.
+change committed. A failed prepare skips delivery. In the development console
+`host.exit` shuts down the guest. In the service deployment it fails the entry.
 
 Commands 9 and 10 select this layout and accept ordinary profile-3 source
 records. The client adapter occupies one of the 64 source-unit slots. Earlier frames (`cell-owner` / 7 and `cell-request` / 8) keep their
@@ -314,7 +314,7 @@ A delayed-input acceptance run must remain at `gaut-os: ready` with no
 measurable QEMU CPU use, then accept a request, run its child, return to ready,
 and shut down through the existing zero terminator.
 
-## Serial frame errors
+## Development console frame errors
 
 The receiver checks capacity before storing the header and compares the
 unsigned payload length with remaining bytes before computing the total.
@@ -329,16 +329,19 @@ in-range frame waits for its missing bytes because PL011 carries no EOF.
 ## Settings service availability contract
 
 The operator selects the service deployment on the single-core AArch64 QEMU
-`virt` board with `boot --service FLASH`. The privileged serial port accepts
-one binary request at a time. A replacement sender waits for the next
-`gaut-os: ready` before starting a new frame. Possession of this port grants
-operator access, including installation and the sixteen-byte shutdown request.
+`virt` board with `boot --service FLASH`. The supervisor serves binary
+requests in order. A complete frame can queue while a cell is running.
+After a writer disconnects mid-frame, its replacement waits for the next
+`gaut-os: ready` before sending. Possession of the serial port grants operator
+access, including installation and the sixteen-byte shutdown request.
 
 Once the first byte arrives, the guest gives the entire header and payload
 two board-clock seconds to arrive. It discards a partial frame, reports
 `gaut: invalid frame` and returns to ready. Idle time before the first byte is
-unlimited. The port owner serializes writers and discards the disconnected
-writer's unsent tail. The wire format carries no client identifier.
+unlimited. An oversized declaration drains to its end or to the same deadline,
+using a bounded discard buffer. The port owner serializes writers and
+discards the disconnected writer's unsent tail. The wire format carries no
+client identifier.
 
 Each entry into a service cell has a one-second execution budget. The board
 interrupts an entry that overruns its budget and returns a failure to the
@@ -348,12 +351,24 @@ approver follows the existing retirement and reinstallation rules. Each
 accepted settings write retains the commit and retry semantics below.
 Compilation, flash I/O and host scheduling have separate costs from cell time.
 
+The launcher selects this board policy with the privileged configuration
+word at `0x47808104` and selects QEMU's virtual clock for the PL031 RTC.
+The platform copies the normalized service flag into the privileged cell
+table at offset `0x6010`, just after the checked output-buffer bounds.
+Its alarm drives GICv2 interrupt 34. While a cell runs, UART interrupt 33
+is masked and a dedicated lower-EL IRQ vector unwinds its protected entry.
+The checked output loop observes the same alarm during a supervisor call.
+Frame reception keeps IRQs masked at EL1 and uses `WFI` to wait for either
+input or the alarm. Each frame and each cell entry disarms its own alarm
+before the next operation.
+[QEMU PL031](https://github.com/qemu/qemu/blob/master/hw/rtc/pl031.c) · [Service acceptance test](../tests/cases/service-availability.case)
+
 ## Current limitations
 
-Interrupted in-range frames need a transport reset or bounded cancellation
-policy for deployments that accept disconnected senders.
-There is no preemptive scheduling: an infinite loop can monopolize execution.
-The explicit `host.exit` effect retains its machine-shutdown contract.
+The interactive development console waits for unfinished input and gives a
+child an unlimited execution budget. The service serializes requests and
+retires stalled cells. Interleaved writers require arbitration by the port
+owner. The operator retains control over installation and shutdown.
 Persistent records are deliberately capped at 64,
 each source remains capped at 32680 bytes, and the selected workspace must fit
 the existing 131072-byte request region. This catalog is not a filesystem. The
