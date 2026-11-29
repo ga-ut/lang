@@ -261,6 +261,12 @@ The backend may assign the same physical slot range to functions that cannot be
 active together. Every caller and reachable callee receive disjoint ranges, so
 this compile-time reuse changes neither value lifetime nor call behavior. Slot
 selection is not source syntax and adds no runtime allocation or release step.
+The AArch64 backend may keep scalar parameters and locals in registers across
+loop iterations and function calls. It may also retain expression operands in
+temporary registers. Operands are evaluated left to right. An explicit load
+observes memory at that point, including when a later operand calls a function
+that writes to the same address. Calls preserve pending values, and each branch
+executes the memory accesses and platform effects of its selected path in order.
 The backend has one calling convention. Stack underflow cannot be a source
 concept because the maintained language has expression arity; arity mismatch
 is rejected before emission.
@@ -303,7 +309,7 @@ offset  size  meaning
 Command `2` is valid only for profile `3` and stores exactly one source-unit
 record without compiling it. Command `3` is valid only for profile `3` and is
 followed by an eight-byte module-name length and the exact name bytes. It finds
-that stored source, reconstructs one command `1` request, and runs it. Command
+the stored source, validates the record and runs the module. Command
 `4` is valid only for profile `3` and carries the same source-unit payload as
 command `1`. The supervisor compiles and runs it through the same path, treats
 the returned `main()` word as a test result, and emits one result record: zero
@@ -311,12 +317,15 @@ passes and every nonzero word fails. Command `5` is valid only for profile `2`
 and also carries the command `1` source-unit payload. It retains the generated
 compiler, transfers control to it, and has that compiler build and compare the
 following generation before emitting the same test result record. Command `6`
-carries no source-unit payload. It walks every occupied source-catalog entry in
-physical storage order, reads each selected payload into one reusable scratch
-region, and reconstructs one ordinary unpadded command `1` request. Under
-profile `3` the result is executed and judged like command `4`; under profile
-`2` it is retained and judged like command `5`. Other profiles reject command
-`6`. Profile-3 commands `7` (install or replace an owner) and `8` (run a
+selects stored modules. A 24-byte request selects the entire catalog in physical
+order. A longer request carries a little-endian count (1–64) followed by one
+unpadded record for each selected module in project order. Each record contains
+a u64 name length, a u64 origin length, the name, a little-endian u64 FNV-1a
+fingerprint of the exact source bytes, and the original path bytes. The origin
+length includes the eight fingerprint bytes and 1–1023 path bytes. The receiver
+checks each named source against its fingerprint before parsing. Profile `3`
+runs the result as a test. Profile `2` builds and compares compiler generations.
+Other profiles reject command `6`. Profile-3 commands `7` (install or replace an owner) and `8` (run a
 requesting cell) carry the command `1` source-unit payload. The resident
 supervisor uses the four-word exchange record documented in `docs/OS.md`.
 Commands `9` and `10` select the version 2 owner and sender ABI. Commands
@@ -325,9 +334,12 @@ value. All five carry the same profile-3 source-unit payload. Both compiler
 passes start ordinary fixed storage after a 48-byte platform prefix. The
 framer supplies the ordinary Gaut module `exchange` for these builds.
 Profile-3 command `14` carries one command line for the resident shell.
-Profile-2 command `15` has an empty payload after the command word. The
-supervisor compiles the stored workspace into a boot image and writes
+Command `15` compiles stored sources for the requested profile and writes
 `gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
+Command `19` uses the same protocol and prints one `compile NAME\n` or
+`reuse NAME\n` line per module before the image header. Both accept profiles
+1–4 and the ordered selection payload of command `6`. An empty payload
+after the command word selects the entire catalog in slot order.
 Profile-3 commands `16`, `17` and `18` install a durable settings owner,
 write and read. They carry the same named source payload and reserve the
 same 48-byte prefix as the version 2 exchange. The serial console also
@@ -350,9 +362,10 @@ Storing an existing name replaces the same physical record; a new name takes
 the first empty catalog entry. No allocator or implicit growth exists. Under
 profile `2`, ordinary platform functions read or write one exact 32768-byte
 record through the board adapter; persistence remains platform behavior rather
-than Gaut syntax. Workspace reconstruction reuses the existing output region as
-its one-record scratch buffer and writes each unaligned request length bytewise,
-matching the ordinary request reader instead of requiring padding.
+than Gaut syntax. The compiler's two passes use an ordered table of
+module names, stable source spans and optional diagnostic paths. Inline requests
+point into the checked frame. A stored project points into the validated flash
+records. Source size across modules can therefore exceed one serial frame.
 
 The resident Gaut OS input channel may place multiple requests consecutively.
 Serial requests have no padding because `host.read` consumes the exact declared
@@ -383,8 +396,10 @@ lowerings may differ only where the selected machine boundary requires it:
   read. In the QEMU `virt` compiler image, it reads one complete build request
   from the PL011 serial receive channel. When no byte is available, the adapter
   waits through a PL011/GIC wake event and `WFI` rather than polling
-  continuously. The descriptor is accepted for source compatibility but is not
-  interpreted. An output buffer shorter than the 16-byte header returns the
+  continuously. Descriptor 3 reads raw UART bytes. Descriptor 4 reads raw
+  bytes until the count is reached or the board alarm expires, returning the
+  number copied. Other descriptors use the framed reader.
+  A framed output buffer shorter than the 16-byte header returns the
   all-ones word before reading or writing a byte. A payload exceeding the
   remaining capacity returns the same error after copying only the header.
   A successful read returns the full frame length for an aligned or unaligned
@@ -398,8 +413,9 @@ lowerings may differ only where the selected machine boundary requires it:
   status zero invokes PSCI `SYSTEM_OFF` through the configured HVC conduit,
   while a nonzero status abandons the current build request, restores the
   resident compiler entry state, and accepts another request. Under profile
-  `3`, it invokes PSCI `SYSTEM_OFF` for every status. A wait loop exists only as
-  a fallback when the machine does not implement the shutdown contract.
+  `3`, the development board policy invokes PSCI `SYSTEM_OFF` for every
+  status. In the settings service deployment any status aborts the cell entry
+  and returns failure to the supervisor.
 - `call_image(address)` is the irreducible profile `2` control-transfer
   operation. It preserves the resident supervisor continuation and runtime
   registers and calls a generated raw-image entry. A retained profile `2`
@@ -408,7 +424,7 @@ lowerings may differ only where the selected machine boundary requires it:
   to the overwritten generation. Other profiles currently reject this effect.
 
 `platform.run(address)`, `platform.fixed_point(address, size)`,
-`platform.workspace_load(record)`, `platform.workspace_save(record)`, and
+`platform.workspace_record(index)`, `platform.workspace_save(record)`, and
 `platform.ready()` are not effects. They are ordinary functions in the
 profile-supplied `platform` module. The profile `2` module implements `run` by
 installing the image in one fixed `cell` record, resolving its generation
@@ -417,11 +433,9 @@ return or fault. Translation policy is built in ordinary Gaut platform code. It
 stages a fixed-point generation with ordinary loads and stores before the same
 control transfer, and owns the retained-image and CFI workspace layout behind
 ordinary Gaut functions. Workspace functions
-use the same ordered memory primitives as other RAM and device access. Layout
-values are called outside byte-copy loops and reused as locals. For one-record
-transfers, the 32768-byte record is followed by one explicit physical-index
-word in the reusable scratch region; this adapter contract is not Gaut syntax
-or an implicit allocation. `ready` is
+use the same ordered memory primitives as other RAM and device access. A read returns the address of the validated flash record or zero.
+A save receives one 32768-byte scratch record followed by its physical-index
+word. `ready` is
 implemented in Gaut with ordered PL011 `load32` and `store32` operations. The
 profile `1` module supplies hosted no-op or rejection implementations. A
 profile `3` request receives no implicit `platform`, `cell`, or `verification`
@@ -439,8 +453,9 @@ enters an image at EL0, and restores the EL1 caller on return or access fault.
 An access fault returns the all-ones word. Table layout and cell policy belong
 to the supplied Gaut platform module. Profile-3 output uses the same
 `host.write` spelling through a checked exception adapter; the buffer must be
-inside the current cell data arena. Profile-3 `host.exit` retains machine
-shutdown behavior. The return exception is platform ABI, not Gaut syntax.
+inside the current cell data arena. The service adapter also returns the
+all-ones word when an entry exceeds its board-clock budget or invokes
+`host.exit`. [Service deployment](OS.md#settings-service-availability-contract)
 
 ## 11. Determinism and failure
 
@@ -452,7 +467,9 @@ bytes.
   width, and unmatched parentheses are compile errors.
 - The whole source is validated before an artifact is written.
 - Failure emits zero artifact bytes and returns a nonzero status.
-- Diagnostics use ASCII on a separate error channel.
+- Diagnostic labels use ASCII on a separate error channel. Native builds and path-bearing workspace selections
+  include the original path bytes and the source location for an unknown
+  callee or a wrong argument count. [Native diagnostic format](HOST-TOOLS.md#build-and-diagnose-an-external-application)
 
 ## 12. Single lowering path
 
@@ -467,8 +484,8 @@ programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
 
 Each platform owns exactly one lowering function for each supported primitive.
-An unsupported primitive is a compile error. After every function has been
-parsed, calls have resolved, call cycles and local capacity have been checked,
+An unsupported primitive is a compile error. On a clean build, after every
+function has been parsed, calls have resolved, call cycles and local capacity have been checked,
 the compiler marks `main` and its transitive callees in the existing call graph.
 The validated function sizes lay out reachable functions in source order. The
 same parser then performs one final pass that writes only those functions.
@@ -477,6 +494,21 @@ positions before output bytes are written. An unreachable function is still
 fully validated and can still reject the request, but consumes no output
 workspace. These two parser passes add no second parser, lowering, runtime
 dispatch, source form, or observable effect.
+
+Function declarations receive project-wide IDs in source order. The reference
+compiler grows their records in blocks of 64 within a platform-supplied build
+workspace. It records distinct call edges and keeps the original source span,
+module, caller ID and argument count for each unresolved call. The workspace
+budget bounds the number of records that fit in a build.
+
+An incremental request can restore a previously validated module's function
+information and call sites from an exact source match. It resolves those
+calls using the current project and recomputes reachability, local-slot
+allocation and code positions. A module can reuse its emitted bytes when
+the compiler, target, fixed-storage base for its declarations, reachable
+function set, required frame offsets and live call displacements agree.
+The entry branch and container are produced for each build. A successful
+incremental build must produce every byte of a full build of the same input.
 
 ## 13. Conformance gate
 

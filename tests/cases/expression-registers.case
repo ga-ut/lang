@@ -1,0 +1,14 @@
+request	test	tests/fixtures/expression-registers/values.gaut
+request	test	tests/fixtures/expression-registers/ordering.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/expression-registers/uart.gaut
+artifact	uart
+kernel	uart
+console	azby
+expect	AazaBbyb
+boot

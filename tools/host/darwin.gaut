@@ -1,5 +1,6 @@
 # Darwin descriptor and process ABI used by the optional reference-machine tests.
 fn native_profile() { return 4; }
+fn chdir(path) { return io.syscall(12, path, 0, 0, 0, 0, 0); }
 fn open(path, flags) { return io.syscall(5, path, bitor(flags, 0x1000000), 384, 0, 0, 0); }
 fn close(fd) { return io.syscall(6, fd, 0, 0, 0, 0, 0); }
 fn seek(fd, offset) { return io.syscall(199, fd, offset, 0, 0, 0, 0); }
@@ -21,7 +22,7 @@ fn fork() {
 }
 fn dup(fd, to) { return io.syscall(90, fd, to, 0, 0, 0, 0); }
 fn exec(path, vector) { return io.syscall(59, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
-fn wait(child, status, flags) { return io.syscall(7, child, status, flags, 0, 0, 0); }
+fn wait(child, status, flags, usage) { return io.syscall(7, child, status, flags, usage, 0, 0); }
 fn signal(child, number) { return io.syscall(37, child, number, 0, 0, 0, 0); }
 fn pipe(pair) {
   let fd = host.trap(42, pair);
@@ -35,6 +36,7 @@ fn tty(attributes) { return io.syscall(54, 0, 0x40487413, attributes, 0, 0, 0); 
 fn delay(interval) { return io.syscall(93, 0, 0, 0, 0, interval, 0); }
 fn pread(fd, data, n, offset) { return io.syscall(153, fd, data, n, offset, 0, 0); }
 fn mkdir(path) { return io.syscall(136, path, 448, 0, 0, 0, 0); }
+fn fifo(path) { return io.syscall(132, path, 384, 0, 0, 0, 0); }
 fn remove(path, directory) {
   let number = 10;
   if directory { number = 137; }

@@ -1,0 +1,17 @@
+fn main() {
+  memory data 8;
+  let status = 1;
+  if eq(host.read(0, data, 8), 8) {
+    let word = load64(data);
+    let i = 0;
+    while lt(i, 50000000) {
+      word = bitxor(word, shl(word, 13));
+      word = bitxor(word, shr(word, 7));
+      word = bitxor(word, shl(word, 17));
+      i = add(i, 1);
+    }
+    store64(word, data);
+    status = bitxor(host.write(1, data, 8), 8);
+  }
+  return status;
+}

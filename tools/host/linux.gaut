@@ -1,6 +1,8 @@
 # Linux AArch64 syscalls. File flags entering this adapter are the three
 # access modes used by the driver, plus its exclusive-create and truncate modes.
 fn native_profile() { return 1; }
+fn chdir(path) { return io.syscall(49, path, 0, 0, 0, 0, 0); }
+fn fifo(path) { return io.syscall(33, sub(0, 100), path, 0x1180, 0, 0, 0); }
 fn open(path, flags) {
   let mode = bitand(flags, 3);
   if bitand(flags, 0x200) { mode = bitor(mode, 64); }
@@ -23,7 +25,7 @@ fn pid() { return io.syscall(172, 0, 0, 0, 0, 0, 0); }
 fn fork() { return io.syscall(220, 17, 0, 0, 0, 0, 0); }
 fn dup(fd, to) { return io.syscall(24, fd, to, 0, 0, 0, 0); }
 fn exec(path, vector) { return io.syscall(221, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
-fn wait(child, status, flags) { return io.syscall(260, child, status, flags, 0, 0, 0); }
+fn wait(child, status, flags, usage) { return io.syscall(260, child, status, flags, usage, 0, 0); }
 fn signal(child, number) { return io.syscall(129, child, number, 0, 0, 0, 0); }
 fn pipe(pair) {
   let fd = io.syscall(59, pair, 0x80000, 0, 0, 0, 0);

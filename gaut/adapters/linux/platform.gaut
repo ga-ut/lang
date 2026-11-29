@@ -6,9 +6,7 @@ fn fixed_point(address, size) {
   return 1;
 }
 
-fn workspace_load(storage_memory) {
-  return 0;
-}
+fn workspace_record(index) { return 0; }
 
 fn workspace_save(storage_memory) {
   return 0;
@@ -39,3 +37,25 @@ fn install_approver(address) {
 fn exchange_owner(address, command) {
   return 1;
 }
+
+fn cache_memory() { return 0; }
+fn table_bytes() { return 4194304; }
+fn table_memory() {
+  memory args 48;
+  store64(0, args); store64(table_bytes(), add(args, 8));
+  store64(3, add(args, 16)); store64(0x22, add(args, 24));
+  store64(sub(0, 1), add(args, 32)); store64(0, add(args, 40));
+  let base = host.trap(222, args);
+  if lt(0xfffffffffffff000, base) { base = 0; }
+  return base;
+}
+fn release_tables(base) {
+  memory args 48;
+  store64(base, args); store64(table_bytes(), add(args, 8));
+  store64(0, add(args, 16)); store64(0, add(args, 24));
+  store64(0, add(args, 32)); store64(0, add(args, 40));
+  return host.trap(215, args);
+}
+fn cache_read(destination) { return 0; }
+fn cache_save(source, size, previous_size) { return 0; }
+fn compiler_id() { return 0; }

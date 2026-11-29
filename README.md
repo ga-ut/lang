@@ -81,7 +81,7 @@ same Gaut source. Gaut emits the executable format and machine instructions dire
 freestanding compiler runs on the reference board and the Linux compilers
 are static ELF programs.
 
-Every function is parsed and validated. After calls and local storage resolve,
+A clean build parses and validates every function. After calls and local storage resolve,
 the compiler lays out and writes only `main` and its transitive callees. One
 parser pass validates and records sizes; the same parser writes the resolved layout.
 This removes both retained and temporary unreachable code without adding
@@ -95,8 +95,9 @@ The optional repository program's `request` command frames source bytes for
 existing binary clients, including the retained `dist/gaut.elf` stdin compiler. Profile `1` means the
 current Linux ELF adapter and profile `2` means the current Gaut OS raw-image
 adapter. Platform, ABI, board, and container names are not Gaut keywords.
-Passing a directory frames every `.gaut` file below it as one named source
-unit. A relative path such as `math/vector.gaut` becomes module `math.vector`;
+Child run and test requests use the selected modules when the input directory
+has a `gaut.project`. A loose directory supplies one unit per `.gaut` file.
+A relative path such as `math/vector.gaut` becomes module `math.vector`;
 source still contains no `module` or `import` declaration.
 
 Profiles `1` and `2` also supply ordinary `platform`, `cell`, and `verification`
@@ -117,13 +118,22 @@ added. A fixed-point request retains one generated compiler, transfers control
 to it, and lets that compiler compare the size and every byte of its following
 generation before reporting through the same Gaut-native verdict.
 
-The workspace commands carry no source bytes. Gaut OS scans up to 64 named
-records from the QEMU `virt` second CFI flash bank into an 8192-byte metadata
-catalog, reads one selected payload at a time, reconstructs the same unpadded
-multi-unit command `1` request in memory, and uses the existing parser and
-compiler path. Profile `3` executes and judges the workspace; profile `2`
-performs the same native fixed-point check. Replacement keeps physical order
-across shutdown without adding project, file-system, or import syntax.
+Gaut OS compiles selected modules directly from validated CFI flash records.
+The short workspace commands reuse all stored sources. To run an external
+project of more than 128 KiB, the launcher sends its modules individually
+and then selects their names in manifest order.
+
+```text
+./dist/gaut run . boot --requests /tmp/application.flash workspace /path/to/application
+```
+
+Each stored module can hold 32680 source bytes, with up to 64 modules per
+workspace. Native builds accept 128 KiB per module. [Build limits and usage](docs/HOST-TOOLS.md)
+
+Use `gaut build PROJECT OUTPUT --incremental` on macOS or Linux, or
+`rebuild` on the Gaut OS console. Each build reports which modules were
+compiled and which reused their machine code. [Incremental builds](docs/HOST-TOOLS.md#incremental-builds)
+
 
 ## Run inside Gaut OS
 
@@ -210,8 +220,8 @@ with the existing approval policy. This client sends request ID 1 and value 7.
 On AArch64 Linux use `./dist/gaut-linux` for the same commands.
 
 ```text
-./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-owner os/examples/settings/owner.gaut cell-approver os/examples/counter/limit.gaut settings-write os/examples/settings/set_seven.gaut
-./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-write os/examples/settings/set_seven.gaut settings-read os/examples/settings/read.gaut
+./dist/gaut run . boot --service /tmp/gaut-settings.flash settings-owner os/examples/settings/owner.gaut cell-approver os/examples/counter/limit.gaut settings-write os/examples/settings/set_seven.gaut
+./dist/gaut run . boot --service /tmp/gaut-settings.flash settings-write os/examples/settings/set_seven.gaut settings-read os/examples/settings/read.gaut
 ```
 
 Each command cold-boots and shuts down Gaut OS. The second replays the write
@@ -220,6 +230,25 @@ before reinstalling either cell. Its read prints
 A fresh write uses the next ID and requires the owner and approver. Run the
 power-cut regression with `./dist/gaut run . test settings-power`.
 [Client and owner examples](os/examples/settings) · [Storage and retry contract](docs/OS.md#durable-settings-contract)
+
+The multi-module settings client and owner also build outside this checkout.
+The native compiler reports a bad call at the helper's file, module, line and
+column. Run `./dist/gaut run . test external-application` to exercise the broken
+build, repair the helper and read the approved value on the reference machine.
+[Build and diagnose the external application](docs/HOST-TOOLS.md#build-and-diagnose-an-external-application)
+
+The native `gaut-settings` operator installs a verified release and keeps its
+flash across upgrades and rollbacks. On the selected QEMU target both the
+upgrade and the restored release read value 7 at version 2 on their first boot.
+[Installation, release hashes and recovery](docs/SETTINGS-RELEASE.md)
+
+For a long-lived service, `./dist/gaut run . boot --service /tmp/gaut-settings.flash`
+reads binary frames from standard input. Each cell entry gets one second.
+If a writer disconnects after starting a frame, the guest discards it within
+two board-clock seconds and emits a new ready marker. The replacement client
+can then read the setting or retry its last write. Run the regression with
+`./dist/gaut run . test service-availability`.
+[Service transport and execution bounds](docs/OS.md#settings-service-availability-contract)
 
 ## Run the Gaut shell
 
@@ -272,12 +301,15 @@ rows with the checked-in table. Gaut reads the generated ELF bytes, counts
 instructions and evaluation-stack operations, and checks the stack limits
 for `dist/gaut run . test direct-expression-lowering`. [Measurement source](tests/support/codegen_metrics.gaut)
 
-`dist/gaut run . test capacity-baseline` checks the accepted and rejected sides of the current request, module, function,
+`dist/gaut run . test capacity-baseline` checks 256 and 257 functions alongside the request, module,
 local, fixed-memory, and output-image bounds. These are implementation and
 platform capacities rather than new Gaut syntax; see `docs/PERFORMANCE.md`.
 `dist/gaut run . test direct-expression-lowering` builds the current compiler source with
 the retained compiler, verifies reduced stack traffic, and lets Gaut OS judge
 nested arithmetic, memory, and call results from the generated code.
+`dist/gaut run . test expression-registers` checks intermediate values across
+calls and branches, register overflow, overlapping loads and stores, and PL011
+serial I/O. [Benchmark results and method](docs/PERFORMANCE.md#expression-operands-in-registers)
 `dist/gaut run . test hex-literals` verifies decimal/hexadecimal byte equivalence, the full
 64-bit range, malformed and overflow rejection, and a following decimal
 recovery build.
@@ -286,11 +318,14 @@ local storage, caller values survive reachable callees, a 513-slot active call
 chain and call cycles are rejected, and the resident compiler recovers.
 `dist/gaut run . test unreachable-functions` verifies byte-identical clean/dead images,
 forward and backward cross-module calls, moved structured control flow, the
-256-function reachability boundary, and full validation of unreachable source.
-`dist/gaut run . test staged-emission` verifies that a 105890-byte, two-module source with
-two functions and a 5040-statement unreachable body produces the same 4096-byte
-image as a clean `main`, while the ordinary 5039/5040 reachable output boundary and
-compile-rejection recovery remain unchanged.
+256-function call chain, and full validation of unreachable source.
+`dist/gaut run . test function-workspace` builds an external app with 1,101
+reachable functions. Its 257th function calls its 300th. The case edits one
+module, compares the full and incremental images, and checks the values 42 and 47.
+`dist/gaut run . test staged-emission` verifies that a 76502-byte, two-module
+source with 5458 unreachable calls produces the same 4096-byte image as a clean
+`main`. With the calls reachable, the child profile accepts 5457, rejects 5458
+and runs a following valid request.
 `dist/gaut run . test cell-lifecycle` verifies fixed-slot install, state versioning, remove,
 same-slot generation reuse, stale-handle rejection, and success/failure/success
 resident child reuse. `dist/gaut run . test cell-enforcement` verifies cross-cell access

@@ -35,6 +35,23 @@ fn write(fd, data, size) {
   return failed;
 }
 
+# The numbers written by source and manifest diagnostics are bounded by the input size.
+fn decimal(value) {
+  memory digits 24;
+  let end = add(digits, 24);
+  let cursor = end;
+  let more = 1;
+  while more {
+    let quotient = 0;
+    while lt(9, value) { value = sub(value, 10); quotient = add(quotient, 1); }
+    cursor = sub(cursor, 1);
+    store8(add(48, value), cursor);
+    value = quotient;
+    more = lt(0, value);
+  }
+  return write(2, cursor, sub(end, cursor));
+}
+
 fn message_line(path, line) {
   memory text 32;
   # "gaut: " followed by the failing filename or argument.
@@ -42,19 +59,9 @@ fn message_line(path, line) {
   drop write(2, text, 6);
   drop write(2, path, length(path));
   if line {
-    # A manifest is at most 16384 bytes. Print its one-based line number.
-    let end = add(text, 32);
-    let cursor = end;
-    while line {
-      let quotient = 0;
-      while lt(9, line) { line = sub(line, 10); quotient = add(quotient, 1); }
-      cursor = sub(cursor, 1);
-      store8(add(48, line), cursor);
-      line = quotient;
-    }
-    cursor = sub(cursor, 1);
-    store8(58, cursor);
-    drop write(2, cursor, sub(end, cursor));
+    store8(58, text);
+    drop write(2, text, 1);
+    drop decimal(line);
     # ": invalid manifest entry"
     store64(0x696c61766e69203a, text);
     store64(0x6566696e616d2064, add(text, 8));

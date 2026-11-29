@@ -1,5 +1,18 @@
 fn profile() { return 1; }
+# Gaut's ELF maps its single file-backed load segment at this address.
+fn compiler_text(length) {
+  store64(load64(0x400060), length);
+  return 0x400000;
+}
 fn run(address) { return 0; }
+fn source_memory(size) { return sys.call(222, 0, size, 3, 0x22, sub(0, 1), 0); }
+fn table_bytes() { return 4194304; }
+fn release_tables(base) { return sys.call(215, base, table_bytes(), 0, 0, 0, 0); }
+fn table_memory() {
+  let base = source_memory(table_bytes());
+  if sys.error(base) { base = 0; }
+  return base;
+}
 fn open(path) { return sys.call(56, sub(0, 100), path, 0x80000, 0, 0, 0); }
 fn directory(path) {
   memory info 160;

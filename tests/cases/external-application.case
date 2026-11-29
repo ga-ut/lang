@@ -1,0 +1,64 @@
+# Stage ordinary files and a checksum-pinned release outside the compiler checkout.
+mkdir	dist
+mkdir	owner
+mkdir	client
+mkdir	approver
+mkdir	reader
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	gaut/adapters/gaut-os/exchange.gaut	-	exchange.gaut
+stage	os/examples/settings/owner/gaut.project	owner	gaut.project
+stage	os/examples/settings/owner/app.gaut	owner	app.gaut
+stage	os/examples/settings/owner/setting.gaut	owner	setting.gaut
+stage	os/examples/settings/client/gaut.project	client	gaut.project
+stage	os/examples/settings/client/app.gaut	client	app.gaut
+stage	os/examples/settings/client/receipt.gaut	client	receipt.gaut
+stage	gaut/examples/invalid.gaut	client	unlisted.gaut
+stage	os/examples/settings/client/receipt.gaut	-	good.gaut
+stage	tests/fixtures/application/bad-receipt.gaut	-	bad.gaut
+stage	tests/fixtures/application/unknown.gaut	-	unknown.gaut
+stage	gaut/examples/invalid_arity.gaut	-	arity.gaut
+stage	os/examples/settings/approver/gaut.project	approver	gaut.project
+stage	os/examples/settings/approver/app.gaut	approver	app.gaut
+stage	os/examples/settings/approver/gaut.project	reader	gaut.project
+stage	os/examples/settings/read.gaut	reader	app.gaut
+enter-release
+
+compile	child	owner/gaut.project	owner.img
+compile	child	client	client.img
+stage	client.img	-	good.img
+expect	arity.gaut:2:10: module app: wrong argument count for add (expected 2, got 1)\n
+compile	child	arity.gaut	client.img
+stage	unknown.gaut	client	receipt.gaut
+expect	client/receipt.gaut:2:10: module settings.receipt: unknown function exchange.missing\n
+compile	child	client	client.img
+stage	bad.gaut	client	receipt.gaut
+expect	client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exchange.value (expected 0, got 1)\n
+compile	child	client/gaut.project	client.img
+same	good.img	client.img
+
+flash	settings.flash
+request	settings-owner	owner
+request	cell-approver	approver
+request	settings-write	client
+request	settings-read	reader/gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: test passed\ngaut-os: ready\ngaut-os: test passed\ngaut-os: ready\ngaut: invalid source\ngaut-os: ready\n
+expect	version=0x0000000000000001 value=0x0000000000000000\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Repair only the helper, then send the same owner, approver and client test.
+stage	good.gaut	client	receipt.gaut
+compile	child	client/gaut.project	client.img
+same	good.img	client.img
+request	settings-owner	owner
+request	cell-approver	approver
+request	settings-write	client
+request	settings-read	reader/gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: test passed\ngaut-os: ready\ngaut-os: test passed\ngaut-os: ready\ngaut-os: test passed\ngaut-os: ready\n
+expect	version=0x0000000000000002 value=0x0000000000000007\ngaut-os: test passed\ngaut-os: ready\n
+boot

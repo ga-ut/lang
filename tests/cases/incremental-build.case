@@ -1,0 +1,154 @@
+# Exercise two independent compilers from a release staged outside the checkout.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/incremental-build/gaut.project	-	gaut.project
+stage	tests/fixtures/incremental-build/app.gaut	-	app.gaut
+stage	tests/fixtures/incremental-build/view.gaut	-	view.gaut
+stage	tests/fixtures/incremental-build/seed.gaut	-	seed.gaut
+stage	tests/fixtures/incremental-build/independent.gaut	-	independent.gaut
+begin	test
+source	fixture
+line	fn value() { return 7; }
+end-source
+save-source	seven.gaut
+begin	test
+source	fixture
+line	fn value() { return add(3, 4); }
+end-source
+save-source	longer.gaut
+begin	test
+source	fixture
+line	fn value(arg) { return arg; }
+end-source
+save-source	signature.gaut
+enter-release
+flash	workspace.flash
+
+# A cold build, a warm build across a reboot, then an edit of equal code size.
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	3\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	gaut-os	gaut.project	common.img
+same	clean.img	common.img
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	clean.img
+compile	-	gaut.project	clean
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	3\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+console	rebuild\n
+shutdown
+expect	gaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+stage	seven.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	reuse app\nreuse view\ncompile seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	8\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+# Build the same freestanding target on this native host and in the guest.
+expect	reuse app\nreuse view\ncompile seed\nreuse independent\n
+incremental	gaut-os	gaut.project	common.img
+compile	gaut-os	gaut.project	common.full
+same	common.full	common.img
+same	clean.img	common.img
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	reuse app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+
+# Growing seed moves independent. The branch from app to independent must change.
+stage	longer.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\nreuse view\ncompile seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	8\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	compile app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+
+# A previously analyzed caller must still report a changed signature.
+stage	app.gaut-cache	-	last.cache
+stage	signature.gaut	-	seed.gaut
+expect	view.gaut:1:21: module view: wrong argument count for seed.value (expected 1, got 0)\n
+incremental-reject	-	gaut.project	app
+same	clean	app
+same	last.cache	app.gaut-cache
+stage	longer.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	8\n
+execute	./app
+
+# The guest rejects the changed interface, then reuses the previous good build.
+stage	signature.gaut	-	seed.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:1:21: module view: wrong argument count for seed.value (expected 1, got 0)\n
+expect	gaut-os: ready\n
+boot
+stage	longer.gaut	-	seed.gaut
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+# Damage the cache payload's magic in CFI sector 80, then reboot using the same sources.
+damage	workspace.flash	workspace.flash	20975616
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ncompile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	clean.img
+
+# A truncated cache must produce the same executable through a cold build.
+stage	seven.gaut	-	app.gaut-cache
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	8\n
+execute	./app

@@ -86,15 +86,13 @@ output buffer, calls `verification.images_differ`, and reports zero or nonzero
 through the command `4` result protocol. The host neither extracts the two
 images nor compares or hashes them to decide success.
 
-A command `6` request contains only the normal profile, length, and command
-words. Gaut OS walks every occupied named-source catalog entry in deterministic
-physical order, loads one payload at a time into a reusable scratch region, and
-reconstructs the same unpadded command `1` record accepted by `compile_request`.
-Profile `3` executes and judges the stored workspace through
-the command `4` result protocol. Profile `2` retains and judges compiler
-generations through the command `5` fixed-point path. The second profile `2`
-workspace request is 24 bytes and reuses the resident source inventory instead
-of receiving the source records again.
+A 24-byte command `6` selects every occupied source record in physical order.
+The longer form selects named records in manifest order, checks their source
+fingerprints, and supplies their original diagnostic paths. Both forms use the
+same parser and forward-call resolver. Profile `3` executes and judges the
+workspace. Profile `2` retains the compiler and compares its following
+generation. Two 24-byte requests can reuse the same flash records across the
+generated compiler handoff. [Selection wire format](GAUT-SPEC.md)
 
 The QEMU process must exit by itself with status zero after the ready marker.
 Manual interruption, a surviving emulator process, or measurable idle CPU use
@@ -212,8 +210,8 @@ The owner changes its own state and returns zero to accept. A nonzero return
 or access fault retires the owner, because its private state may already have
 changed. The adapter re-enters the sender with the response. That return word
 determines the serial test verdict. A failed receive leaves an accepted owner
-change committed. A failed prepare skips delivery. The existing explicit
-`host.exit` still shuts down the guest.
+change committed. A failed prepare skips delivery. In the development console
+`host.exit` shuts down the guest. In the service deployment it fails the entry.
 
 Commands 9 and 10 select this layout and accept ordinary profile-3 source
 records. The client adapter occupies one of the 64 source-unit slots. Earlier frames (`cell-owner` / 7 and `cell-request` / 8) keep their
@@ -253,9 +251,24 @@ source fits the existing 32680-byte payload and 64-byte module name bounds.
 The operator can enter `run NAME`, `test`, `help` and `exit` directly.
 `build` compiles the stored workspace to a freestanding image and sends
 `gaut-os: image\n`, its eight-byte little-endian length, and the exact image
-bytes. `selfhost` selects the existing workspace fixed-point operation for
-a stored compiler. Use it twice to judge successive generations. The export
-is also available as binary command 15 under profile 2 with no following payload.
+bytes. `rebuild` performs an incremental build and prints each module's
+compile or reuse decision before the same image header. `selfhost` selects
+the workspace fixed-point operation for a stored compiler. Use it twice to
+judge successive generations. Binary commands 15 and 19 export full and
+incremental images respectively. A profile selects the output target and an
+optional ordered selection names the source records.
+
+The resident compiler uses two 4 MiB supervisor buffers beginning at
+`0x46000000` and `0x46400000`. The next 4 MiB, starting at `0x46800000`,
+hold the current build's function records, pending calls, call edges and
+traversal queue. The supervisor resets this area for each build. Child
+page tables grant access to the child's own code and data only.
+The reference adapter stores its latest
+successful build cache in sectors 80–96 of the second CFI bank, beginning
+at `0x05400000`. The adapter verifies the written payload and writes its
+commit word last. The source catalog and durable settings occupy independent
+sectors. A missing commit or a damaged cache causes a cold build from the
+stored sources. A flash backing file retains this cache across boots.
 
 The optional repository terminal command preloads its source arguments and
 sends text lines directly to the UART. At EOF it finishes a partial line and
@@ -271,22 +284,16 @@ shutdown. The command interpreter, lookup, compilation and verdict run in Gaut.
 
 The supervisor owns an 8192-byte RAM catalog with capacity for 64 fixed
 112-byte entries. An occupied entry retains a name of at most 64 bytes, source
-length, physical record index, format version, and checksum. The corresponding
-source payload does not remain resident: one reusable 32768-byte region holds a
-record only while it is validated, stored, selected, or appended to a build.
-This replaces the previous ten simultaneously resident payloads without adding
-dynamic allocation.
+length, physical record index, format version, and checksum. A store uses
+one reusable 32768-byte scratch record. Its trailing word identifies the destination slot. The adapter writes that record to the
+matching name's existing sector or the first empty catalog slot.
 
-`store` fills the first empty catalog entry or replaces the entry with the same
-name and synchronizes only that physical record before reporting success. `run`
-loads the selected record and reconstructs one ordinary profile `3` build
-request. A workspace request streams all occupied records into the existing
-131072-byte checked request region and uses the same parser and emitter as an
-immediate build. Because records are unpadded, their two request length words
-are written as little-endian bytes and may begin at unaligned addresses.
-The scratch transfer contract places the physical record index in the word
-immediately following its 32768-byte payload, preserving the existing
-one-argument platform load/save surface.
+For a named run or workspace build, the board adapter checks the sector header
+and payload checksum and exposes a stable, read-only source span to the
+compiler. The synchronous supervisor completes both parser passes and forward
+call resolution before receiving another store. The compiler keeps one 48-byte
+descriptor per selected module and reads its bytes directly from flash. An
+inline build uses the same descriptors pointing into its serial frame.
 
 Compile rejection restarts the resident entry and reconstructs the catalog by
 scanning flash, so a valid stored source remains runnable after an invalid one
@@ -296,7 +303,7 @@ is rejected. Each catalog location owns one 256 KiB flash sector. The first
 offset 4096. Gaut erases the sector, writes the eight payload blocks, and
 commits the header block last. A missing, partial, wrongly indexed,
 out-of-bounds, or checksum-mismatched record is absent from the next catalog.
-Physical sector order is workspace order.
+Physical sector order determines the order of a whole-catalog build.
 
 The repository boot command creates or attaches the exact 64 MiB backing file selected by
 `GAUT_WORKSPACE_FLASH` and maps it as QEMU `pflash1`. The host does not parse,
@@ -314,7 +321,7 @@ A delayed-input acceptance run must remain at `gaut-os: ready` with no
 measurable QEMU CPU use, then accept a request, run its child, return to ready,
 and shut down through the existing zero terminator.
 
-## Serial frame errors
+## Development console frame errors
 
 The receiver checks capacity before storing the header and compares the
 unsigned payload length with remaining bytes before computing the total.
@@ -326,16 +333,52 @@ emits the frame diagnostic and ends the session through PSCI. A truncated
 in-range frame waits for its missing bytes because PL011 carries no EOF.
 `tests/cases/serial-framing.case` checks the exact transcripts, idle wait and wake-up.
 
+## Settings service availability contract
+
+The operator selects the service deployment on the single-core AArch64 QEMU
+`virt` board with `boot --service FLASH`. The supervisor serves binary
+requests in order. A complete frame can queue while a cell is running.
+After a writer disconnects mid-frame, its replacement waits for the next
+`gaut-os: ready` before sending. Possession of the serial port grants operator
+access, including installation and the sixteen-byte shutdown request.
+[Installed releases, operator access and rollback](SETTINGS-RELEASE.md)
+
+Once the first byte arrives, the guest gives the entire header and payload
+two board-clock seconds to arrive. It discards a partial frame, reports
+`gaut: invalid frame` and returns to ready. Idle time before the first byte is
+unlimited. An oversized declaration drains to its end or to the same deadline,
+using a bounded discard buffer. The port owner serializes writers and
+discards the disconnected writer's unsent tail. The wire format carries no
+client identifier.
+
+Each entry into a service cell has a one-second execution budget. The board
+interrupts an entry that overruns its budget and returns a failure to the
+supervisor. An application's `host.exit` also ends that entry with a failure.
+A failed sender can be replaced at the next request. A failed owner or
+approver follows the existing retirement and reinstallation rules. Each
+accepted settings write retains the commit and retry semantics below.
+Compilation, flash I/O and host scheduling have separate costs from cell time.
+
+The launcher selects this board policy with the privileged configuration
+word at `0x47808104` and selects QEMU's virtual clock for the PL031 RTC.
+The platform copies the normalized service flag into the privileged cell
+table at offset `0x6010`, just after the checked output-buffer bounds.
+Its alarm drives GICv2 interrupt 34. While a cell runs, UART interrupt 33
+is masked and a dedicated lower-EL IRQ vector unwinds its protected entry.
+The checked output loop observes the same alarm during a supervisor call.
+Frame reception keeps IRQs masked at EL1 and uses `WFI` to wait for either
+input or the alarm. Each frame and each cell entry disarms its own alarm
+before the next operation.
+[QEMU PL031](https://github.com/qemu/qemu/blob/master/hw/rtc/pl031.c) · [Service acceptance test](../tests/cases/service-availability.case)
+
 ## Current limitations
 
-Interrupted in-range frames need a transport reset or bounded cancellation
-policy for deployments that accept disconnected senders.
-There is no preemptive scheduling: an infinite loop can monopolize execution.
-The explicit `host.exit` effect retains its machine-shutdown contract.
-Persistent records are deliberately capped at 64,
-each source remains capped at 32680 bytes, and the selected workspace must fit
-the existing 131072-byte request region. This catalog is not a filesystem. The
-current CFI adapter assumes the documented QEMU `virt` flash address, bank
+The interactive development console waits for unfinished input and gives a
+child an unlimited execution budget. The service serializes requests and
+retires stalled cells. Interleaved writers require arbitration by the port
+owner. The operator retains control over installation and shutdown.
+The catalog holds up to 64 records of 32680 source bytes each. Individual
+serial frames have a 131072-byte limit. The current CFI adapter assumes the documented QEMU `virt` flash address, bank
 width, sector size, and buffered-write contract.
 
 ## Durable settings contract

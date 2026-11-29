@@ -19,3 +19,175 @@ fn fail(state) {
   host.exit(2);
   return 0;
 }
+
+fn diagnostic_write(data, size) {
+  let failed = 0;
+  while bitand(lt(0, size), eq(failed, 0)) {
+    let bytes = host.write(2, data, size);
+    if eq(bytes, sub(0, 4)) {} else {
+      if bitor(eq(bytes, 0), lt(size, bytes)) { failed = 1; }
+      else { data = add(data, bytes); size = sub(size, bytes); }
+    }
+  }
+  return failed;
+}
+
+# One bump arena per build. Its first words index blocks of 64 function
+# records. A block takes 5120 bytes, so one directory word per 4096 arena
+# bytes is sufficient even if the entire remaining budget goes to functions.
+fn table_full(state) {
+  memory message 40;
+  # "gaut: compiler workspace exhausted"
+  store64(0x6f63203a74756167, message);
+  store64(0x772072656c69706d, add(message, 8));
+  store64(0x65636170736b726f, add(message, 16));
+  store64(0x7473756168786520, add(message, 24));
+  store8(101, add(message, 32));
+  store8(100, add(message, 33));
+  drop diagnostic_write(message, 34);
+  let project = state_get(state, 240);
+  let index = state_get(state, 176);
+  if lt(index, load64(add(project, 24))) {
+    let unit = request.entry(project, index);
+    store8(32, message);
+    drop diagnostic_write(message, 1);
+    drop diagnostic_write(load64(unit), load64(add(unit, 8)));
+  }
+  store8(10, message);
+  drop diagnostic_write(message, 1);
+  host.exit(2);
+  return 0;
+}
+
+fn open_tables(state, base, bytes) {
+  if eq(base, 0) { drop table_full(state); }
+  store64(base, add(state, 2048));
+  store64(add(base, mul(shr(bytes, 12), 8)), add(state, 2056));
+  store64(add(base, bytes), add(state, 2064));
+  store64(0, add(state, 2072));
+  store64(0, add(state, 2080));
+  let bucket = add(state, 8192);
+  let end = add(bucket, 8192);
+  while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
+  return 0;
+}
+
+fn table_space(state, bytes) {
+  let cursor = load64(add(state, 2056));
+  bytes = bitand(add(bytes, 7), 0xfffffffffffffff8);
+  if lt(sub(load64(add(state, 2064)), cursor), bytes) { drop table_full(state); }
+  store64(add(cursor, bytes), add(state, 2056));
+  return cursor;
+}
+
+# Symbol fields +0..31 keep the name, arity and code start. The remainder
+# holds the ID, local count, register plan, call list, incoming count, depth,
+# per-depth frame range, reachability and link in the name lookup bucket.
+fn function_at(state, id) {
+  let blocks = load64(add(state, 2048));
+  let block = load64(add(blocks, mul(shr(id, 6), 8)));
+  return add(block, mul(bitand(id, 63), 80));
+}
+
+fn new_function(state, id) {
+  if eq(bitand(id, 63), 0) {
+    let blocks = load64(add(state, 2048));
+    store64(table_space(state, 5120), add(blocks, mul(shr(id, 6), 8)));
+  }
+  let record = function_at(state, id);
+  store64(id, add(record, 32));
+  store64(0, add(record, 40));
+  store64(0, add(record, 48));
+  store64(0, add(record, 56));
+  store64(0, add(record, 64));
+  return record;
+}
+
+fn decimal(value) {
+  memory digits 24;
+  let end = add(digits, 24);
+  let cursor = end;
+  let more = 1;
+  while more {
+    let quotient = 0;
+    while lt(9, value) { value = sub(value, 10); quotient = add(quotient, 1); }
+    cursor = sub(cursor, 1);
+    store8(add(48, value), cursor);
+    value = quotient;
+    more = lt(0, value);
+  }
+  return diagnostic_write(cursor, sub(end, cursor));
+}
+
+# Match the original call token against the build request. A forward call may
+# be resolved after the parser has left the source file that contains it.
+fn fail_call(state, token, size, expected, actual) {
+  memory text 32;
+  let project = state_get(state, 240);
+  let index = 0;
+  while lt(index, load64(add(project, 24))) {
+    let unit = request.entry(project, index);
+    let name = load64(unit);
+    let name_size = load64(add(unit, 8));
+    let source = load64(add(unit, 16));
+    let end = add(source, load64(add(unit, 24)));
+    if bitand(lt(0, load64(add(unit, 32))), bitand(eq(lt(token, source), 0), lt(token, end))) {
+      let line = 1;
+      let column = 1;
+      while lt(source, token) {
+        if eq(load8(source), 10) { line = add(line, 1); column = 1; }
+        else { column = add(column, 1); }
+        source = add(source, 1);
+      }
+      drop diagnostic_write(load64(add(unit, 32)), load64(add(unit, 40)));
+      store8(58, text);
+      drop diagnostic_write(text, 1);
+      drop decimal(line);
+      drop diagnostic_write(text, 1);
+      drop decimal(column);
+      # ": module "
+      store64(0x656c75646f6d203a, text);
+      store64(0x20, add(text, 8));
+      drop diagnostic_write(text, 9);
+      drop diagnostic_write(name, name_size);
+      if eq(expected, 0xffffffffffffffff) {
+        # ": unknown function "
+        store64(0x776f6e6b6e75203a, text);
+        store64(0x6974636e7566206e, add(text, 8));
+        store64(0x206e6f, add(text, 16));
+        drop diagnostic_write(text, 19);
+        drop diagnostic_write(token, size);
+      } else {
+        # ": wrong argument count for "
+        store64(0x20676e6f7277203a, text);
+        store64(0x746e656d75677261, add(text, 8));
+        store64(0x6620746e756f6320, add(text, 16));
+        store64(0x20726f, add(text, 24));
+        drop diagnostic_write(text, 27);
+        drop diagnostic_write(token, size);
+        # " (expected " and ", got "
+        store64(0x7463657078652820, text);
+        store64(0x206465, add(text, 8));
+        drop diagnostic_write(text, 11);
+        drop decimal(expected);
+        store64(0x20746f67202c, text);
+        drop diagnostic_write(text, 6);
+        drop decimal(actual);
+        store8(41, text);
+        drop diagnostic_write(text, 1);
+      }
+      store8(10, text);
+      drop diagnostic_write(text, 1);
+      host.exit(2);
+    }
+    index = add(index, 1);
+  }
+  return fail(state);
+}
+
+fn check_arity(state, name, length, expected, actual) {
+  if bitand(eq(eq(expected, 0xffffffffffffffff), 0), eq(eq(expected, actual), 0)) {
+    drop fail_call(state, name, length, expected, actual);
+  }
+  return 0;
+}

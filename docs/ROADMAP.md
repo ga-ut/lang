@@ -1,11 +1,10 @@
 # Gaut roadmap
 
-The next implementation is bounded service availability. A healthy client
-must continue when another cell stalls or a sender stops midway through a
-frame. The settings owner and its independent approver already recover an
-acknowledged value and reject duplicate application across power loss on
-networkless AArch64 QEMU. The [production milestones](#route-to-a-first-production-deployment)
-describe the remaining deployment gates.
+All five milestones for the local settings service have passed on the selected
+single-core AArch64 QEMU machine. Two installed releases read the same approved
+setting after upgrade and rollback. The preceding release also recovered a
+new value committed by its successor.
+[Deployment and operating limits](SETTINGS-RELEASE.md) · [Production milestones](#route-to-a-first-production-deployment)
 
 ## Current verified boundary
 
@@ -62,8 +61,8 @@ describe the remaining deployment gates.
   existing Gaut-native test result protocol
 - `tests/cases/self-host-qemu.case` supplies the source records and observes the final
   verdict without using `cmp`, a hash, or host artifact extraction to decide it
-- command `6` reconstructs one ordinary multi-unit command `1` request by
-  loading occupied catalog records one at a time without receiving source bytes
+- command `6` validates each selected flash record and passes its source span
+  to the compiler in catalog or manifest order
 - profile `3` workspace execution distinguishes an initial failing helper from
   its same-name replacement and reports both through Gaut-native verdicts
 - the twelve compiler, platform, cell, and verification units can be stored once and
@@ -126,11 +125,10 @@ describe the remaining deployment gates.
   17 instructions without new syntax, runtime tables, dispatch, or allocation
 - one unchanged parser now runs twice: complete analysis records sizes, those
   sizes lay out reachable code, and the final pass writes output bytes
-- a 105890-byte two-module, two-function source with a 5040-statement
-  unreachable body
+- a 76502-byte two-module, three-function source with 5458 unreachable calls
   emits the same 4096-byte Linux image as a clean `main`
-- the 105845-byte reachable fixture with 5039 statements still passes and the
-  105866-byte fixture with 5040 statements still rejects, followed by recovery
+- the 76464-byte child fixture with 5457 reachable calls fits the 262144-byte
+  output bound. A 5458th call rejects, followed by recovery
 - unresolved calls and cycles in unreachable source still reject before layout;
   source validation, fixed-point identity, and runtime semantics did not change
 - the freestanding and hosted compilers remain within their 86016-byte and
@@ -154,9 +152,13 @@ Gaut grammar. Performance work begins from the reproducible records in
 `docs/PERFORMANCE.md`. Direct expression lowering removed the first measured
 stack traffic, local lifetime reuse removed the global accumulation of mutually
 exclusive function slots, and unreachable-function removal deleted profile code
-that `main` cannot call. Register allocation and measured inlining follow only
-when an acceptance program justifies them. None requires new Gaut keywords or
-types.
+that `main` cannot call. The AArch64 backend now retains frequently used loop
+locals in four callee-saved registers and can use those registers directly as
+operands. It keeps intermediate results in six temporary registers and spills
+live values at calls and on overflow. Integer and hash timings, loop-body
+memory counts and the PL011 ordering regression are recorded in
+[the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
+Measured inlining remains a candidate.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
@@ -172,7 +174,7 @@ functions without reparsing. One final pass through the same parser writes
 those exact bytes. Unreachable functions remain fully checked but never consume
 output workspace.
 
-Verified acceptance:
+At the original staged-emission gate:
 
 1. the old compiler rejects the valid 5040-statement unreachable fixture at its
    temporary output boundary;
@@ -182,9 +184,10 @@ Verified acceptance:
 5. every retained regression, both following fixed-point generations, hosted
    build, networkless boot, shutdown, and checksum verification pass.
 
-Retained per-module compilation state remains a later optimization. Its owner
-and invalidation contract must follow the uniform-cell boundary instead of
-assuming one permanent supervisor-owned cache.
+The incremental-build milestone now retains per-module analysis and machine
+code. The caller supplies storage and the compiler validates each reuse
+decision against the current request and program layout.
+See [incremental builds](HOST-TOOLS.md#incremental-builds).
 
 ## Completed: uniform cell lifecycle v0a
 
@@ -224,10 +227,10 @@ examples' UART helpers now use `host.write`, since direct device access
 intentionally violates the new cell contract. Their output and maximum-memory
 acceptance remain unchanged.
 
-The current compiler supervisor still executes at EL1; installed profile-3
-programs execute at EL0. These CPU roles implement the platform boundary and
-are not two Gaut language classes. There is no timer preemption, and explicit
-`host.exit` retains shutdown behavior. MMU-less enforcement has not been built.
+The compiler supervisor executes at EL1 and installed profile-3 programs
+execute at EL0. The development console permits explicit machine shutdown.
+The settings deployment enforces cell timeouts and contains application
+exit. MMU-less enforcement remains a future platform gate.
 
 ## Completed: one bounded cell request and response
 
@@ -255,7 +258,7 @@ confirms the owner retained the exact expected value.
 
 ## Route to a first production deployment
 
-The proposed first product is a local settings service on one selected
+The first deployment is a local settings service on the selected
 AArch64 target. A client reads a setting, proposes a new value and receives a
 result. An owner holds the value and an independent cell can approve a change.
 The counter exercises communication and approval. The settings service
@@ -266,9 +269,9 @@ The following milestones describe the guarantees of the settings service.
 | --- | --- |
 | 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
 | 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
-| 3. Keep the service available | Exercise a slow or non-returning cell alongside a healthy client and a sender that disconnects midway through a frame. Define bounded execution and transport recovery for the selected deployment profile. Demonstrate that a failed client can be replaced and that an ordinary application cannot shut down that deployment. Use cooperative progress where it meets the measured bound. |
-| 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
-| 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
+| 3. Keep the service available — verified in QEMU | The selected settings deployment bounds each cell entry to one second and each started frame to two. Independent writers disconnect during a header and payload. A replacement reads the committed value, retries once and makes a new write in the same boot. Stalled owners and approvers are retired, and application exit leaves the machine available. [Service acceptance test](../tests/cases/service-availability.case) |
+| 4. Build and diagnose an application — verified outside the checkout and in QEMU | A checksum-pinned native compiler builds the external client and owner. A bad call identifies its module, file, line and byte column. Repairing only that helper restores the original child image. The same settings test passes on the reference target and reads back 7 at version 2. [Diagnostic interface](HOST-TOOLS.md#build-and-diagnose-an-external-application) · [Acceptance test](../tests/cases/external-application.case) |
+| 5. Package and operate one release — verified on the selected QEMU target | Clean checkouts reproduced the application and compiler. Installing `5749572`, upgrading to `2a46fbd` and restoring `5749572` preserved value 7 at version 2 on one flash. The previous release also read and replayed a new value written after upgrade. Forty cold boots met the latency, restart and memory limits. [Release pins, operator access, protocol and recovery](SETTINGS-RELEASE.md) |
 
 Native development runs on Apple Silicon and AArch64 Linux. Each native
 Gaut compiler opens source files, emits and runs programs, and rebuilds the
@@ -287,10 +290,29 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The next product gate is milestone 3, bounded execution for a stalled cell
-and recovery from an interrupted transport. Module and source-location diagnostics remain
-part of milestone 4. Installing, upgrading and restoring a product on its
-selected target remain part of milestone 5.
+The module-input milestone is verified on Apple Silicon macOS, AArch64 Linux
+and Gaut OS. One external eight-module project contains 133016 source bytes,
+including 2000 reachable arithmetic statements. Changing a leaf changes the
+printed result from 42 to 47. A bad forward call after the first 128 KiB identifies
+its source location. Repair restores the previous image. The resident compiler
+also rebuilds from a stored workspace larger than one serial frame.
+[External project acceptance](../tests/cases/large-project.case) · [Guest fixed point](../tests/cases/persistent-self-host-workspace-qemu.case)
+
+The incremental-build milestone covers the native compilers and Gaut OS.
+Editing a leaf from `2` to `7` recompiles that module and reuses three.
+Growing the same leaf moves a separate function and also recompiles the
+caller whose branch displacement changed. The acceptance compares both
+edits with independent clean builds, executes the native images, and
+checks cache recovery and interface diagnostics. [Acceptance project and byte comparisons](../tests/cases/incremental-build.case)
+
+The function-workspace milestone removes the 256-function and 128-pending-call
+limits. A 1,101-function external application runs on all three systems.
+An edit to the last module reuses the other three and produces the same bytes
+as an independent full build on each system. [Function workspace regression](../tests/cases/function-workspace.case)
+
+The qualified deployment uses a private local UART and QEMU
+CFI flash. A physical board or a network-facing service needs its own target
+and acceptance measurements.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can

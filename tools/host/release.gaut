@@ -12,7 +12,7 @@ fn tests(selected, scratch) {
   memory dir 1024;
   memory path 1024;
   memory args 48;
-  let files = requests.list(text.case_directory(), text.case_glob(), scratch, discovered);
+  let files = requests.list(text.case_directory(), text.case_suffix(), scratch, discovered);
   let listed = 0;
   let size = io.file(text.case_list(), inventory, 4097);
   if lt(4095, size) { drop io.fatal(text.overflow(), text.case_list()); }
@@ -156,7 +156,7 @@ fn qualify(dir, frame, serial) {
   drop machine.checked_boot(path, text.empty(), input, output);
   drop io.seek(output, 0);
   if io.read(output, serial, 1) { drop io.fatal(text.case_error(), path); }
-  n = requests.encode(frame, text.test_mode(), text.portable_fixture());
+  n = requests.encode(frame, text.test_mode(), text.portable_fixture(), 0);
   drop io.write(input, frame, n);
   drop machine.shutdown(input);
   drop io.seek(input, 0);

@@ -1,0 +1,107 @@
+# An external project with 1101 reachable functions. ask is ID 256 and
+# calls the later math.answer (ID 299). The high IDs and more than 128
+# pending sites cross both old limits. Only leaf changes between builds.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+line	math = math.gaut
+line	parts = parts.gaut
+line	leaf = leaf.gaut
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn main() {
+line	  drop math.check();
+line	  drop parts.walk();
+range	0	1	255	  drop p%();\n
+line	  let value = ask();
+line	  let tens = 0;
+line	  while lt(9, value) { value = sub(value, 10); tens = add(tens, 1); }
+line	  memory out 3;
+line	  store8(add(48, tens), out);
+line	  store8(add(48, value), add(out, 1));
+line	  store8(10, add(out, 2));
+line	  drop host.write(1, out, 3);
+line	  return 0;
+line	}
+range	0	1	255	fn p%() { return 0; }\n
+line	fn ask() { return math.answer(); }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn check() {
+range	0	1	41	drop q%();\n
+line	return 0; }
+range	0	1	41	fn q%() { return 0; }\n
+line	fn answer() { return leaf.value(); }
+end-source
+save-source	math.gaut
+begin	test
+source	fixture
+line	fn walk() {
+range	0	1	799	drop p%();\n
+line	return 0; }
+range	0	1	799	fn p%() { return 0; }\n
+end-source
+save-source	parts.gaut
+begin	test
+source	fixture
+line	fn value() { return 42; }
+end-source
+save-source	leaf.gaut
+begin	test
+source	fixture
+line	fn value() { return 47; }
+end-source
+save-source	changed.gaut
+enter-release
+flash	workspace.flash
+
+expect	compile app\ncompile math\ncompile parts\ncompile leaf\n
+incremental	-	gaut.project	app
+expect	42\n
+execute	./app
+compile	gaut-os	gaut.project	before.img
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\ngaut-os: stored math\ngaut-os: ready\n
+expect	gaut-os: stored parts\ngaut-os: ready\ngaut-os: stored leaf\ngaut-os: ready\n
+expect	compile app\ncompile math\ncompile parts\ncompile leaf\ngaut-os: image\n
+export	before.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n42\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+stage	changed.gaut	-	leaf.gaut
+expect	reuse app\nreuse math\nreuse parts\ncompile leaf\n
+incremental	-	gaut.project	app
+compile	-	gaut.project	clean
+same	clean	app
+expect	47\n
+execute	./app
+compile	gaut-os	gaut.project	after.img
+request	store	leaf.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored leaf\ngaut-os: ready\n
+expect	reuse app\nreuse math\nreuse parts\ncompile leaf\ngaut-os: image\n
+export	after.img
+# A new guest boot compiles all stored sources without opening the cache.
+request	workspace-export	-
+shutdown
+expect	gaut-os: ready\ngaut-os: image\n
+export	after.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n47\ngaut-os: test passed\ngaut-os: ready\n
+boot

@@ -1,7 +1,7 @@
 fn preload(fd, frame, mode, first, count) {
   let i = first;
   while lt(i, count) {
-    let n = requests.encode(frame, mode, io.arg(i));
+    let n = requests.encode(frame, mode, io.arg(i), 0);
     drop io.write(fd, frame, n);
     i = add(i, 1);
   }
@@ -58,7 +58,7 @@ fn interactive(frame, argc) {
     host.exit(0);
   }
   drop io.close(output);
-  let guest = machine.start(machine.image(), io.env(text.flash_env()), reader, 1);
+  let guest = machine.start(machine.image(), io.env(text.flash_env()), reader, 1, 0, 0);
   drop io.close(reader);
   if terminal { drop io.close(terminal); }
   let done = 0;
@@ -94,9 +94,9 @@ fn run(frame, argc) {
     let fd = process.spool();
     if count { drop preload(fd, frame, text.child(), 2, argc); } else {
       count = 2;
-      let n = requests.encode(frame, text.child(), text.child_one());
+      let n = requests.encode(frame, text.child(), text.child_one(), 0);
       drop io.write(fd, frame, n);
-      n = requests.encode(frame, text.child(), text.child_two());
+      n = requests.encode(frame, text.child(), text.child_two(), 0);
       drop io.write(fd, frame, n);
     }
     drop machine.shutdown(fd);
@@ -105,7 +105,7 @@ fn run(frame, argc) {
     drop io.print(1, text.opening());
     drop io.print(1, io.decimal(digits, count));
     drop io.print(1, text.children());
-    drop machine.boot(machine.image(), io.env(text.flash_env()), fd, 1);
+    drop machine.boot(machine.image(), io.env(text.flash_env()), fd, 1, 0);
     drop io.close(fd);
     drop io.print(1, text.closing());
   }

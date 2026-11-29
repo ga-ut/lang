@@ -1,8 +1,34 @@
 # The first compiled generation receives the same compiler sources and judges byte equality in the guest.
-request	fixed-point	gaut/compiler
-request	fixed-point	gaut/compiler
+request	fixed-point	gaut/gaut.project
+request	fixed-point	gaut/gaut.project
 shutdown
 expect	gaut-os: ready\n
+expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored emitter\ngaut-os: ready\n
+expect	gaut-os: stored incremental\ngaut-os: ready\n
+expect	gaut-os: stored lexer\ngaut-os: ready\n
+expect	gaut-os: stored parser\ngaut-os: ready\n
+expect	gaut-os: stored request\ngaut-os: ready\n
+expect	gaut-os: stored resident\ngaut-os: ready\n
+expect	gaut-os: stored shell\ngaut-os: ready\n
+expect	gaut-os: stored storage\ngaut-os: ready\n
+expect	gaut-os: stored symbols\ngaut-os: ready\n
+expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored cell\ngaut-os: ready\n
+expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: ready\n
+expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored emitter\ngaut-os: ready\n
+expect	gaut-os: stored incremental\ngaut-os: ready\n
+expect	gaut-os: stored lexer\ngaut-os: ready\n
+expect	gaut-os: stored parser\ngaut-os: ready\n
+expect	gaut-os: stored request\ngaut-os: ready\n
+expect	gaut-os: stored resident\ngaut-os: ready\n
+expect	gaut-os: stored shell\ngaut-os: ready\n
+expect	gaut-os: stored storage\ngaut-os: ready\n
+expect	gaut-os: stored symbols\ngaut-os: ready\n
+expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored cell\ngaut-os: ready\n
+expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 boot

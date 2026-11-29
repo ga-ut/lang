@@ -6,8 +6,10 @@ Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
 
 | Command | Behavior |
 | --- | --- |
-| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
+| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child] [--incremental]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. The optional flag retains modules for the next build. |
 | `run [INPUT [ARG ...]]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
+| `request INPUT` | Write the selected `child` source units to standard output as a binary profile 3, command 1 request. The guest compiles the source when it receives the request. |
+| `workspace PROJECT [PROFILE [--incremental]]` | Send the selected modules as separate store frames. With a profile, the final request exports the full or incremental image. With no profile it runs the child as a test. `workspace PROJECT gaut-os selfhost` selects the resident fixed-point operation. |
 | `--help` | Display command usage. |
 
 A standalone compiler may be installed under the name `gaut` on either OS.
@@ -57,11 +59,31 @@ platform = ../../adapters/linux/native.gaut
   Mach-O uses its header-page data area. Linux ELF appends a 15360-byte bank
   to its loadable segment.
 
-The project file is a build input outside the source language. It is limited
-to 16 KiB. The compiler accepts up to 64 selected units in its existing
-131072-byte request. The native compiler can emit a Gaut OS image or a child
-image from a project directory. The resident console and serial interface
-accept named source units.
+The project file is limited to 16 KiB. Native `build` and `run` open each
+selected source once and keep its bytes and origin in a separate process-owned
+mapping. A build accepts 1–64 modules of up to 131072 source bytes each. Both
+compiler passes and deferred call diagnostics use this snapshot. A subsequent
+build opens the selected files again. The function, fixed-memory and generated
+image limits still apply.
+
+To run a multi-frame project on Gaut OS, use the repository launcher from its
+checkout. The application can live anywhere. On Linux use `./dist/gaut-linux`
+as the executable in these examples.
+
+```text
+./dist/gaut run /path/to/application
+./dist/gaut run . boot --requests /tmp/application.flash workspace /path/to/application
+```
+
+The native `workspace PROJECT` command writes one bounded store request per
+selected child module followed by a command `6` selection. The launcher appends
+the shutdown request. Each stored source can contain up to 32680 bytes and
+each module name up to 64 bytes. Opening the same flash replaces matching names.
+The final selection checks source fingerprints and compiles only the names in
+this project's manifest order. A mismatching or missing record rejects the
+selection. The guest reports the original path, line and byte column for a bad
+call. `gaut request PROJECT` continues to emit one inline child frame with a
+131072-byte limit. [External project regression](../tests/cases/large-project.case)
 
 ```text
 ./dist/gaut build gaut/native /tmp/gaut-macos macos
@@ -78,6 +100,55 @@ explicitly requests a different output profile. Edit the referenced project
 to change its modules. Projects and forwarding paths require a native compiler
 from the project-manifest release or later.
 
+## Incremental builds
+
+Keep the same output path across edits. On macOS and Linux the native
+compiler writes one `OUTPUT.gaut-cache` file after a successful build.
+Each run prints `compile NAME` or `reuse NAME` on standard error, in
+manifest order. The first build compiles every module. The following
+commands produce independently comparable executables.
+
+```text
+gaut build /path/to/project ./app --incremental
+gaut build /path/to/project ./app.full
+cmp ./app ./app.full
+```
+
+Gaut reads the selected sources on every invocation and compares their exact
+bytes, module name and position in the manifest. A match restores the
+module's declarations and calls. The compiler
+resolves the current graph, checks arities and lays out all reachable
+functions. It copies the old machine code when the module's fixed addresses,
+frame slots, reachable functions and call displacements still match. A
+longer function can therefore cause another module to emit a new branch.
+An edit to a text resource always updates the embedded bytes, including when
+its generated accessors can be reused.
+
+The version 2 cache stores each module's function records at a file-relative
+byte offset. Calls identify their caller within that module. A new build
+assigns current project-wide function IDs even when an earlier module gains a
+declaration. The first build using a version 1 cache compiles from source.
+The cache holds up to 4 MiB, including its tables, machine code and source.
+A missing, damaged or incompatible cache starts a cold build. Changing
+the target or compiler also starts a cold build. If the project outgrows
+the cache, the compiler can still finish within its ordinary language
+limits. A source error preserves the published executable and previous cache.
+
+On Gaut OS, enter `rebuild` at the serial console or send an external
+project through the launcher. The guest prints the module decisions before
+the framed image. Use the same flash file across boots. The `workspace-export`
+mode produces an independent full build of the selected sources.
+
+```text
+./dist/gaut run . boot --requests /tmp/app.flash incremental-build /path/to/project
+./dist/gaut run . boot --requests /tmp/app.flash workspace-export /path/to/project
+```
+
+From the checkout, run `./dist/gaut run . test incremental-build` on macOS or
+`./dist/gaut-linux run . test incremental-build` on Linux. The regression
+stages an external project, edits one leaf and checks the module decisions
+and every output byte. [Incremental build regression](../tests/cases/incremental-build.case)
+
 The native front end reads files and starts processes through the selected
 OS adapter. Gaut generates machine code, assembles ELF and Mach-O containers
 and signs its own Mach-O output with a SHA-256 ad-hoc CodeDirectory. Linux
@@ -87,6 +158,46 @@ for ordinary native executables. The Linux and freestanding compiler paths
 run without a dynamic loader. Individual source-file builds and execution
 require only the selected OS and its Gaut compiler.
 [Apple XNU executable loading](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/mach_loader.c#L1056-L1078)
+
+## Build and diagnose an external application
+
+The settings example has separate projects for the client, owner and approval
+policy. Copy their directories and `exchange.gaut` into an application directory,
+following the example's symlinks so the copies contain ordinary files. Keep the
+native compiler and reference image from one release with its `dist/SHA256SUMS`.
+To run the reference machine outside the checkout, build the repository driver
+once from that revision with `./dist/gaut build . /path/to/app/dist/gaut-tools`.
+On Linux, use `./dist/gaut-linux` for the compiler in these commands.
+[Example sources](../os/examples/settings) · [Release checksums](../dist/SHA256SUMS)
+
+From the application directory, build both child images and run the settings
+test on a fresh flash file. The driver reads `dist/gaut-os.img` and uses the
+installed compiler to select the manifest's child modules for each request.
+The resident compiler builds those units with the settings exchange area
+reserved, installs the owner and policy, and judges the client's return word.
+
+```text
+./dist/gaut build owner owner.img child
+./dist/gaut build client client.img child
+./dist/gaut-tools boot --service settings.flash settings-owner owner cell-approver approver settings-write client
+```
+
+Change `exchange.value()` to `exchange.value(value)` in the client's receipt
+helper. The same client build returns status 2 and writes this line to stderr.
+
+```text
+client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exchange.value (expected 0, got 1)
+```
+
+`build` and `run` report the opened path, one-based line and byte column of
+the first character of the callee, and the calling module's manifest name.
+LF starts a line, CRLF counts as one line break, and a tab occupies one byte.
+An unresolved call ends with `unknown function NAME`. Arity errors include the
+expected and supplied counts, including for forward references. Other invalid
+source continues to use the general compiler diagnostic. A rejected build
+preserves the previous output. Restore the zero-argument call, repeat the build
+and run the same test to receive `gaut-os: test passed` for all three requests.
+[External application regression](../tests/cases/external-application.case)
 
 ## Repository automation
 
@@ -98,9 +209,10 @@ repository command below.
 | --- | --- |
 | `run [SOURCE ...]` | Compile and run up to nine children in one Gaut OS boot. The default runs the two high-memory acceptance programs. |
 | `run --shell [SOURCE ...]` | Preload sources and relay terminal or batch input to the guest. Direct serial-console operation is documented in [the OS contract](OS.md#gaut-shell). |
-| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
+| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or whole-catalog operation. |
 | `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
-| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
+| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, expand `workspace PROJECT` into module stores and a selection, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
+| `boot --service FLASH [MODE INPUT ...]` | Start the bounded settings deployment. With pairs, encode the requests and append operator shutdown. Without pairs, relay binary standard input directly to the UART. |
 | `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
 | `test [NAME]` | Run a named case or the complete case inventory. |
 | `verify` | Check four SHA-256 entries, reproduce the retained artifacts, exercise the four build profiles, boot the default children and run every case. |
@@ -112,6 +224,12 @@ sampling and cleanup. Only `source-share --git` requests Git. Set
 `GAUT_OS_IMAGE` or `GAUT_WORKSPACE_FLASH` for individual guest sessions.
 Release verification uses the retained image and its own temporary flash.
 
+For source-bearing child run and test requests, a directory containing
+`gaut.project` or the manifest file itself selects exactly its declared child
+modules. Include the release's `exchange.gaut` under the module name `exchange`
+when using the settings ABI. A loose source directory uses the existing
+filename-to-module convention and the request mode's default adapters.
+
 The [case index](../tests/cases/index) lists each required regression. Cases
 contain tab-separated actions, serial requests, temporary artifacts and
 expected bytes. The `console` action sends literal terminal input to the
@@ -122,3 +240,8 @@ pause at flash accesses. The Gaut test runner sends the packets, checks the
 watchpoint address and UART transcript, then kills the paused emulator. It
 boots the release image again to check recovery and normal shutdown.
 [Settings contract](OS.md#durable-settings-contract)
+
+In the service case, `service CUT BUSY MARKER` numbers frames starting at 1.
+Independent FIFO writers stop during the selected CUT frame. When the BUSY
+cell emits MARKER, the runner submits the following healthy frame before
+the stalled cell returns. It checks both verdicts and the final shutdown.

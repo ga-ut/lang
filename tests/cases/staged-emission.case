@@ -1,4 +1,4 @@
-# A large dead body leaves the ELF identical. The reachable image crosses its bound at 5040 statements.
+# The three-argument call fixture straddles the 262144-byte reachable image bound.
 begin	linux
 source	app
 line	fn main() { return 0; }
@@ -11,11 +11,12 @@ source	app
 line	fn main() { return 0; }
 end-source	24
 source	dead
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn unused() {
-repeat	5040	drop add(add(1,1),1);
+repeat	5458	drop f(1,2,3);
 line	return 0;
 line	}
-end-source	105866
+end-source	76478
 emit
 artifact	with-dead-code
 
@@ -24,27 +25,30 @@ source	app
 line	fn main() { return 0; }
 end-source	24
 source	dead
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn unused() {
-repeat	5040	drop add(add(1,1),1);
+repeat	5458	drop f(1,2,3);
 line	return 0;
 line	}
-end-source	105866
+end-source	76478
 emit
 begin	test
 source	reachable_at_limit
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn main() {
-repeat	5039	drop add(add(1,1),1);
+repeat	5457	drop f(1,2,3);
 line	  return 0;
 line	}
-end-source	105845
+end-source	76464
 emit
 begin	test
 source	large_reachable
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn main() {
-repeat	5040	drop add(add(1,1),1);
+repeat	5458	drop f(1,2,3);
 line	  return 0;
 line	}
-end-source	105866
+end-source	76478
 emit
 begin	test
 source	success

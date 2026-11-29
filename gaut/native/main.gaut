@@ -1,7 +1,9 @@
 fn usage(status) {
-  # usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child]
+  # usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child] [--incremental]
   #        gaut run [SOURCE|DIR [ARG ...]]
-  memory text 104;
+  #        gaut request SOURCE|DIR
+  #        gaut workspace PROJECT [PROFILE [--incremental|selfhost]]
+  memory text 216;
   store64(0x67203a6567617375, add(text, 0));
   store64(0x6c69756220747561, add(text, 8));
   store64(0x454352554f532064, add(text, 16));
@@ -9,26 +11,52 @@ fn usage(status) {
   store64(0x63616d5b20545550, add(text, 32));
   store64(0x78756e696c7c736f, add(text, 40));
   store64(0x736f2d747561677c, add(text, 48));
-  store64(0xa5d646c6968637c, add(text, 56));
-  store64(0x6720202020202020, add(text, 64));
-  store64(0x206e757220747561, add(text, 72));
-  store64(0x7c454352554f535b, add(text, 80));
-  store64(0x4752415b20524944, add(text, 88));
-  store64(0xa5d5d2e2e2e20, add(text, 96));
+  store64(0x205d646c6968637c, add(text, 56));
+  store64(0x6572636e692d2d5b, add(text, 64));
+  store64(0xa5d6c61746e656d, add(text, 72));
+  store64(0x6720202020202020, add(text, 80));
+  store64(0x206e757220747561, add(text, 88));
+  store64(0x7c454352554f535b, add(text, 96));
+  store64(0x4752415b20524944, add(text, 104));
+  store64(0x200a5d5d2e2e2e20, add(text, 112));
+  store64(0x6167202020202020, add(text, 120));
+  store64(0x6575716572207475, add(text, 128));
+  store64(0x4352554f53207473, add(text, 136));
+  store64(0x20200a5249447c45, add(text, 144));
+  store64(0x7561672020202020, add(text, 152));
+  store64(0x70736b726f772074, add(text, 160));
+  store64(0x4a4f525020656361, add(text, 168));
+  store64(0x4f52505b20544345, add(text, 176));
+  store64(0x2d2d5b20454c4946, add(text, 184));
+  store64(0x6e656d6572636e69, add(text, 192));
+  store64(0x666c65737c6c6174, add(text, 200));
+  store64(0xa5d5d74736f68, add(text, 208));
   let fd = 1;
   if status { fd = 2; }
-  drop sys.write(fd, text, 103);
+  drop sys.write(fd, text, 215);
   host.exit(status);
   return 0;
 }
 
+fn incremental_flag(flag) {
+  let matches = eq(sys.length(flag), 13);
+  if matches {
+    matches = bitand(eq(load64(flag), 0x6d6572636e692d2d), sys.word(add(flag, 8), 5, 0x6c61746e65));
+  }
+  return matches;
+}
+
 fn main() {
-  memory frame 131072;
+  memory project 3104;
   memory image 278528;
   memory state 65536;
+  memory manifest 16385;
   memory blob 15360;
   memory blob_size 8;
   memory temporary 24;
+  memory cache_path 1024;
+  memory session_storage 1064;
+  let session = 0;
   let argc = load64(host.startup());
   if eq(argc, 2) { if sys.word(sys.arg(1), 6, 0x706c65682d2d) { drop usage(0); } }
   if lt(argc, 2) { drop usage(2); }
@@ -41,7 +69,32 @@ fn main() {
   let profile = platform.profile();
   let out = temporary;
   let argv = 0;
+  let workspace = eq(sys.length(command), 9);
+  if workspace { workspace = bitand(eq(load64(command), 0x636170736b726f77), eq(load8(add(command, 8)), 101)); }
+  if bitor(workspace, sys.word(command, 7, 0x74736575716572)) {
+    let selection = 1;
+    profile = 3;
+    if workspace { selection = 6; }
+    if bitand(workspace, lt(3, argc)) {
+      profile = inputs.profile_id(sys.arg(3));
+      if eq(profile, 0) { drop usage(2); }
+      selection = 15;
+      if eq(argc, 5) {
+        if incremental_flag(sys.arg(4)) { selection = 19; }
+        else {
+          if bitand(eq(profile, 2), sys.word(sys.arg(4), 8, 0x74736f68666c6573)) { selection = 6; }
+          else { drop usage(2); }
+        }
+      } else { if eq(eq(argc, 4), 0) { drop usage(2); } }
+    } else { if eq(eq(argc, 3), 0) { drop usage(2); } }
+    drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
+    if load64(blob_size) { drop sys.message(path); }
+    host.exit(inputs.send(project, selection, path, image));
+  }
   if sys.word(command, 5, 0x646c697562) {
+    if lt(4, argc) {
+      if incremental_flag(sys.arg(sub(argc, 1))) { session = session_storage; argc = sub(argc, 1); }
+    }
     if bitor(lt(argc, 4), lt(5, argc)) { drop usage(2); }
     out = sys.arg(3);
     if eq(argc, 5) {
@@ -56,8 +109,23 @@ fn main() {
     argv = add(load64(add(host.startup(), 8)), 8);
     if lt(2, argc) { argv = add(argv, 8); }
   }
-  let size = inputs.request(frame, profile, path, blob, blob_size);
-  let bytes = request.compile_request(frame, size, image, state, 1);
+  drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
+  if session {
+    let length = sys.length(out);
+    if lt(984, length) { drop sys.message(out); }
+    let suffix = sys.copy(cache_path, out, length);
+    store64(0x61632d747561672e, suffix);
+    store32(0x656863, add(suffix, 8));
+    let capacity = incremental.capacity();
+    let previous = platform.source_memory(add(capacity, 1));
+    let next = platform.source_memory(capacity);
+    if bitor(sys.error(previous), sys.error(next)) { drop sys.message(cache_path); }
+    memory text_size 8;
+    let start = platform.compiler_text(text_size);
+    drop incremental.open(session, previous, files.cached(cache_path, previous, capacity),
+                          next, request.checksum(start, load64(text_size)));
+  }
+  let bytes = request.build(project, image, state, 1, 0, session);
   let mode = 448;
   if eq(profile, 4) {
     drop sys.copy(add(image, 1024), blob, load64(blob_size));
@@ -72,5 +140,10 @@ fn main() {
     store64(bytes, add(image, 104));
   }
   if bitor(eq(profile, 2), eq(profile, 3)) { mode = 384; }
-  return files.publish(out, image, bytes, mode, argv);
+  let result = files.publish(out, image, bytes, mode, argv);
+  if session {
+    let candidate = load64(add(session, 8));
+    if candidate { drop files.try_publish(cache_path, candidate, load64(add(candidate, 16)), 384, 0); }
+  }
+  return result;
 }

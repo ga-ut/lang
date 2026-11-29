@@ -215,8 +215,7 @@ fn check(case_path, dir, frame, serial) {
       let a = load64(add(vector, 8));
       let b = load64(add(vector, 16));
       if eq(op, 1) { # request using the public encoder
-        used = requests.encode(frame, a, b);
-        drop io.write(stream, frame, used);
+        drop requests.encode(frame, a, b, stream);
       }
       if eq(op, 2) { # begin a request with explicitly named test units
         let info = requests.mode(a);
@@ -227,7 +226,7 @@ fn check(case_path, dir, frame, serial) {
         store64(0, add(frame, 24));
         used = 32;
       }
-      if eq(op, 3) { used = requests.append_unit(frame, used, a, b); }
+      if eq(op, 3) { used = requests.append_unit(frame, used, a, b, 0); }
       if eq(op, 4) { # start a generated source record
         let n = io.length(a);
         source_header = add(frame, used);
@@ -266,18 +265,23 @@ fn check(case_path, dir, frame, serial) {
         store64(add(load64(add(frame, 24)), 1), add(frame, 24));
       }
       if eq(op, 9) {
-        used = requests.adapters(frame, used, adapter);
+        used = requests.adapters(frame, used, adapter, 0);
         store64(sub(used, 16), add(frame, 8));
         drop io.write(stream, frame, used);
       }
       if eq(op, 10) { drop machine.shutdown(stream); }
       if eq(op, 31) { let plain = literal(serial, 0, a, 131072); drop io.write(stream, serial, plain); }
       if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
-      if bitor(eq(op, 12), eq(op, 25)) {
+      if bitor(bitor(eq(op, 12), eq(op, 25)), eq(op, 36)) {
         let output = process.spool();
         drop io.seek(stream, 0);
-        if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
-        else { drop machine.checked_boot(kernel, flash, stream, output); }
+        if eq(op, 36) {
+          drop checks.service(dir, kernel, flash, stream, output, serial, vector);
+          assertions = add(assertions, 1);
+        } else {
+          if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
+          else { drop machine.checked_boot(kernel, flash, stream, output); }
+        }
         drop io.seek(output, 0);
         let actual = io.read(output, serial, 8193);
         drop io.close(output);
@@ -290,9 +294,7 @@ fn check(case_path, dir, frame, serial) {
         stream = process.spool();
       }
       if bitor(eq(op, 13), eq(op, 23)) {
-        drop io.seek(stream, 0);
-        let size = io.read(stream, frame, 131072);
-        let result = machine.artifact(kernel, frame, size, serial);
+        let result = machine.artifact(kernel, stream, frame, serial);
         if eq(op, 13) {
           if eq(result, 0) { drop io.fatal(text.artifact_error(), case_path); }
           drop machine.save(in_dir(path, dir, a), add(serial, io.length(text.ready())), result, 0);
@@ -351,7 +353,7 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 29) { drop checks.rejected_file(dir, a, serial); }
       if eq(op, 30) { stack_check = 1; }
       if eq(op, 32) {
-        drop checks.export_image(kernel, stream, expected, expected_size, in_dir(path, dir, a), frame, serial);
+        drop checks.export_image(kernel, flash, stream, expected, expected_size, in_dir(path, dir, a), frame, serial);
         drop io.close(stream);
         stream = process.spool();
         expected_size = 0; assertions = add(assertions, 1);
@@ -365,6 +367,65 @@ fn check(case_path, dir, frame, serial) {
         assertions = add(assertions, 1);
       }
       if eq(op, 34) { drop checks.project(dir, a, b, load64(add(vector, 24))); assertions = add(assertions, 1); }
+      if eq(op, 37) { drop in_dir(path, dir, a); drop io.checked(os.mkdir(path), path); }
+      if eq(op, 38) {
+        let parent = dir;
+        if eq(io.equal(b, text.dash()), 0) { parent = in_dir(other, dir, b); }
+        drop in_dir(path, parent, load64(add(vector, 24)));
+        drop pair(1, a, path);
+        if eq(os.access(a), 0) {
+          let staged = io.checked(io.open(path, 0), path);
+          drop io.checked(os.chmod(staged, 493), path);
+          drop io.close(staged);
+        }
+      }
+      if eq(op, 39) {
+        # This case is a child process. Subsequent commands see only the staged release.
+        drop io.checked(os.chdir(dir), dir);
+        drop release.manifest(serial);
+        drop io.join(kernel, 1024, text.image(), text.empty());
+      }
+      if eq(op, 41) {
+        if bitor(source_header, eq(source_start, 0)) { drop io.fatal(text.case_error(), case_path); }
+        drop machine.save(in_dir(path, dir, a), add(frame, source_start), sub(used, source_start), 0);
+      }
+      if bitor(eq(op, 40), bitand(lt(41, op), lt(op, 46))) {
+        memory args 56;
+        let target = a;
+        if io.equal(a, text.dash()) {
+          target = text.macos();
+          if eq(os.native_profile(), 1) { target = text.linux(); }
+        }
+        drop release.native_args(args, target, b, load64(add(vector, 24)));
+        if bitor(eq(op, 43), eq(op, 45)) {
+          memory option 16;
+          store64(0x6d6572636e692d2d, option); store64(0x6c61746e65, add(option, 8));
+          drop process.put(args, 5, option);
+        }
+        let running = bitor(eq(op, 42), eq(op, 44));
+        if eq(op, 42) {
+          drop process.put(args, 1, text.run());
+          drop process.put(args, 2, a);
+        }
+        if eq(op, 44) { drop process.put(args, 0, a); }
+        let stdout = process.spool();
+        let stderr = process.spool();
+        let status = process.wait(process.spawn_fds(args, 0, stdout, stderr));
+        let wanted = 0;
+        if bitand(eq(op, 40), lt(0, expected_size)) { wanted = 2; }
+        if eq(op, 45) { wanted = 2; }
+        if eq(eq(status, wanted), 0) { drop io.fatal(text.case_error(), case_path); }
+        drop io.seek(stdout, 0);
+        let stdout_size = 0;
+        if running { stdout_size = expected_size; expected_size = 0; }
+        drop match(serial, io.read(stdout, serial, 8193), expected, stdout_size, case_path);
+        drop io.close(stdout);
+        drop io.seek(stderr, 0);
+        drop match(serial, io.read(stderr, serial, 8193), expected, expected_size, case_path);
+        drop io.close(stderr);
+        expected_size = 0;
+        assertions = add(assertions, 1);
+      }
     }
   }
   if bitor(eq(assertions, 0), bitor(stack_check, bitor(expected_size, source_header))) { drop io.fatal(text.case_error(), case_path); }

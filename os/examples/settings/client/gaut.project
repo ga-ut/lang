@@ -1,0 +1,4 @@
+[modules]
+app = app.gaut
+settings.receipt = receipt.gaut
+exchange = ../exchange.gaut

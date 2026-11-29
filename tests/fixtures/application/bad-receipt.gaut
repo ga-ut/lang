@@ -1,0 +1,7 @@
+# Check the status, version and value returned by the settings service.
+fn verify(version, value) {
+  let status = bitxor(exchange.status(), 1);
+  let revision = bitxor(exchange.version(), version);
+  let payload = bitxor(exchange.value(value), value);
+  return bitor(status, bitor(revision, payload));
+}

@@ -14,13 +14,12 @@ slash	/
 dot	.
 dash	-
 git	git
-modes	linux\t1 1 s L\ngaut-os\t2 1 s G\ngaut-child\t3 1 s -\ntest\t3 4 s -\ncell-owner\t3 7 s -\ncell-request\t3 8 s -\ncell-owner-v2\t3 9 s E\ncell-request-v2\t3 10 s E\ncell-approver\t3 11 s E\ncell-propose\t3 12 s E\ncell-apply\t3 13 s E\nsettings-owner\t3 16 s E\nsettings-write\t3 17 s E\nsettings-read\t3 18 s E\nshell\t3 14 l -\nfixed-point\t2 5 s G\nstore\t3 2 s -\nrun\t3 3 n -\nworkspace-test\t3 6 z -\nworkspace-fixed-point\t2 6 z -\nmacos\t4 1 s -\n
+modes	linux\t1 1 s L\ngaut-os\t2 1 s G\ngaut-child\t3 1 s -\ntest\t3 4 s -\ncell-owner\t3 7 s -\ncell-request\t3 8 s -\ncell-owner-v2\t3 9 s E\ncell-request-v2\t3 10 s E\ncell-approver\t3 11 s E\ncell-propose\t3 12 s E\ncell-apply\t3 13 s E\nsettings-owner\t3 16 s E\nsettings-write\t3 17 s E\nsettings-read\t3 18 s E\nshell\t3 14 l -\nfixed-point\t2 5 s G\nstore\t3 2 s -\nrun\t3 3 n -\nworkspace\t3 6 p -\nworkspace-test\t3 6 z -\nworkspace-fixed-point\t2 6 z -\nmacos\t4 1 s -\nworkspace-export\t2 15 z -\nincremental-build\t2 19 z -\n
 request_max	request exceeds the 131072-byte limit
 units_max	a request needs between 1 and 64 source units
 store_file	a stored source must be one file
 name_limit	a stored name needs between 1 and 64 bytes
 unknown_mode	unknown build profile
-gaut_glob	*.gaut
 suffix	.gaut
 linux_adapter	gaut/adapters/linux/platform.gaut
 os_adapter	gaut/adapters/gaut-os/platform.gaut
@@ -36,6 +35,7 @@ machine	-machine
 virt	virt,virtualization=off
 flash_machine	virt,virtualization=off,pflash1=workspace-flash
 flash_binding	-device\nloader,addr=0x47808100,data=1,data-len=4\n
+service_binding	-rtc\nclock=vm\n-device\nloader,addr=0x47808104,data=1,data-len=4\n
 flash_drive	-drive
 flash_file	if=none,id=workspace-flash,format=raw,cache=writethrough,file=
 board_args	-cpu\ncortex-a53\n-m\n128M\n-display\nnone\n-monitor\nnone\n-nic\nnone\n-no-reboot\n-kernel\n
@@ -64,6 +64,7 @@ resource_error	invalid host text resource
 request	request
 boot	boot
 requests_flag	--requests
+service_flag	--service
 build	build
 share	source-share
 run	run
@@ -78,7 +79,7 @@ children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
 usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\nsave-source\nrun-source\nincremental\nexecute\nincremental-reject\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
@@ -91,7 +92,7 @@ case_cmd	case
 idle_error	serial wait exceeded its CPU or shutdown bound
 idle_record	Idle QEMU CPU in centiseconds over two seconds: 	Significant space
 compiler_dir	gaut/compiler
-compiler_layout	compiler\nemitter\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
+compiler_layout	compiler\nemitter\nincremental\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
 work_test	workspace-test
 work_fixed	workspace-fixed-point
 unit_path	app.gaut
@@ -107,8 +108,7 @@ default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-case_arities	32322352112122243337221414112122443
-case_glob	*.case
+case_arities	323223521121222433372214141121224434241422424
 help	--help
 sums	dist/SHA256SUMS
 dist_prefix	dist/

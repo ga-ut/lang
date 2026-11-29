@@ -1,5 +1,5 @@
 program	image_bytes	used_bytes	instructions	evaluation_pushes	evaluation_pops
 constant	4096	188	17	1	1
-binary	4096	228	27	2	2
+binary	4096	212	23	1	1
 call	4096	236	29	2	2
-memory	4096	268	37	4	4
+memory	4096	220	25	1	1

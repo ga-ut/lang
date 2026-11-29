@@ -1,0 +1,5 @@
+fn main() {
+  let saved = setting.replace(exchange.state(), exchange.value());
+  drop exchange.reply(saved);
+  return 0;
+}

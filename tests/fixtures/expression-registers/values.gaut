@@ -1,0 +1,38 @@
+fn change(address, next) {
+  let previous = load64(address);
+  store64(next, address);
+  return previous;
+}
+
+fn choose(value, flag) {
+  let result = 0;
+  if flag { result = add(value, 3); }
+  else { result = sub(value, 2); }
+  return result;
+}
+
+fn weighted(a, b, c, d, e, f, g, h) {
+  return add(add(add(a, mul(b, 2)), add(mul(c, 3), mul(d, 4))),
+             add(add(mul(e, 5), mul(f, 6)), add(mul(g, 7), mul(h, 8))));
+}
+
+fn main() {
+  memory cell 8;
+  store64(5, cell);
+  # The left product is live across a write, two user calls and their branch.
+  let left = sub(mul(load64(cell), 10), choose(change(cell, 9), 1));
+  let right = choose(change(cell, 11), 0);
+  # Seven computed arguments remain live while the eighth is evaluated.
+  let wide = weighted(add(1, 1), add(1, 2), add(1, 3), add(1, 4),
+                      add(1, 5), add(1, 6), add(1, 7), add(1, 8));
+  # After one spill, noncommutative operations consume both stack and register operands.
+  let deep = sub(add(1, 1), sub(add(1, 2), sub(add(1, 3), sub(add(1, 4),
+             sub(add(1, 5), sub(add(1, 6), sub(add(1, 7), add(1, 8))))))));
+  let countdown = 3;
+  while countdown {
+    countdown = countdown;
+    countdown = sub(countdown, 1);
+  }
+  return bitor(bitor(bitxor(left, 42), bitxor(right, 7)),
+               bitor(bitxor(load64(cell), 11), bitor(bitxor(wide, 240), bitxor(deep, sub(0, 4)))));
+}

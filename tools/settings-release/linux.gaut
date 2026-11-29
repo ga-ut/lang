@@ -1,0 +1,2 @@
+fn lock(fd) { return io.syscall(32, fd, 6, 0, 0, 0, 0); }
+fn sync(fd) { return io.syscall(82, fd, 0, 0, 0, 0, 0); }

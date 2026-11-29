@@ -1,0 +1,4 @@
+[modules]
+app = app.gaut
+setting = setting.gaut
+exchange = ../exchange.gaut

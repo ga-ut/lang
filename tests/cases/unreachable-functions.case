@@ -1,4 +1,4 @@
-# Forward and backward calls survive dead-code removal. Unreachable errors and 129 forward sites reject.
+# Forward and backward calls survive dead-code removal. All pending call sites are resolved.
 begin	linux
 source	a_app
 line	fn main() { return sub(c_live.value(), 7); }
@@ -152,8 +152,8 @@ expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: received 4\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
-expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
-expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
 boot
 
 same	forward	forward-dead

@@ -2,6 +2,7 @@
 flash	workspace.flash
 request	store	gaut/compiler/compiler.gaut
 request	store	gaut/compiler/emitter.gaut
+request	store	gaut/compiler/incremental.gaut
 request	store	gaut/compiler/lexer.gaut
 request	store	gaut/compiler/parser.gaut
 request	store	gaut/compiler/request.gaut
@@ -12,10 +13,18 @@ request	store	gaut/compiler/symbols.gaut
 request	store	gaut/adapters/gaut-os/platform.gaut
 request	store	gaut/adapters/common/cell.gaut
 request	store	gaut/adapters/common/verification.gaut
+# Include an extra module beyond the compiler manifest.
+begin	store
+source	annotation
+line	fn revision() { return 1; }
+repeat	4096	\n
+end-source	4124
+emit
 shutdown
 expect	gaut-os: ready\n
 expect	gaut-os: stored compiler\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
+expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n
 expect	gaut-os: stored parser\ngaut-os: ready\n
 expect	gaut-os: stored request\ngaut-os: ready\n
@@ -26,6 +35,7 @@ expect	gaut-os: stored symbols\ngaut-os: ready\n
 expect	gaut-os: stored platform\ngaut-os: ready\n
 expect	gaut-os: stored cell\ngaut-os: ready\n
 expect	gaut-os: stored verification\ngaut-os: ready\n
+expect	gaut-os: stored annotation\ngaut-os: ready\n
 boot
 
 request	workspace-fixed-point	-

@@ -6,13 +6,195 @@ canonical primitive. A backend change is accepted only when an ordinary Gaut
 program demonstrates the need and the retained compiler still reaches the
 Gaut-native fixed point.
 
+## Native comparison with optimized C
+
+On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
+from Gaut `94c6cad` and Apple Clang 17.0.0 (`clang-1700.4.4.1`). Every build
+read the same regular file at runtime and wrote one little-endian 64-bit result.
+The integer kernel performs 50 million xorshift64 updates. The hash kernel
+computes FNV-1a 64 across 512 passes over 64 KiB (32 MiB in total).
+
+| Workload | Gaut | C `-O2` | C `-O3` | Gaut CPU time vs C `-O2` |
+| --- | ---: | ---: | ---: | ---: |
+| Integer | 78.92 ms | 78.74 ms | 78.68 ms | +0.22% |
+| Hash | 35.76 ms | 35.72 ms | 35.88 ms | +0.11% |
+
+The Gaut runner warmed each program once, then executed all six orders four
+times. The table gives median child user plus system CPU time across the 24
+runs of each build, including process startup and I/O. Percentages use the
+unrounded medians. Gaut finished ahead of C `-O2` in 9 of 24 integer rounds
+and 11 of 24 hash rounds. The middle half of same-round Gaut/C `-O2` time
+ratios spanned 0.991–1.011 for integer and 0.996–1.005 for hash.
+
+A second 24-round comparison used the previous Gaut compiler `a219762`,
+the current compiler and C `-O2` together. Their medians were 328.60, 78.03
+and 77.83 ms for integer, and 91.25, 36.27 and 36.26 ms for hash. The previous
+Gaut compiler's programs took 4.22× and 2.52× the CPU time of C respectively.
+All 288 timed invocations across both comparisons produced the expected eight
+bytes and exited successfully.
+
+The integer inner loop has 21 instructions in Gaut and five in C at both
+optimization levels. For example, Clang folds a shift into the corresponding
+`eor` instruction. The hash inner loop has 19 instructions in Gaut and six in
+C, with one input-byte load in each. The two C hash executables were identical
+byte for byte. Adding `-mcpu=native` to `-O3` also reproduced both measured
+`-O3` executables byte for byte. These timings describe the two scalar kernels
+on this CPU.
+
+To repeat the comparison, build the runner once as shown below. Save the C
+sources in the expandable section as `integer.c` and `hash.c`. For each
+workload substitute its name, input file and expected output file. Each row
+contains a round, a zero-based build index in argument order and child CPU
+microseconds. Passing two executables retains the 12-round alternating run.
+[Integer Gaut source](../tests/benchmarks/integer.gaut) · [Hash Gaut source](../tests/benchmarks/hash.gaut) · [Timing runner](../tests/benchmarks/timing/main.gaut)
+
+```sh
+./dist/gaut build tests/benchmarks/timing /tmp/gaut-timer macos
+./dist/gaut build tests/benchmarks/integer.gaut /tmp/integer-gaut macos
+clang -std=c11 -O2 -arch arm64 integer.c -o /tmp/integer-o2
+clang -std=c11 -O3 -arch arm64 integer.c -o /tmp/integer-o3
+/tmp/gaut-timer /tmp/integer-gaut /tmp/integer-o2 /tmp/integer-o3 integer.input integer.expected
+```
+
+<details>
+<summary>C reference sources</summary>
+
+`integer.c`
+
+```c
+#include <stdint.h>
+#include <unistd.h>
+
+int main(void) {
+    uint64_t word;
+    if (read(0, &word, sizeof(word)) != sizeof(word)) return 1;
+    for (uint64_t i = 0; i < 50000000; ++i) {
+        word ^= word << 13;
+        word ^= word >> 7;
+        word ^= word << 17;
+    }
+    return write(1, &word, sizeof(word)) != sizeof(word);
+}
+```
+
+`hash.c`
+
+```c
+#include <stdint.h>
+#include <unistd.h>
+
+int main(void) {
+    uint8_t data[65536];
+    if (read(0, data, sizeof(data)) != sizeof(data)) return 1;
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    for (unsigned pass = 0; pass < 512; ++pass) {
+        for (unsigned i = 0; i < sizeof(data); ++i) {
+            hash = (hash ^ data[i]) * UINT64_C(0x100000001b3);
+        }
+    }
+    return write(1, &hash, sizeof(hash)) != sizeof(hash);
+}
+```
+
+</details>
+
+## Expression operands in registers
+
+For an expression such as `add(left, right)`, the AArch64 emitter can name
+both operands' existing registers in the ADD instruction. A computed result
+stays in a temporary register for its next consumer. The same lowering handles
+arithmetic, comparisons, memory addresses and values, and conditions throughout
+every function. It uses six temporary registers (`x10` through `x15`).
+Overflow spills the pending values in argument order. Before user calls and
+platform effects, live values and arguments use the existing calling convention.
+An explicit load executes when its operand is evaluated, including when its
+result is discarded. Stores and platform effects execute in source order.
+
+On 2026-11-29 we compiled the same two ordinary Gaut programs with the retained
+compiler at `a219762` and the new emitter. An Apple M4 running macOS 26.5.2
+executed the resulting native arm64 programs. A Gaut runner warmed up each
+binary once, alternated the first build across 12 pairs and checked the exact
+eight output bytes on every run. Times are median child user plus system CPU
+time from `wait4`, including the program's startup and I/O.
+
+| Workload | CPU before | CPU after | Time saved | Speedup | Inner-loop instructions | Inner-loop stack accesses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| xorshift64, 50 million updates | 317.985 ms | 76.549 ms | 75.9% | 4.15× | 64 → 21 | 16 → 0 |
+| FNV-1a 64, 64 KiB × 512 passes | 89.593 ms | 35.228 ms | 60.7% | 2.54× | 44 → 19 | 10 → 0 |
+
+The counts cover one emitted inner loop, from condition through back edge.
+The hash loop retains its input-byte load on every iteration. The integer
+loop has no data loads or stores. The seed, input digest and output words are
+the same as in the earlier loop-local measurements below.
+
+To repeat a comparison, build each benchmark source once with each compiler,
+then run the following commands. Supply a binary input and its expected
+little-endian output word. Each output row gives the trial, build (0 before,
+1 after) and CPU microseconds. On AArch64 Linux use `dist/gaut-linux` and the
+`linux` target. [Timing runner](../tests/benchmarks/timing/main.gaut)
+
+```sh
+./dist/gaut build tests/benchmarks/timing /tmp/gaut-timer macos
+/tmp/gaut-timer ./before ./after ./input ./expected
+```
+
+`./dist/gaut run . test expression-registers` checks both branch paths, values
+live across nested calls, and expressions exceeding six registers. For 256
+inputs it also compares nested calls and overlapping byte, 32-bit and 64-bit
+accesses with the same operations sequenced into separate statements. The
+same case boots a PL011 program using two different branches, including a
+platform write inside an expression. In separate paced boots, both compilers'
+images read four data bytes, wrote eight, and produced `AazaBbyb`. Their
+device-register traces matched after collapsing consecutive identical status
+polls. [Regression case](../tests/cases/expression-registers.case)
+
+## Loop-local register allocation
+
+The AArch64 backend counts scalar reads and assignments in each function's
+`while` conditions and bodies. An access contributes its lexical loop depth.
+Up to four locals or parameters with positive weights keep their values in
+`x25` through `x28` throughout the function. Ties follow declaration order.
+On entry and return, each selected register exchanges values with its original
+frame word. This preserves callers across nested calls and retains the frame's
+contents across a skipped initializer. Other scalars use their usual slots.
+Explicit loads, stores and platform calls still execute in source order.
+
+On 2026-11-29 the same Apple M4 running macOS 26.5.2 executed arm64 Mach-O
+programs built with baseline `8e02faa` and the loop allocator. Each executable
+ran once to warm up, then 12 times per workload, alternating which build ran
+first. Every invocation read the same input and wrote the expected eight bytes.
+CPU is the median child user plus system time from `wait4`. Wall time includes
+startup, input, output and exit.
+
+| Workload | CPU before → after | CPU time saved | Wall before → after | Inner-loop scalar loads/stores | All inner-loop loads/stores |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| xorshift64, 50 million updates | 935.018 → 625.287 ms | 33.1% | 1124.979 → 757.746 ms | 12 → 0 | 28 → 16 |
+| FNV-1a 64, 64 KiB × 512 passes | 255.417 → 223.076 ms | 12.7% | 297.286 → 257.975 ms | 6 → 0 | 17 → 11 |
+
+The inner-loop totals are static instructions from condition through back edge.
+The integer loop has 64 instructions in both builds, including 16 evaluation-stack
+accesses. The hash loop has 44, including ten evaluation-stack accesses and one
+input-byte load. The integer seed was `0x7ad8db373fb1a20d` and the result was
+`0x0596f8ed643d42a2`. The hash input had SHA-256
+`65503d0b8552601f8eb9ff8ed6c99c69c8d180712ddbb1ecf00d64f1e59b01c4`
+and produced `0xe64f545bf9cfaf25`. Both programs accept binary input on stdin
+and write a little-endian word on stdout. [Integer source](../tests/benchmarks/integer.gaut) · [Hash source](../tests/benchmarks/hash.gaut)
+
+`./dist/gaut run . test loop-registers` checks nested calls and loops, register
+pressure, a skipped loop, scalar slot 255, a generated loop with no scalar-frame
+accesses, and ordered reads and writes on the QEMU virt PL011. In a separate
+handshake, the host waited for each empty-FIFO poll before supplying one byte.
+Both images issued the same four data-register reads and eight writes, produced
+`AazaBbyb`, and powered down. Only the number of repeated empty-status polls
+varied with host timing. [Regression case](../tests/cases/loop-registers.case) · [UART source](../tests/fixtures/loop-registers/uart.gaut)
+
 ## Deterministic code-generation baseline
 
 `tests/cases/codegen-baseline.case` builds four small programs with the selected Gaut OS
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
-evaluation-stack counts. The shell compares the rows against `EXPECTED.tsv`.
+evaluation-stack counts. The Gaut test driver compares the rows against `EXPECTED.tsv`.
 The direct-expression test uses the same Gaut program to check that pushes
 are below 43 and pops are below 46. [Gaut measurement source](../tests/support/codegen_metrics.gaut)
 
@@ -24,9 +206,9 @@ artifacts without charging unused adapter code.
 | program | image bytes | used bytes | instructions | pushes | pops |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | constant | 4096 | 188 | 17 | 1 | 1 |
-| binary | 4096 | 228 | 27 | 2 | 2 |
+| binary | 4096 | 212 | 23 | 1 | 1 |
 | call | 4096 | 236 | 29 | 2 | 2 |
-| memory | 4096 | 268 | 37 | 4 | 4 |
+| memory | 4096 | 220 | 25 | 1 | 1 |
 
 The persistent workspace gate added two ordinary hosted `platform` stubs to
 every Linux-profile image. This deliberately moved each fixture by 88 used
@@ -43,19 +225,16 @@ Direct expression lowering changed the complete-image baseline as follows:
 | call | 312 | 78 | 20 | 20 |
 | memory | 312 | 78 | 20 | 20 |
 
-The emitter defers at most one constant, local load, or computed result. A
-consumer can take that value directly from `x0`, moving it to `x1` for the top
-binary operand. If another value must be retained, the older value uses the
-existing evaluation stack. User calls flush the pending value before the
-existing calling convention, and ordered memory and platform effects keep
-their source order. No Gaut source syntax or value semantics changed.
+The first direct-expression emitter deferred one constant, local load or
+computed result. It kept the top value in `x0` and saved older values on the
+evaluation stack. The six-register emitter above supersedes this layout.
 
 These values are characterization results, not performance targets. A backend
 optimization should normally reduce one or more values. Any intentional change
 updates `tests/fixtures/codegen-baseline/EXPECTED.tsv` only after the generated
 programs run correctly and the compiler passes fixed-point verification. Local
-slot lifetime reuse is now complete. Later code-generation candidates are
-register allocation and measured call-site inlining.
+slot lifetime reuse and loop-local register allocation are now implemented.
+Measured call-site inlining remains a candidate.
 
 The lowercase hexadecimal-literal lexer gate did not change any of the four
 generated-program rows above. It increased the retained freestanding compiler
@@ -105,8 +284,8 @@ one 4096-byte padding page: the retained freestanding image moves from 81920 to
 `tests/cases/unreachable-functions.case` proves byte-identical Linux images with an
 unused function inserted before both forward and backward cross-module calls.
 The moved backward callee includes `while` and `if` control flow, both directions
-execute under profile 3, and a 256-function reachable chain exercises the queue
-boundary. Unresolved calls and call cycles inside unreachable functions still
+execute under profile 3, and a 256-function reachable chain exercises the queue.
+Unresolved calls and call cycles inside unreachable functions still
 reject before a following passing request.
 
 Staged emission removes the remaining temporary output cost of unreachable
@@ -120,12 +299,12 @@ bases to be known before bytes are written.
 `tests/cases/staged-emission.case` records the deterministic boundary without host
 timing:
 
-| fixture | source bytes | functions | statements | result/image bytes |
+| fixture | source bytes | functions | repeated calls | image bytes |
 | --- | ---: | ---: | ---: | ---: |
 | clean `main` | 24 | 1 | 0 | 4096 |
-| large unreachable, two modules | 105890 | 2 | 5040 unreachable | 4096 |
-| reachable at limit | 105845 | 1 | 5039 reachable | 4096 |
-| reachable over limit | 105866 | 1 | 5040 reachable | rejected |
+| large unreachable, two modules | 76502 | 3 | 5458 unreachable | 4096 |
+| reachable at limit (child profile) | 76464 | 2 | 5457 reachable | 262144 |
+| reachable over limit (child profile) | 76478 | 2 | 5458 reachable | rejected |
 
 The large unreachable image is byte-identical to the clean image. Invalid
 unreachable calls and cycles still reject during analysis, and a rejected
@@ -173,28 +352,30 @@ The supervisor stores one 32-byte approval record. The retained OS compiler
 with approval and the text shell occupies 106496 bytes. The static Linux
 compiler occupies 90112 bytes.
 
-The expanded compiler exceeded the old 64-entry forward-call table. The
-analysis pass now keeps a source address, a 32-bit name length and 32 bits of
-call metadata per pending site. Final layout supplies branch addresses. The
-same 2048 bytes now hold 128 pending calls. `tests/cases/unreachable-functions.case`
-executes 128 forward calls, rejects a 129th and runs a following valid request.
+Earlier releases held 128 pending calls in 2048 bytes. The current compiler
+uses a 4 MiB arena shared by function records, deferred call sites, distinct
+call edges and a traversal queue. A 64-function block occupies 5120 bytes,
+including the 32-byte symbol and 48 bytes of per-function analysis data.
+Each deferred site uses 32 bytes and each distinct edge uses 16 bytes.
+The name table uses 1024 buckets with collision chains and full name comparisons.
+`tests/cases/unreachable-functions.case` executes both 128 and 129 forward calls.
 
-`tests/cases/capacity-baseline.case` verifies both sides of the current fixed bounds:
+`tests/cases/capacity-baseline.case` verifies these capacities:
 
 - a 131072-byte request is accepted and the next byte is rejected;
 - 64 named source units are accepted and 65 are rejected by request framing;
-- 256 functions are accepted and 257 are rejected by the Gaut compiler;
+- programs on both sides of the old 256-function limit execute successfully;
 - a two-function active call chain can consume 256 locals in each function,
   while one more active slot is rejected;
 - three mutually non-overlapping functions can declare 600 total locals and
   reuse a 200-slot range;
 - 917504 fixed-memory bytes are accepted and 917505 are rejected; and
-- 5039 retained nested-expression statements fit below the 262144-byte rounded
-  image boundary, while the 5040th is rejected.
+- 5457 calls to an ordinary three-argument function fit in a 262144-byte
+  child image, while a 5458th call exceeds the limit.
 
 The last boundary is now a final-image limit. Complete validation still visits
 unreachable source, but only reachable functions consume the 262144-byte output
-workspace. The staged fixture crosses the former temporary boundary with 5040
+workspace. The staged fixture crosses that boundary with 5458
 unreachable statements while retaining a 4096-byte image.
 
 Every guest-side rejection is followed by a valid Gaut test in the same boot.
@@ -206,7 +387,6 @@ buffer, and 1 MiB runtime arena. They are not Gaut grammar or value semantics.
 Increasing them requires a platform memory-layout change and the same boundary,
 isolation, fixed-point, and boot tests; it does not require new source syntax.
 
-Host-side C output is not a conformance dependency. A later comparative suite
-may record C compiler results for engineering decisions, but Gaut's retained
-build and pass/fail path must continue to work without C, LLVM, an assembler,
-or a linker.
+Report the optimized C control alongside changes to these two native benchmark
+results. The C build is an optional measurement on the host. The retained Gaut
+compiler and conformance suites use their existing Gaut build paths.

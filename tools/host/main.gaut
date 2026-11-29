@@ -16,7 +16,7 @@ fn main() {
   }
   if io.equal(command, text.request()) {
     drop require(argc, 5);
-    let size = requests.encode(frame, io.arg(2), io.arg(3));
+    let size = requests.encode(frame, io.arg(2), io.arg(3), 0);
     drop machine.save(io.arg(4), frame, size, 0);
     ok = 1;
   }
@@ -28,24 +28,28 @@ fn main() {
   if io.equal(command, text.boot()) {
     let input = 0;
     let flash = io.env(text.flash_env());
-    if eq(argc, 3) {
+    let service = io.equal(io.arg(2), text.service_flag());
+    if bitand(eq(argc, 3), eq(service, 0)) {
       if eq(io.equal(io.arg(2), text.dash()), 0) { input = io.checked(io.open(io.arg(2), 0), io.arg(2)); }
     } else {
-      if bitor(lt(argc, 6), bitand(argc, 1)) { drop io.fatal(text.args_error(), text.boot()); }
-      if eq(io.equal(io.arg(2), text.requests_flag()), 0) { drop io.fatal(text.args_error(), text.boot()); }
+      if bitor(lt(argc, 4), bitand(argc, 1)) { drop io.fatal(text.args_error(), text.boot()); }
+      if eq(service, 0) {
+        if bitor(lt(argc, 6), eq(io.equal(io.arg(2), text.requests_flag()), 0)) { drop io.fatal(text.args_error(), text.boot()); }
+      }
       flash = io.arg(3);
       if eq(load8(flash), 0) { drop io.fatal(text.args_error(), text.boot()); }
-      input = process.spool();
-      let i = 4;
-      while lt(i, argc) {
-        let n = requests.encode(frame, io.arg(i), io.arg(add(i, 1)));
-        drop io.write(input, frame, n);
-        i = add(i, 2);
+      if lt(4, argc) {
+        input = process.spool();
+        let i = 4;
+        while lt(i, argc) {
+          drop requests.encode(frame, io.arg(i), io.arg(add(i, 1)), input);
+          i = add(i, 2);
+        }
+        drop machine.shutdown(input);
+        drop io.seek(input, 0);
       }
-      drop machine.shutdown(input);
-      drop io.seek(input, 0);
     }
-    drop machine.boot(machine.image(), flash, input, 1);
+    drop machine.boot(machine.image(), flash, input, 1, service);
     if input { drop io.close(input); }
     ok = 1;
   }

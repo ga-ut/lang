@@ -1,5 +1,316 @@
 Gaut verification
-2026-11-29
+2026-11-30
+
+Function workspace (2026-11-30)
+
+The 2bfc850 macOS compiler accepted a 256-function control returning 42
+and rejected both the 257-function and the 300-function controls. The new
+native compilers executed the 300-function control with exit status 42.
+Its 257th declaration, app.ask (ID 256), calls math.answer (ID 299).
+The guest passed a child test returning sub(ask(), 42). The previous and
+new compilers produced identical 256-function control images for macOS,
+Linux, Gaut OS and the isolated child profile.
+
+tests/cases/function-workspace.case stages an external project containing
+257 app, 43 math, 800 parts and one leaf functions. All 1101 are reachable.
+Changing only leaf.value from 42 to 47 kept the emitted size of that body.
+The macOS, Linux and Gaut OS compilers each reported reuse app, reuse math,
+reuse parts, compile leaf. They each produced a byte-for-byte match with
+an independent full build. The edited artifacts were:
+
+  Apple Silicon macOS Mach-O  69905  79ca4b012e6ae8b38481e63c43fcd14e8f1e610a91aa0d5b47c734acb1fc84f0
+  AArch64 Linux ELF           49152  79845a383403faa39b2ee5b88c67ac0848110d83fb0dba6b7bd3d95972784079
+  Gaut OS boot image          49152  048771a6c622a724cfd0b8a8c2f12916d94845d17710b4434b1c0a13b9da08ec
+
+Both native hosts executed the apps. Gaut OS retained the source records
+and cache across boots, exported full and incremental images independently,
+and both the original and edited freestanding apps booted, printed 42 and
+47 respectively, and powered off. In a separate capacity check, a project
+with 51201 declarations exhausted the 4 MiB workspace. macOS preserved the
+previous executable and cache. The guest reported the module, returned to
+ready, passed a following valid request in the same boot and shut down.
+Adding an unused declaration to math shifted the IDs of the subsequent
+modules and still let parts and leaf reuse their code. A changed signature
+reported the original call in app.gaut at line 524, column 19.
+
+The previous retained guest built the new freestanding compiler from the
+stored module sources. Booting that image and then its successor reproduced
+all 114688 bytes in two following generations. The retained image and
+both following exports had SHA-256
+194bd3ec5e1ad8b8c4cfb80d16c494ae45773d599ab5313e170301b2604a0261.
+The in-guest fixed-point case also handed control to the generated compiler
+and compared the sizes and all bytes inside QEMU. Verification ran on
+macOS 26.5.2 and AArch64 Linux 6.12.115. The four build profiles reproduced
+their retained artifacts and the SHA-256 manifest matched. Both hosts passed
+all 36 cases. The guests requested shutdown, the emulators exited zero and
+the final process check found no remaining AArch64 QEMU process.
+
+Incremental module builds (2026-11-30)
+
+The external four-module fixture has app call view and independent, and
+view call seed. tests/cases/incremental-build.case stages the project and
+retained release outside the compiler checkout.
+
+  Edit or build                       Recompiled           Reused
+  Cold                                all four             none
+  No change                           none                 all four
+  seed returns 7 instead of 2          seed                 app, view, independent
+  seed returns add(3, 4) instead of 7  app, seed            view, independent
+
+The longer seed moves independent and changes the branch from app to
+independent. For the 2-to-7 edit, the incremental and separate clean
+builds had the following identical sizes and SHA-256 values.
+
+  macOS arm64 Mach-O    37073  5ff09cb9febe2d01bff3b3fef3eb3fdde73211210b678ef2e96cb745983b1cf0
+  Linux AArch64 ELF      4096  18af4b8ab4d1c68567f62635d1e9d4880a5aa856dd92ce055ac800b80db02f74
+  Gaut OS boot image     4096  0993ba0a2086849b11ce8847ed9ad6a14194ae999152d76601185657d1f361b2
+
+The native compilers ran on Apple Silicon macOS 26.5.2 and in AArch64
+Linux 6.12.115. Each environment used its native compiler for both builds
+and ran the resulting application. The Gaut OS compiler exported the
+comparison images in separate networkless QEMU boots. Booting its incremental freestanding image printed
+8 and requested shutdown. Selecting the Gaut OS profile on both native hosts
+also reproduced the guest's incremental and clean 4096-byte image.
+The unchanged, same-size and longer-code cases
+each compared the complete artifacts, including native container metadata.
+
+Changing seed's argument count identified view.gaut:1:21 in the unchanged
+caller. Restoring the source reused the previous objects. A truncated native
+cache and a damaged guest flash cache led to a full rebuild. Separate native
+checks covered changed fixed-memory offsets, reachability, a reordered
+manifest, an equal-length text-resource edit, a compiler change and a
+4445000-byte input exceeding the cache budget.
+
+The previous resident compiler built the new image from source. Booting that
+image and then its successor reproduced all 114688 bytes in two following
+generations. All three exported images had SHA-256
+e63daba9a0c9894e35c5aefa14d9ed92964e63568b55a2d96bcd0f781c5d173f.
+The new guest also compiled all 13 compiler modules incrementally, rebooted
+on the same flash, and reused all 13 to reproduce the identical image.
+
+Both complete native release runs reproduced all four retained artifacts and
+passed all 35 cases. Overlapping VM runs had failed the service availability
+check. Sequential qualification passed with its original timing limits.
+The guest requested poweroff, the emulators exited zero and no AArch64 QEMU
+process remained. All four dist/SHA256SUMS entries matched.
+
+Module-at-a-time project input (2026-11-30)
+
+1. An external eight-module application contained 133016 bytes of selected
+   Gaut source. Five 26506-byte files contributed 2000 reachable arithmetic
+   statements. The ef7e59c native compiler rejected the fifth arithmetic
+   file. Its resident image also rejected the complete stored workspace.
+2. The retained native compilers ran the project on Apple M4 macOS 26.5.2
+   and AArch64 Linux 6.12.115. The Gaut OS resident compiler received named
+   modules over PL011 and ran the child. All three printed 42, then 47 after
+   the same one-file edit. The build also ignored a stored, unlisted invalid
+   module and rejected a selection with a stale source fingerprint.
+3. A bad forward call after 128 KiB reported route.gaut:3:10, module
+   pipeline, seed.initial, expected 0, got 1. The native rejection preserved
+   the published child. Repairing just route.gaut reproduced all 36864 child
+   bytes on both hosts. SHA-256 of the repaired child was
+   9a64e3c99cbf03f66d010fc6cb7b0dddcdc0aa248addf61eb21df7b273d3efa8.
+   The guest diagnosed the same call and ran the repair in the same boot.
+4. The previously retained resident image built the new compiler over serial.
+   Two following QEMU generations matched every byte. A separate 133470-byte
+   compiler workspace used 13 flash records. Its guest fixed-point check
+   passed after reboot. Independently exporting the first image, booting it
+   to export its successor, and repeating with that successor reproduced the
+   retained 102400 bytes in all three exports. SHA-256 of each image was
+   6333f3bb86d25593a4ad655acb81264d619bc440273f64561032aa2ca1b5eef6.
+5. Native and resident builds matched for the freestanding compiler and
+   framed Linux ELF. The same external application built in all four profiles.
+   Its freestanding image booted and printed 47 before guest shutdown.
+   Each native host passed all 34 release cases and reproduced the four
+   retained artifacts. The Linux compiler and nested reference-machine tests
+   ran inside an AArch64 Linux VM. Both machines used QEMU without a network
+   device. The Linux guest powered down, QEMU exited zero and no reference
+   emulator process remained. All four dist/SHA256SUMS entries verified.
+
+Reproduce the external project with `dist/gaut run . test large-project`.
+The persistent guest check is `dist/gaut run . test persistent-self-host-workspace-qemu`.
+On AArch64 Linux, select `dist/gaut-linux` for both commands.
+
+Expression operands in registers (2026-11-29)
+
+1. The AArch64 emitter keeps up to six pending expression operands, reads
+   promoted scalars directly and spills into the existing calling convention.
+   The independent sum-loop code check returned 0 with a219762 and 1 with
+   the new compiler. It requires a two-register ADD and zero loop accesses
+   to the scalar frame and evaluation stack.
+2. The retained a219762 OS image received the 129121-byte compiler request
+   over serial in networkless QEMU. Its bridge built the first optimized
+   image. Two following guest generations reproduced all 102400 bytes,
+   SHA-256 c8555de9277fa8ab99c73f336bff3dff4b4dabb3c9b910f0b312142d456c6156.
+   Native and resident builds matched for the freestanding image and the
+   77824-byte framed ELF. Two optimized native macOS generations matched.
+   All four retained artifact checksums passed.
+3. All 33 cases passed on Apple Silicon macOS and in a shell-free AArch64
+   Linux guest. Both verified all four profiles, resident children, recovery,
+   and persistent self-hosting. Each serial-wait check used zero QEMU CPU
+   centiseconds over two seconds. The guests requested shutdown, both
+   verifiers exited zero, and no Gaut QEMU process remained.
+4. Nested calls, both branch arms, eight computed arguments and a deep
+   subtraction exercised live values, spills and reloads. On 256 inputs,
+   grouped and separately sequenced expressions using overlapping 8-, 32-
+   and 64-bit memory accesses agreed on the return word and final memory.
+   In separate QEMU boots, each input byte followed an empty PL011 FIFO
+   poll. Both compilers' images issued the same four data reads and eight
+   writes in order and printed AazaBbyb before clean shutdown. The entire
+   register trace agreed after collapsing successive identical status polls.
+5. Warm-up plus 12 alternating pairs per benchmark on an Apple M4 checked
+   every output. Median child CPU time in milliseconds was 317.985 -> 76.549
+   for xorshift64 and 89.593 -> 35.228 for FNV-1a. The inner loops changed
+   from 64 -> 21 and 44 -> 19 instructions. Evaluation-stack accesses fell
+   from 16 and 10 to zero. The hash input-byte load remained. Zero and
+   alternative inputs and short-read exit statuses also agreed. A Gaut
+   timing runner collected the native measurements and ran a Linux smoke
+   test in the shell-free guest. See docs/PERFORMANCE.md for the protocol.
+
+Loop-local register allocation (2026-11-29)
+
+1. The retained compiler from 8e02faa received the 130596-byte compiler
+   request over serial in networkless QEMU. Its bridge image built the first
+   optimized generation. Two following guest generations reproduced all
+   139264 bytes, SHA-256
+   333cf84e217645ddef91e286d8d5dff135e05c254775b8e228a3356a3e70a4b4.
+   The native compiler emitted the same freestanding image and the same
+   106496-byte framed Linux ELF as the resident compiler. Two successive
+   native macOS builds also matched. All four dist checksums passed.
+2. The reference verifier passed all 32 cases on Apple Silicon macOS and
+   inside a shell-free AArch64 Linux guest, including all four build
+   profiles, the two resident children and persistent self-hosting. Both
+   serial-wait checks measured zero CPU centiseconds over two seconds.
+   Both verifiers exited zero, the outer Linux guest powered off, and no
+   Gaut QEMU process remained.
+3. The loop-registers case exercised nested calls and loops, conditional
+   assignment, scalar spills, a zero-trip loop and local slot 255. The old
+   compiler returned 0 on the register-code check. The new compiler
+   returned 1. The four non-loop code-generation baselines still matched.
+4. In independent before/after QEMU boots, paced serial input followed
+   an observed PL011 empty-FIFO poll at each of four reads. Both traces
+   contained the same ordered register events after collapsing repeated
+   identical status polls, including four data reads and eight writes.
+   Both printed AazaBbyb and requested shutdown with QEMU exit zero.
+5. Twelve alternating native trials per workload and compiler returned the
+   same reference words every time. docs/PERFORMANCE.md records the CPU
+   and wall medians and the instruction counts for both loops.
+
+Installed settings release and rollback (2026-11-29)
+
+1. Clean checkouts of 5749572 and 2a46fbd ran the full reference verifier
+   on Apple Silicon macOS 26.5.2. All 30 previous and 31 upgrade cases
+   passed, including two following byte-identical resident compiler
+   generations. Each checkout reproduced all four retained artifacts.
+   The freestanding kernels were independently rebuilt for the two
+   packages and matched their respective dist/gaut-os.img. The owner
+   and client each built as a 4096-byte child on both revisions.
+2. Two independent macOS builds of each package reproduced its manifest.
+   A Gaut operator installed the previous package outside the compiler
+   checkout, booted the bounded service and ran the supplied client.
+   New flash read 0 at version 1. The approved write returned 7 at
+   version 2. Switching to the upgrade, replaying ID 1 and restoring
+   the previous release all returned 7 at version 2 on that same disk.
+   The entire flash kept SHA-256
+   d5cb0b69d801e84145cc4ecd2460e86e2f96f13ae76236905874427e3fbade25.
+3. On a separate target the upgrade wrote 9 at version 3. The previous
+   release read it before reinstalling the cells and replayed the same
+   receipt at version 3. A networkless AArch64 Linux 6.12.115 guest
+   independently packaged both releases with its native driver and
+   passed the same public install, upgrade and rollback check with
+   QEMU 10.0.0. The Linux guest powered down and the outer QEMU exited zero.
+4. A damaged input package, reinitialization of a populated target, and
+   a switch during a live serial session were rejected on macOS. Retrying
+   a partial staged install succeeded. A missing or short flash prevented
+   boot or activation. Selecting a known good release after damage to
+   the active pointer recovered the original value from the original flash.
+5. In 20 measured cold boots per release on macOS QEMU 11.1.0, the maxima
+   across both releases were 50.71 ms to read, 60.12 ms for an approved
+   write, 29.77 ms to retry and 103.64 ms to start and read recovered
+   state. Peak emulator RSS was 48.00 MiB with 128 MiB configured guest
+   RAM. All 40 guests requested shutdown and exited zero. The manifests
+   are in releases/settings and the procedure, limits and per-release
+   observations are in docs/SETTINGS-RELEASE.md.
+6. A clean checkout of the operator implementation at 702eb18 reproduced
+   both native operator binaries byte for byte, passed all 31 reference
+   cases and passed the cross-release check again. The installed macOS
+   operator matched that build. No AArch64 QEMU process remained.
+
+External settings application (2026-11-29)
+
+1. A directory outside the checkout used copied release binaries, their
+   SHA-256 pins, the exchange adapter and ordinary application sources.
+   The multi-module owner and client each built a 4096-byte child image.
+   The previous compiler returned only "gaut: invalid source" for a bad
+   call in the receipt helper. With the new release the same build exited
+   2, wrote zero stdout bytes and preserved the last good image. Its stderr
+   identified the call at the start of its qualified name.
+   client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exchange.value (expected 0, got 1)
+2. Two boots from that directory used identical owner, approver, write and
+   read commands and the same flash. With the faulty helper the guest rejected
+   the write and read value 0 at version 1. Restoring only exchange.value()
+   rebuilt the original client bytes. All four guest verdicts then passed
+   and the read returned value 7 at version 2. Both transcripts matched in
+   full and both emulators shut down with status zero.
+3. The regression also checks a missing forward callee, a primitive arity
+   error, and a manifest that omits an invalid file in the project directory.
+   Additional native checks covered nested calls with an empty argument list
+   in both declaration orders, CRLF, a tab, a path containing a space, and
+   an absolute source in a forwarded project. The exported child frame had
+   exactly the three declared module names and their original source bytes.
+4. The previous retained OS compiler accepted the 130808-byte source request
+   over serial. Its result and the next two QEMU-built generations were
+   identical 135168-byte images, SHA-256
+   1ecfbb06d609b31779d51fa156c3619fbe8d19b535541543f693001f15f09731.
+   Resident and native builds also agreed on the 102400-byte framed Linux
+   compiler. The native macOS compiler reproduced itself through two more
+   identical builds and passed strict signature verification.
+5. Apple Silicon macOS 26.5.2 and a networkless AArch64 Linux 6.12.115 guest
+   each reproduced all four retained artifacts and passed all 31 cases across
+   four build profiles. Shell execution was denied for the macOS run and the
+   Linux test root contained no shell. QEMU 11.1.0 on macOS and 10.0.0 on
+   Linux both passed the external project test. The Linux guest powered down,
+   the emulator exited zero, and no AArch64 QEMU process remained.
+
+Bounded settings service (2026-11-29)
+
+1. With the preceding image, an incomplete header and a non-returning cell
+   each blocked for more than 2.8 seconds. A cell calling host.exit(0)
+   powered off the machine before a following client could run.
+2. The service acceptance program queued a healthy writer after a sender
+   printed its start marker and before its failure verdict. The guest
+   retired the stalled sender and processed the queued request in one boot.
+   On the public service CLI a settings read sent while that cell was
+   running returned value 7 at version 2 after 1029 ms.
+   Separate cases in that boot stalled the owner, approver and reply
+   recipient. A failed owner could not publish private state. Retrying a
+   committed write after a failed recipient returned the original receipt.
+   Application exits with status 0 and 2 both left the service available.
+3. With three separate Unix-socket disconnects on the reference UART,
+   elapsed times to a new ready marker were 2006 ms for a partial header,
+   2005 ms for a partial body and 2005 ms for an interrupted oversized
+   frame. All three replacement connections read value 7 at version 2.
+   Idle QEMU CPU was 0 centiseconds over two seconds, and 0 in each
+   450 ms partial-input sample. A non-returning cell produced its failure
+   and ready marker in 1009 ms. A replacement write, retry and read took
+   19, 15 and 25 ms respectively and left value 9 at version 3. These are
+   host observations on Apple Silicon. The guest requested shutdown.
+4. The preceding retained compiler received a 130500-byte source request
+   over serial. Its bootstrap image produced three following byte-identical
+   135168-byte resident images, each booted to compile the next artifact.
+   SHA-256 0f3d31ac79fc9e720c819e6a802ed7be071ef73d646e61c76998912f0ffe4f8f.
+   The last resident and the native compiler independently reproduced the
+   102400-byte framed Linux compiler. The native compilers reproduced their
+   own artifacts and all four retained files passed dist/SHA256SUMS.
+5. Apple Silicon macOS 26.5.2 and a networkless AArch64 Linux 6.12.115
+   guest ran all 30 cases across four build profiles with QEMU 11.1.0
+   and 10.0.0 respectively. The development-console and power-cut cases
+   remained in the suite. Shell execution was denied on macOS and the
+   Linux guest contained no shell. Both hosts ran the public service CLI.
+   The new service also recovered a flash written by the preceding release
+   and replayed its latest request before reinstalling any cells. Every
+   recovery boot requested shutdown and exited zero. No Gaut QEMU process
+   remained after verification.
 
 Durable settings release (2026-11-29)
 

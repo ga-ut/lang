@@ -1,0 +1,34 @@
+fn advance(value, count) {
+  let i = 0;
+  while lt(i, count) {
+    value = add(value, i);
+    i = add(i, 1);
+  }
+  return value;
+}
+
+fn exercise(limit) {
+  let i = 0;
+  let first = 11;
+  let second = 22;
+  let third = 33;
+  let fourth = 44;
+  let fifth = 55;
+  while lt(i, limit) {
+    let j = 0;
+    while lt(j, 2) {
+      if bitand(add(i, j), 1) { first = advance(first, 3); }
+      else { second = add(second, first); }
+      third = add(third, j);
+      fourth = add(fourth, i);
+      fifth = add(fifth, 1);
+      j = add(j, 1);
+    }
+    i = add(i, 1);
+  }
+  return add(add(first, mul(second, 3)), add(mul(third, 5), add(mul(fourth, 7), mul(fifth, 11))));
+}
+
+fn main() {
+  return bitor(bitxor(exercise(4), 1563), bitor(bitxor(exercise(0), 1155), bitxor(exercise(1), 1218)));
+}

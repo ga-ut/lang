@@ -1,0 +1,7 @@
+fn main() {
+  memory out 2;
+  store8(add(48, add(view.value(), independent.value())), out);
+  store8(10, add(out, 1));
+  drop host.write(1, out, 2);
+  return 0;
+}

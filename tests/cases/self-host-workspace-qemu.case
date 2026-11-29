@@ -1,6 +1,7 @@
 # Store the complete compiler once and submit two workspace fixed-point requests in the same boot.
 request	store	gaut/compiler/compiler.gaut
 request	store	gaut/compiler/emitter.gaut
+request	store	gaut/compiler/incremental.gaut
 request	store	gaut/compiler/lexer.gaut
 request	store	gaut/compiler/parser.gaut
 request	store	gaut/compiler/request.gaut
@@ -17,6 +18,7 @@ shutdown
 expect	gaut-os: ready\n
 expect	gaut-os: stored compiler\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
+expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n
 expect	gaut-os: stored parser\ngaut-os: ready\n
 expect	gaut-os: stored request\ngaut-os: ready\n

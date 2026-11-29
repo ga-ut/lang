@@ -1,0 +1,20 @@
+fn main() {
+  memory data 65536;
+  memory out 8;
+  let status = 1;
+  if eq(host.read(0, data, 65536), 65536) {
+    let hash = 0xcbf29ce484222325;
+    let pass = 0;
+    while lt(pass, 512) {
+      let i = 0;
+      while lt(i, 65536) {
+        hash = mul(bitxor(hash, load8(add(data, i))), 0x100000001b3);
+        i = add(i, 1);
+      }
+      pass = add(pass, 1);
+    }
+    store64(hash, out);
+    status = bitxor(host.write(1, out, 8), 8);
+  }
+  return status;
+}

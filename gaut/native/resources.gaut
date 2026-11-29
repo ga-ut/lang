@@ -43,13 +43,10 @@ fn accessor(out, name, n, offset, profile) {
   return literal(out, 0xa7d203b29, 5);
 }
 
-fn unit(frame, used, path, blob, blob_size) {
+fn unit(out, path, blob, blob_size, profile) {
   memory table 16385;
   let size = files.read(path, table, 16384);
   store8(0, add(table, size));
-  let start = add(used, 20);
-  if bitor(lt(63, load64(add(frame, 24))), lt(131072, start)) { drop sys.message(path); }
-  let out = add(frame, start);
   let cursor = out;
   let i = 0;
   let bytes = 0;
@@ -57,9 +54,9 @@ fn unit(frame, used, path, blob, blob_size) {
     let begin = i;
     while bitand(lt(i, size), eq(eq(load8(add(table, i)), 9), 0)) { i = add(i, 1); }
     let n = sub(i, begin);
-    if bitor(eq(i, size), lt(add(frame, 131072), add(cursor, add(n, 90)))) { drop sys.message(path); }
+    if bitor(eq(i, size), lt(add(out, 131072), add(cursor, add(n, 90)))) { drop sys.message(path); }
     if eq(symbols.module_name_valid(add(table, begin), n), 0) { drop sys.message(path); }
-    cursor = accessor(cursor, add(table, begin), n, bytes, load64(frame));
+    cursor = accessor(cursor, add(table, begin), n, bytes, profile);
     i = add(i, 1);
     while bitand(lt(i, size), bitand(eq(eq(load8(add(table, i)), 10), 0), eq(eq(load8(add(table, i)), 9), 0))) {
       let byte = load8(add(table, i));
@@ -78,10 +75,6 @@ fn unit(frame, used, path, blob, blob_size) {
     while bitand(lt(i, size), eq(eq(load8(add(table, i)), 10), 0)) { i = add(i, 1); }
     i = add(i, 1);
   }
-  store64(4, add(frame, used));
-  store64(sub(cursor, out), add(frame, add(used, 8)));
-  store32(0x74786574, add(frame, add(used, 16)));
-  store64(add(load64(add(frame, 24)), 1), add(frame, 24));
   store64(bytes, blob_size);
-  return sub(cursor, frame);
+  return sub(cursor, out);
 }

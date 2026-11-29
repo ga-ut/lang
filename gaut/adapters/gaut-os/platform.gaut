@@ -57,6 +57,7 @@ fn cell_tables(slot) {
   store64(bitor(devices, 3), root);
   store64(0x47e00000, add(root, 24576));
   store64(0x47f00000, add(root, 24584));
+  store64(service_mode(), add(root, 24592));
   store64(bitor(ram, 3), add(root, 8));
   index = 0;
   while lt(index, 64) {
@@ -126,10 +127,42 @@ fn install_slot(address, slot) {
   return handle;
 }
 
+fn service_mode() { return eq(load32(0x47808104), 1); }
+
+# PL031 alarm on GICv2 SPI 34. The supervisor owns the single alarm.
+fn alarm(seconds) {
+  let rtc = 0x09010000;
+  store32(0, add(rtc, 16));
+  store32(1, add(rtc, 28));
+  store32(4, 0x08000284);
+  let armed = 0;
+  if seconds {
+    store8(1, 0x08000822);
+    store8(128, 0x08000422);
+    store32(4, 0x08000104);
+    let start = load32(rtc);
+    store32(add(start, seconds), add(rtc, 4));
+    store32(1, add(rtc, 16));
+    armed = lt(bitand(sub(load32(rtc), start), 0xffffffff), seconds);
+  }
+  return armed;
+}
+
 fn enter_cell(handle) {
   let result = 0xffffffffffffffff;
   if cell.resolve(cell_records(), 3, handle) {
-    result = enter_image(0x47c00000, cell_tables(cell.handle_slot(handle)));
+    let tables = cell_tables(cell.handle_slot(handle));
+    let enter = 1;
+    let service = service_mode();
+    if service {
+      store32(2, 0x08000184);
+      enter = alarm(1);
+    }
+    if enter { result = enter_image(0x47c00000, tables); }
+    if service {
+      drop alarm(0);
+      store32(2, 0x08000104);
+    }
   }
   return result;
 }
@@ -599,26 +632,6 @@ fn flash_slot_equal(slot, sector, slot_index) {
   return equal;
 }
 
-fn flash_load_slot(slot, sector, slot_index) {
-  let offset = 0;
-  let data = add(sector, 4096);
-  let valid = flash_slot_header_valid(sector, slot_index);
-  let size = workspace_slot_size();
-
-  if valid {
-    while lt(offset, size) {
-      store32(load32(add(data, offset)), add(slot, offset));
-      offset = add(offset, 4);
-    }
-    if eq(checksum_bytes(slot, workspace_slot_size()), flash_read_u64(add(sector, 32))) {
-    } else {
-      valid = 0;
-    }
-  }
-
-  return valid;
-}
-
 fn flash_save_slot(slot, sector, slot_index) {
   let block = 0;
   let data = add(sector, 4096);
@@ -636,17 +649,18 @@ fn flash_save_slot(slot, sector, slot_index) {
   return 0;
 }
 
-fn workspace_load(destination) {
-  let index = load64(add(destination, workspace_slot_size()));
-  let result = 0;
-  let flash = workspace_flash_base();
-  let sector_size = workspace_sector_size();
-
+# The workspace is synchronous. A validated CFI record remains read-only
+# for both compiler passes and until every forward call has been resolved.
+fn workspace_record(index) {
+  let record = 0;
   if lt(index, 64) {
-    result = flash_load_slot(destination, add(flash, mul(index, sector_size)), index);
+    let sector = add(workspace_flash_base(), mul(index, workspace_sector_size()));
+    if flash_slot_header_valid(sector, index) {
+      let data = add(sector, 4096);
+      if eq(checksum_bytes(data, workspace_slot_size()), flash_read_u64(add(sector, 32))) { record = data; }
+    }
   }
-
-  return result;
+  return record;
 }
 
 fn workspace_save(source) {
@@ -780,15 +794,16 @@ fn console_request(source, byte, prefix, transport) {
       size = console_store(source, sub(n, 6), transport);
     } else {
       if bitand(eq(n, 4), eq(load32(line), 0x706c6568)) {
-        memory guide 48;
-        # store NAME (end with .) | build | selfhost and LF.
+        memory guide 56;
+        # store NAME (end with .) | build | rebuild | selfhost and LF.
         store64(0x414e2065726f7473, add(guide, 0));
         store64(0x20646e652820454d, add(guide, 8));
         store64(0x20292e2068746977, add(guide, 16));
         store64(0x20646c697562207c, add(guide, 24));
-        store64(0x6f68666c6573207c, add(guide, 32));
-        store64(0xa7473, add(guide, 40));
-        drop host.write(1, guide, 43);
+        store64(0x6c6975626572207c, add(guide, 32));
+        store64(0x666c6573207c2064, add(guide, 40));
+        store64(0xa74736f68, add(guide, 48));
+        drop host.write(1, guide, 53);
       }
       store64(3, source);
       store64(add(n, 8), add(source, 8));
@@ -799,45 +814,126 @@ fn console_request(source, byte, prefix, transport) {
   return size;
 }
 
+fn service_frame(source, capacity) {
+  let size = 0;
+  drop host.read(3, source, 1);
+  if alarm(2) {
+    if eq(host.read(4, add(source, 1), 15), 15) {
+      let payload = load64(add(source, 8));
+      if eq(lt(sub(capacity, 16), payload), 0) {
+        if eq(host.read(4, add(source, 16), payload), payload) { size = add(16, payload); }
+      } else {
+        memory discard 256;
+        while payload {
+          let n = 256;
+          if lt(payload, n) { n = payload; }
+          if eq(host.read(4, discard, n), n) { payload = sub(payload, n); }
+          else { payload = 0; }
+        }
+      }
+    }
+  }
+  drop alarm(0);
+  return size;
+}
+
+fn console_frame(source, capacity, transport) {
+  let size = 0;
+  let first = console_byte(transport);
+  let text_mode = bitor(eq(first, 10), eq(first, 13));
+  let consumed = 1;
+  let prefix = 0;
+  let byte = first;
+  store8(first, source);
+  let printable = bitand(lt(31, first), lt(first, 127));
+  if bitor(printable, bitor(eq(first, 8), eq(first, 127))) {
+    # Small binary profile IDs have a zero high byte, including unknown IDs.
+    byte = console_byte(transport);
+    store8(byte, add(source, 1));
+    store8(first, add(source, 24));
+    consumed = 2;
+    prefix = printable;
+    text_mode = lt(0, byte);
+  }
+  if text_mode {
+    size = console_request(source, byte, prefix, transport);
+  } else {
+    drop host.read(3, add(source, consumed), sub(16, consumed));
+    let payload = load64(add(source, 8));
+    if lt(sub(capacity, 16), payload) {
+      drop invalid_frame();
+      host.exit(0);
+    }
+    drop host.read(3, add(source, 16), payload);
+    size = add(16, payload);
+  }
+  return size;
+}
+
 fn read_request(source, capacity, transport) {
   let size = 0;
-  let complete = 0;
-  while eq(complete, 0) {
+  while lt(size, 24) {
     drop platform.ready();
-    let first = console_byte(transport);
-    let text_mode = bitor(eq(first, 10), eq(first, 13));
-    let consumed = 1;
-    let prefix = 0;
-    let byte = first;
-    store8(first, source);
-    let printable = bitand(lt(31, first), lt(first, 127));
-    if bitor(printable, bitor(eq(first, 8), eq(first, 127))) {
-      # Small binary profile IDs have a zero high byte, including unknown IDs.
-      byte = console_byte(transport);
-      store8(byte, add(source, 1));
-      store8(first, add(source, 24));
-      consumed = 2;
-      prefix = printable;
-      text_mode = lt(0, byte);
-    }
-    if text_mode {
-      size = console_request(source, byte, prefix, transport);
-    } else {
-      drop host.read(3, add(source, consumed), sub(16, consumed));
-      let payload = load64(add(source, 8));
-      if lt(sub(capacity, 16), payload) {
-        drop invalid_frame();
-        host.exit(0);
-      }
-      drop host.read(3, add(source, 16), payload);
-      size = add(16, payload);
-    }
+    if service_mode() { size = service_frame(source, capacity); }
+    else { size = console_frame(source, capacity, transport); }
     if lt(size, 24) {
       if eq(size, 16) {
         if eq(bitor(load64(source), load64(add(source, 8))), 0) { host.exit(0); }
       }
       drop invalid_frame();
-    } else { complete = 1; }
+    }
   }
   return size;
+}
+
+# Two privileged build buffers. Children have no user mapping for this RAM.
+fn cache_memory() { return 0x46000000; }
+
+# EL1-only RAM, immediately after the two incremental cache banks.
+fn table_memory() { return 0x46800000; }
+fn table_bytes() { return 4194304; }
+fn release_tables(base) { return 0; }
+
+fn compiler_id() {
+  let image = 0x40080000;
+  let generation = retained_compiler_base();
+  if load64(add(add(generation, maximum_image_size()), 8)) { image = generation; }
+  return checksum_bytes(image, maximum_image_size());
+}
+
+# Sectors 80 through 96 belong to the optional build cache. Its first block
+# contains the byte count and commit word. A cold build recovers a torn cache.
+fn cache_read(destination) {
+  let flash = 0x05400000;
+  let size = 0;
+  if eq(load32(flash), 0x31434947) {
+    size = load32(add(flash, 8));
+    if lt(4194304, size) { size = 0; }
+    let i = 0;
+    while lt(i, size) {
+      store32(load32(add(add(flash, 4096), i)), add(destination, i));
+      i = add(i, 4);
+    }
+  }
+  return size;
+}
+
+fn cache_save(source, size, previous_size) {
+  let flash = 0x05400000;
+  let same = 0;
+  if eq(previous_size, size) { same = verification.bytes_equal(cache_memory(), source, size); }
+  if eq(same, 0) {
+    let good = eq(flash_erase_sector(flash), 0);
+    let i = 0;
+    while bitand(good, lt(i, size)) {
+      let dest = add(add(flash, 4096), i);
+      if eq(bitand(dest, sub(workspace_sector_size(), 1)), 0) { good = eq(flash_erase_sector(dest), 0); }
+      if good { drop flash_write_block(add(source, i), dest); }
+      i = add(i, 4096);
+    }
+    if good { good = eq(checksum_bytes(add(flash, 4096), size), checksum_bytes(source, size)); }
+    if good { good = flash_program_word(add(flash, 8), size); }
+    if good { drop flash_program_word(flash, 0x31434947); }
+  }
+  return 0;
 }

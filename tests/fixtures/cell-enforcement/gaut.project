@@ -1,0 +1,12 @@
+[modules]
+app = supervisor.gaut
+compiler = ../../../gaut/compiler/compiler.gaut
+emitter = ../../../gaut/compiler/emitter.gaut
+incremental = ../../../gaut/compiler/incremental.gaut
+lexer = ../../../gaut/compiler/lexer.gaut
+parser = ../../../gaut/compiler/parser.gaut
+request = ../../../gaut/compiler/request.gaut
+symbols = ../../../gaut/compiler/symbols.gaut
+platform = ../../../gaut/adapters/gaut-os/platform.gaut
+cell = ../../../gaut/adapters/common/cell.gaut
+verification = ../../../gaut/adapters/common/verification.gaut

@@ -1,0 +1,43 @@
+# A nested caller and callee keep independent values with more than four live locals.
+request	test	tests/fixtures/loop-registers/scalars.gaut
+begin	test
+source	boundary
+line	fn main() {
+range	0	1	255	  let unused% = 0;\n
+line	  let last = 3;
+line	  while last { last = sub(last, 1); }
+line	  return last;
+line	}
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/loop-registers/uart.gaut
+artifact	uart
+kernel	uart
+console	azby
+expect	AazaBbyb
+boot
+
+kernel	resident
+request	gaut-os	tests/support/codegen_metrics.gaut
+artifact	metrics
+begin	linux
+source	sum
+line	fn main() {
+line	  let sum = 0;
+line	  let i = 0;
+line	  while lt(i, 8) { sum = add(sum, i); i = add(i, 1); }
+line	  return sum;
+line	}
+end-source
+emit
+artifact	sum
+kernel	metrics
+binary	3	sum
+expect	1\n
+boot

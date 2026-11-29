@@ -1,0 +1,13 @@
+[modules]
+@text = ../../../tools/host/strings.tsv
+
+[targets.macos]
+os = ../../../tools/host/darwin.gaut
+
+[targets.linux]
+os = ../../../tools/host/linux.gaut
+
+[modules]
+io = ../../../tools/host/io.gaut
+process = ../../../tools/host/process.gaut
+main = main.gaut
