@@ -357,6 +357,13 @@ fn check(case_path, dir, frame, serial) {
         expected_size = 0; assertions = add(assertions, 1);
       }
       if eq(op, 33) { drop checks.native(dir, a, b, load64(add(vector, 24))); assertions = add(assertions, 1); }
+      if eq(op, 35) {
+        drop power.cut(dir, kernel, flash, stream, expected, expected_size, a, b, serial);
+        drop io.close(stream);
+        stream = process.spool();
+        expected_size = 0;
+        assertions = add(assertions, 1);
+      }
       if eq(op, 34) { drop checks.project(dir, a, b, load64(add(vector, 24))); assertions = add(assertions, 1); }
     }
   }

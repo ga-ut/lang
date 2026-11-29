@@ -340,21 +340,59 @@ width, sector size, and buffered-write contract.
 
 ## Durable settings contract
 
-The reference service holds one setting. Its request ID is the expected
-version, starting at 1. A client keeps that ID and the proposed word across
-retries. A fresh write requires the installed settings owner and an approving
-cell. A successful read returns the committed version and the owner's reply.
-Repeating the last committed ID and payload returns its original receipt.
-An older ID, a skipped ID, or reuse of an ID with a different payload rejects.
+A single local setting has logical target 1 and begins at version 1 with a zero
+value. An approved write commits the owner's two state words and its reply.
+A read returns that reply and the current version. The sender uses the ordinary
+48-byte version 2 exchange ABI. The reference board exposes this service when
+a writable 64 MiB backing file is attached as its second CFI flash bank.
 
-Reserve two previously unused CFI sectors, 64 and 65, on the explicitly backed
-second flash bank. Alternate sectors and keep the previously committed record
-while programming its successor. Persist the request ID, payload, both owner
-state words and reply together. Verify the body and write the commit marker
-before publishing success. Existing source-catalog sectors 0 through 63 retain
-their layout. A fresh request after reboot needs its owner and policy reinstalled.
+| Profile-3 command | Request and result |
+| --- | --- |
+| `settings-owner` (16) | Install the supplied owner in slot 1. Restore both state words and the committed version. |
+| `settings-write` (17) | The sender calls `exchange.request(1, id, payload)`. For a fresh ID the installed approver must return 1 and the installed owner must accept. Success returns status 1, version `id + 1` and the owner's committed reply. |
+| `settings-read` (18) | A sender addresses target 1. The supervisor returns status 1, the current version and the committed reply. |
 
-Acceptance cuts power during an actual approved write to a private test disk,
-then cold-boots the resident image with that same disk. Before the commit the
-previous value must recover. After it, including before delivery of the reply,
-retrying the same request must leave the version and value unchanged.
+The request ID is the expected version. A client keeps the same ID and payload
+across retries. Repeating the most recent committed pair returns the same
+receipt without invoking the owner or approver. A conflicting payload, an
+older or skipped ID, and a write that would wrap the version all reject with
+status 2 and zero version and reply. Two callers using the same ID share one
+request identity. A new change needs the next ID. Reads and the most recent
+receipt remain available before the operator reinstalls the cells after a
+reboot. Fresh writes need both cells. The earlier volatile request commands
+reject writes to a settings owner. If the owner fails or the flash reports a
+write error, its installation is retired. Reinstallation recovers committed state.
+
+### Commit and recovery
+
+The source catalog occupies flash sectors 0 through 63. Settings alternate
+between sectors 64 and 65, starting with sector 64 for ID 1. Each is 256 KiB.
+The record body at byte 4096 holds the request ID, payload, first and second
+owner state words, reply and an FNV-1a checksum over the preceding 40 bytes.
+All six are little-endian 64-bit words. The commit marker `GST1` occupies four bytes
+at offset 512, in a separate backing-file sector from the body.
+
+The supervisor erases the inactive sector, writes and reads back each word,
+then verifies the body checksum. Programming the marker commits the record.
+The guest checks the marker and record before delivering the receipt. A cold
+boot reads the valid record with the highest ID whose sector matches its
+parity. An interrupted first write can recover the initial empty setting.
+During a subsequent write the preceding committed copy stays available.
+Durability covers the setting, its receipt and the two state words. Owner code
+that performs external I/O is responsible for the effects of that I/O.
+
+The reference launcher uses a write-through raw flash drive. When attaching
+it, the launcher sets the privileged board configuration word at `0x47808100`
+to 1 using QEMU's generic loader. A zero configuration word disables the
+settings service on anonymous flash. Source and application requests arrive
+over the UART. The guest selects the record and judges each request.
+
+The power-cut case boots the retained image, pauses on actual flash accesses
+using QEMU's built-in debugger, kills the paused emulator, and opens the same
+disk in a new machine. It checks the last acknowledged value during a partial
+write and the new value after commit but before the reply. An accumulating
+owner makes a second application observable. The requests case also cuts
+power after the example owner acknowledges 7 and while it is writing 9.
+Both recovery sequences finish with guest-requested shutdown. These tests
+interrupt the virtual machine while the host and its storage stay powered.
+[Power-cut case](../tests/cases/settings-power.case) · [Requests case](../tests/cases/settings-requests.case)

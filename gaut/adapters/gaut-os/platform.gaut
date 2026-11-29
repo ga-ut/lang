@@ -163,6 +163,7 @@ fn replace_service(address, slot) {
 }
 
 fn install_owner(address) {
+  store64(0, settings_handle_address());
   return replace_service(address, 1);
 }
 
@@ -201,6 +202,81 @@ fn review_change(owner, version, value) {
   return decision;
 }
 
+# The board binding is published only when the external flash file is attached.
+fn settings_media() { return eq(load32(0x47808100), 1); }
+
+fn settings_handle_address() { return add(cell_records(), 128); }
+
+fn install_settings_owner(address) {
+  let result = 1;
+  if settings_media() {
+    result = install_owner(address);
+    if eq(result, 0) {
+      let owner = installed_cell(1);
+      let latest = settings_latest();
+      if latest {
+        let state = add(inbox_for(1), 32);
+        store64(flash_read_u64(add(latest, 16)), state);
+        store64(flash_read_u64(add(latest, 24)), add(state, 8));
+        store64(settings_version(latest), add(cell.record_address(cell_records(), 1), 16));
+      }
+      store64(owner, settings_handle_address());
+    }
+  }
+  return result;
+}
+
+# A handler can change private state before it fails. Retire that installation
+# on failure so that its next installation starts from the committed record.
+fn apply_setting(owner, id, payload) {
+  let committed = 0;
+  if eq(handle_request(owner, owner, id, payload), 0) {
+    let inbox = inbox_for(1);
+    committed = save_setting(id, payload, add(inbox, 32), load64(add(inbox, 24)));
+  }
+  if committed { drop cell.advance_state(cell_records(), 3, owner); }
+  else { drop retire_cell(owner); }
+  return committed;
+}
+
+fn route_setting(sender, owner, command, latest) {
+  let id = load64(add(sender, 16));
+  let payload = load64(add(sender, 24));
+  let version = settings_version(latest);
+  let reply = 0;
+  let accepted = 0;
+  if latest { reply = flash_read_u64(add(latest, 32)); }
+  if bitand(settings_media(), eq(load64(add(sender, 8)), 1)) {
+    if eq(command, 18) { accepted = 1; }
+    else {
+      if eq(id, version) {
+        let bound = bitand(lt(0, owner), eq(owner, load64(settings_handle_address())));
+        if bitand(bound, lt(id, 0xffffffffffffffff)) {
+          if review_change(owner, id, payload) { accepted = apply_setting(owner, id, payload); }
+          if accepted {
+            version = add(id, 1);
+            reply = load64(add(inbox_for(1), 24));
+          }
+        }
+      } else {
+        if latest {
+          accepted = bitand(eq(id, flash_read_u64(latest)), eq(payload, flash_read_u64(add(latest, 8))));
+        }
+      }
+    }
+  }
+  if accepted {
+    store64(1, sender);
+    store64(version, add(sender, 16));
+    store64(reply, add(sender, 24));
+  } else {
+    store64(2, sender);
+    store64(0, add(sender, 16));
+    store64(0, add(sender, 24));
+  }
+  return 0;
+}
+
 fn route_request(sender, owner, command) {
   let expected = load64(add(sender, 16));
   let payload = load64(add(sender, 24));
@@ -212,7 +288,7 @@ fn route_request(sender, owner, command) {
   store64(2, sender);
   store64(0, add(sender, 16));
   store64(0, add(sender, 24));
-  if owner {
+  if bitand(lt(0, owner), eq(eq(owner, load64(settings_handle_address())), 0)) {
     valid = bitand(eq(target, owner), eq(expected, cell_version(owner)));
   }
   if bitand(valid, lt(expected, 0xffffffffffffffff)) {
@@ -263,11 +339,20 @@ fn exchange_owner(address, command) {
   let sender = inbox_for(0);
   let result = 1;
   if handle {
-    store64(owner, add(sender, 8));
-    store64(cell_version(owner), add(sender, 16));
+    let durable = bitor(eq(command, 17), eq(command, 18));
+    let latest = 0;
+    if durable {
+      if settings_media() { latest = settings_latest(); }
+      store64(1, add(sender, 8));
+      store64(settings_version(latest), add(sender, 16));
+    } else {
+      store64(owner, add(sender, 8));
+      store64(cell_version(owner), add(sender, 16));
+    }
     result = enter_cell(handle);
     if eq(result, 0) {
-      drop route_request(sender, owner, command);
+      if durable { drop route_setting(sender, owner, command, latest); }
+      else { drop route_request(sender, owner, command); }
       result = enter_cell(handle);
     }
     drop retire_cell(handle);
@@ -320,10 +405,9 @@ fn workspace_magic() {
   return 0x3130535754554147;
 }
 
-fn workspace_checksum(slot) {
+fn checksum_bytes(slot, size) {
   let offset = 0;
   let checksum = 0xcbf29ce484222325;
-  let size = workspace_slot_size();
 
   while lt(offset, size) {
     checksum = mul(bitxor(checksum, load8(add(slot, offset))), 0x100000001b3);
@@ -353,8 +437,81 @@ fn flash_erase_sector(address) {
   store32(0x20, address);
   store32(0xd0, address);
   drop flash_ready(address);
+  let errors = bitand(load32(address), 0x003a003a);
   drop flash_read_mode(address);
-  return 0;
+  return errors;
+}
+
+# Settings use sectors 64 and 65 beyond the source catalog. The commit word
+# and the 48-byte body occupy separate backing sectors.
+fn settings_sector(id) {
+  return add(0x05000000, mul(bitand(sub(id, 1), 1), workspace_sector_size()));
+}
+
+fn settings_valid(sector) {
+  let valid = eq(load32(add(sector, 512)), 0x31545347);
+  if valid {
+    let body = add(sector, 4096);
+    let id = flash_read_u64(body);
+    valid = bitand(lt(0, id), lt(id, 0xffffffffffffffff));
+    valid = bitand(valid, eq(sector, settings_sector(id)));
+    valid = bitand(valid, eq(flash_read_u64(add(body, 40)), checksum_bytes(body, 40)));
+  }
+  return valid;
+}
+
+fn settings_latest() {
+  let latest = 0;
+  let sector = settings_sector(1);
+  let limit = add(settings_sector(2), workspace_sector_size());
+  while lt(sector, limit) {
+    if settings_valid(sector) {
+      let body = add(sector, 4096);
+      if latest {
+        if lt(flash_read_u64(latest), flash_read_u64(body)) { latest = body; }
+      } else { latest = body; }
+    }
+    sector = add(sector, workspace_sector_size());
+  }
+  return latest;
+}
+
+fn settings_version(body) {
+  let version = 1;
+  if body { version = add(flash_read_u64(body), 1); }
+  return version;
+}
+
+fn flash_program_word(address, word) {
+  store32(0x40, address);
+  store32(word, address);
+  drop flash_ready(address);
+  let errors = bitand(load32(address), 0x003a003a);
+  drop flash_read_mode(address);
+  return bitand(eq(errors, 0), eq(load32(address), word));
+}
+
+fn save_setting(id, payload, state, reply) {
+  memory body 48;
+  store64(id, body);
+  store64(payload, add(body, 8));
+  store64(load64(state), add(body, 16));
+  store64(load64(add(state, 8)), add(body, 24));
+  store64(reply, add(body, 32));
+  store64(checksum_bytes(body, 40), add(body, 40));
+  let sector = settings_sector(id);
+  let marker = add(sector, 512);
+  store32(0x50, sector);
+  let ok = eq(flash_erase_sector(sector), 0);
+  ok = bitand(ok, eq(load32(marker), 0xffffffff));
+  let offset = 0;
+  while bitand(ok, lt(offset, 48)) {
+    ok = flash_program_word(add(add(sector, 4096), offset), load32(add(body, offset)));
+    offset = add(offset, 4);
+  }
+  if ok { ok = eq(checksum_bytes(add(sector, 4096), 40), load64(add(body, 40))); }
+  if ok { ok = flash_program_word(marker, 0x31545347); }
+  return bitand(ok, settings_valid(sector));
 }
 
 fn flash_write_block(source, destination) {
@@ -426,7 +583,7 @@ fn flash_slot_equal(slot, sector, slot_index) {
   let size = workspace_slot_size();
 
   if equal {
-    if eq(flash_read_u64(add(sector, 32)), workspace_checksum(slot)) {
+    if eq(flash_read_u64(add(sector, 32)), checksum_bytes(slot, workspace_slot_size())) {
     } else {
       equal = 0;
     }
@@ -453,7 +610,7 @@ fn flash_load_slot(slot, sector, slot_index) {
       store32(load32(add(data, offset)), add(slot, offset));
       offset = add(offset, 4);
     }
-    if eq(workspace_checksum(slot), flash_read_u64(add(sector, 32))) {
+    if eq(checksum_bytes(slot, workspace_slot_size()), flash_read_u64(add(sector, 32))) {
     } else {
       valid = 0;
     }
@@ -465,7 +622,7 @@ fn flash_load_slot(slot, sector, slot_index) {
 fn flash_save_slot(slot, sector, slot_index) {
   let block = 0;
   let data = add(sector, 4096);
-  let checksum = workspace_checksum(slot);
+  let checksum = checksum_bytes(slot, workspace_slot_size());
 
   drop flash_erase_sector(sector);
   while lt(block, 8) {

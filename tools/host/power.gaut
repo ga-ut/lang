@@ -1,0 +1,117 @@
+# Exchange one QEMU remote-debug packet while the real UART uses separate files.
+# Z/z select/remove a four-byte write (2) or read (3) watchpoint. A continue
+# must stop at that exact address before the test can disconnect power.
+fn command(writer, output, position, verb, kind, address) {
+  memory packet 64;
+  memory reply 256;
+  memory digits 16;
+  memory reason 32;
+  store64(0x3736353433323130, digits);
+  store64(0x6665646362613938, add(digits, 8));
+  let length = io.length(address);
+  let n = 2;
+  store8(36, packet);
+  store8(verb, add(packet, 1));
+  if eq(eq(verb, 99), 0) {
+    store8(add(48, kind), add(packet, 2));
+    store8(44, add(packet, 3));
+    drop io.copy(add(packet, 4), address, length);
+    n = add(4, length);
+    store8(44, add(packet, n));
+    store8(52, add(packet, add(n, 1)));
+    n = add(n, 2);
+  }
+  let checksum = 0;
+  let i = 1;
+  while lt(i, n) { checksum = add(checksum, load8(add(packet, i))); i = add(i, 1); }
+  store8(35, add(packet, n));
+  store8(load8(add(digits, bitand(shr(checksum, 4), 15))), add(packet, add(n, 1)));
+  store8(load8(add(digits, bitand(checksum, 15))), add(packet, add(n, 2)));
+  drop io.write(writer, packet, add(n, 3));
+
+  let complete = 0;
+  let attempts = 0;
+  while bitand(eq(complete, 0), lt(attempts, 400)) {
+    n = os.pread(output, reply, 256, load64(position));
+    if lt(256, n) { attempts = 400; }
+    else {
+      if lt(4, n) { complete = eq(load8(add(reply, sub(n, 3))), 35); }
+      if eq(complete, 0) { drop process.pause(25000); }
+    }
+    attempts = add(attempts, 1);
+  }
+  let good = 0;
+  if complete {
+    store64(add(load64(position), n), position);
+    let end = sub(n, 3);
+    checksum = 0;
+    i = 2;
+    while lt(i, end) { checksum = add(checksum, load8(add(reply, i))); i = add(i, 1); }
+    good = bitand(eq(load8(reply), 43), eq(load8(add(reply, 1)), 36));
+    good = bitand(good, eq(load8(add(reply, add(end, 1))), load8(add(digits, bitand(shr(checksum, 4), 15)))));
+    good = bitand(good, eq(load8(add(reply, add(end, 2))), load8(add(digits, bitand(checksum, 15)))));
+    if eq(verb, 99) {
+      # T05 with a watch: or rwatch: field in the stop reply.
+      good = bitand(good, eq(bitand(load32(add(reply, 2)), 0xffffff), 0x353054));
+      let prefix = 6;
+      store64(0x3a6863746177, reason);
+      if eq(kind, 3) { store64(0x3a686374617772, reason); prefix = 7; }
+      drop io.copy(add(reason, prefix), address, length);
+      let span = add(prefix, length);
+      store8(59, add(reason, span));
+      span = add(span, 1);
+      let found = 0;
+      i = 5;
+      while bitand(eq(found, 0), eq(lt(end, add(i, span)), 0)) {
+        if bitor(eq(i, 5), eq(load8(add(reply, sub(i, 1))), 59)) { found = io.same(add(reply, i), reason, span); }
+        i = add(i, 1);
+      }
+      good = bitand(good, found);
+    } else {
+      good = bitand(good, bitand(eq(end, 4), eq(bitand(load32(add(reply, 2)), 0xffff), 0x4b4f)));
+    }
+    store8(43, packet);
+    drop io.write(writer, packet, 1);
+  }
+  return good;
+}
+
+fn cut(dir, kernel, flash, stream, expected, expected_size, first, after, scratch) {
+  memory source 1024;
+  memory log 1024;
+  memory uart 2200;
+  memory pair 16;
+  memory position 8;
+  if bitor(eq(load8(flash), 0), bitor(lt(16, io.length(first)), lt(16, io.length(after)))) { drop io.fatal(text.case_error(), first); }
+  drop cases.in_dir(source, dir, text.request());
+  drop cases.in_dir(log, dir, text.sample());
+  drop io.join(uart, 2200, text.debug_file(), log);
+  drop io.join(uart, 2200, uart, text.debug_input());
+  drop io.join(uart, 2200, uart, source);
+  let input = io.checked(io.open(source, 0x601), source);
+  drop io.seek(stream, 0);
+  let n = io.read(stream, scratch, 8192);
+  while n { drop io.write(input, scratch, n); n = io.read(stream, scratch, 8192); }
+  drop io.close(input);
+  let output = process.spool();
+  let reader = io.checked(os.pipe(pair), kernel);
+  let writer = load64(add(pair, 8));
+  let pid = machine.launch(kernel, flash, reader, output, uart);
+  drop io.close(reader);
+  store64(0, position);
+  let good = command(writer, output, position, 90, 2, first);
+  if good { good = command(writer, output, position, 99, 2, first); }
+  if eq(io.equal(after, text.dash()), 0) {
+    if good { good = command(writer, output, position, 122, 2, first); }
+    if good { good = command(writer, output, position, 90, 3, after); }
+    if good { good = command(writer, output, position, 99, 3, after); }
+  }
+  # Terminate the paused emulator before the application can publish its receipt.
+  drop os.signal(pid, 9);
+  let status = process.wait(pid);
+  drop io.close(writer);
+  drop io.close(output);
+  if bitor(eq(good, 0), eq(eq(status, 137), 0)) { drop io.fatal(text.case_error(), first); }
+  n = io.file(log, scratch, 8193);
+  return cases.match(scratch, n, expected, expected_size, log);
+}

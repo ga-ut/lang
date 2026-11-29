@@ -328,8 +328,11 @@ Profile-3 command `14` carries one command line for the resident shell.
 Profile-2 command `15` has an empty payload after the command word. The
 supervisor compiles the stored workspace into a boot image and writes
 `gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
-The serial console also accepts plain commands and multiline source.
-[Console protocol](OS.md#gaut-shell) · [Cell approval protocol](OS.md#three-cell-approval)
+Profile-3 commands `16`, `17` and `18` install a durable settings owner,
+write and read. They carry the same named source payload and reserve the
+same 48-byte prefix as the version 2 exchange. The serial console also
+accepts plain commands and multiline source.
+[Durable settings](OS.md#durable-settings-contract) · [Console protocol](OS.md#gaut-shell) · [Cell approval protocol](OS.md#three-cell-approval)
 
 Profile `1` selects the current AArch64 Linux static ELF adapter. Profile `2`
 selects the current AArch64 QEMU virt boot-image adapter. Profile `3` selects

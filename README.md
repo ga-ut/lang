@@ -203,6 +203,24 @@ The policy runs in a third isolated cell and permits increments up to ten.
 Clients can also propose a value and apply the approved proposal later.
 [Approval protocol](docs/OS.md#three-cell-approval)
 
+## Recover a setting after reboot
+
+From the checkout root, select a new flash file and install the example owner
+with the existing approval policy. This client sends request ID 1 and value 7.
+On AArch64 Linux use `./dist/gaut-linux` for the same commands.
+
+```text
+./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-owner os/examples/settings/owner.gaut cell-approver os/examples/counter/limit.gaut settings-write os/examples/settings/set_seven.gaut
+./dist/gaut run . boot --requests /tmp/gaut-settings.flash settings-write os/examples/settings/set_seven.gaut settings-read os/examples/settings/read.gaut
+```
+
+Each command cold-boots and shuts down Gaut OS. The second replays the write
+before reinstalling either cell. Its read prints
+`version=0x0000000000000002 value=0x0000000000000007`.
+A fresh write uses the next ID and requires the owner and approver. Run the
+power-cut regression with `./dist/gaut run . test settings-power`.
+[Client and owner examples](os/examples/settings) · [Storage and retry contract](docs/OS.md#durable-settings-contract)
+
 ## Run the Gaut shell
 
 ```text

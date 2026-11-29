@@ -20,9 +20,12 @@ fn flash_file(file) {
   return 0;
 }
 
-fn start(kernel, flash, input, output) {
-  memory args 224;
+fn launch(kernel, flash, input, output, uart) {
+  memory args 320;
+  memory board 128;
+  memory debug 64;
   memory drive 1200;
+  memory binding 64;
   let index = 3;
   drop process.put(args, 0, text.qemu());
   drop process.put(args, 1, text.machine());
@@ -30,30 +33,23 @@ fn start(kernel, flash, input, output) {
   if load8(flash) {
     drop flash_file(flash);
     drop io.join(drive, 1200, text.flash_file(), flash);
-    drop io.join(drive, 1200, drive, text.flash_node());
     drop process.put(args, 2, text.flash_machine());
-    drop process.put(args, 3, text.blockdev());
+    drop process.put(args, 3, text.flash_drive());
     drop process.put(args, 4, drive);
-    drop process.put(args, 5, text.blockdev());
-    drop process.put(args, 6, text.flash_raw());
-    index = 7;
+    index = packaging.lines(args, 5, text.flash_binding(), binding, 64);
   }
-  drop process.put(args, index, text.cpu());
-  drop process.put(args, add(index, 1), text.cortex());
-  drop process.put(args, add(index, 2), text.mem());
-  drop process.put(args, add(index, 3), text.ram());
-  drop process.put(args, add(index, 4), text.display());
-  drop process.put(args, add(index, 5), text.none());
-  drop process.put(args, add(index, 6), text.monitor());
-  drop process.put(args, add(index, 7), text.none());
-  drop process.put(args, add(index, 8), text.serial());
-  drop process.put(args, add(index, 9), text.stdio());
-  drop process.put(args, add(index, 10), text.nic());
-  drop process.put(args, add(index, 11), text.none());
-  drop process.put(args, add(index, 12), text.reboot());
-  drop process.put(args, add(index, 13), text.kernel());
-  drop process.put(args, add(index, 14), kernel);
+  index = packaging.lines(args, index, text.board_args(), board, 128);
+  drop process.put(args, index, kernel);
+  drop process.put(args, add(index, 1), text.serial());
+  if uart {
+    index = packaging.lines(args, add(index, 2), text.debug_args(), debug, 64);
+    drop process.put(args, index, uart);
+  } else { drop process.put(args, add(index, 2), text.stdio()); }
   return process.spawn(args, input, output);
+}
+
+fn start(kernel, flash, input, output) {
+  return launch(kernel, flash, input, output, 0);
 }
 
 fn boot(kernel, flash, input, output) {

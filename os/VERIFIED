@@ -1,6 +1,38 @@
 Gaut verification
 2026-11-29
 
+Durable settings release (2026-11-29)
+
+1. The preceding retained Gaut OS compiler built its updated freestanding
+   sources over serial on a networkless AArch64 machine. Booting each result
+   to produce its successor yielded three identical 131072-byte images.
+   SHA-256 88ac630eb713a70bff384e4a1d35fd84deb4e24cf492f6133b42c8a0dbafa996.
+   The last generation also built the retained 102400-byte framed Linux
+   compiler. The native macOS and Linux compilers reproduced their installed
+   binaries. All four hashes passed dist/SHA256SUMS.
+2. Apple Silicon macOS 26.5.2 (QEMU 11.1.0) and networkless AArch64 Linux
+   6.12.115 (QEMU 10.0.0) each passed all 29 cases and reproduced the four
+   release artifacts. Shell execution was denied on macOS and the Linux
+   root contained no shell. Both serial-idle checks measured zero CPU
+   centiseconds over two seconds before successful wake-up.
+3. Each host stopped the release guest at five flash access points and killed
+   the paused emulator (exit 137). Each recovery reopened the same backing
+   file. With the shipped owner, cutting power while replacing acknowledged
+   value 7 with 9 restored value 7 at version 2. The first incomplete write
+   recovered the initial value. During sector reuse, a partial body and a
+   complete body awaiting its marker both recovered the previous receipt.
+   The separately stored source remained executable.
+4. Losing the reply after committing request 3 recovered its count of 3,
+   sum of 14 and version 4. Two identical retries before reinstalling the
+   cells returned the same receipt, 314. The next new request produced
+   count 4, sum 15 and version 5. An older ID and a changed payload under
+   the latest ID were rejected. All recovery boots shut down through PSCI
+   and their emulators exited zero. No Gaut QEMU process remained.
+5. The documented boot --requests commands wrote and read value 7 across
+   two boots on both native hosts. A separate read-only flash check rejected
+   the replacement value 9 and preserved value 7 at version 2. Retrying
+   that ID with write access committed value 9 at version 3.
+
 Project manifest release (2026-11-29)
 
   dist/gaut          135569 bytes   Native Apple Silicon compiler

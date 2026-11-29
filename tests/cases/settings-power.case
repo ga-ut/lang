@@ -1,0 +1,210 @@
+# Hard power cuts in the release image. The counter receipt encodes both persistent state words.
+flash	power.flash
+
+# First write, body verified but the commit word has not been programmed.
+request	store	tests/fixtures/native-test/success.gaut
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	1	2	107
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored success\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+power-cut	5000200	-
+
+# Cold recovery of an interrupted first write starts at version 1. Retry it once.
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	1	0
+end-source
+emit
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	1	2	107
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Acknowledge the second change in this boot, then interrupt the third while reusing the first sector.
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	5	1	3	212
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	2	1	4	314
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+power-cut	5001010	-
+
+# The second acknowledged receipt and source catalog survive. Cut again at the third commit word.
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	3	212
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	5	1	3	212
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	4	2	0	0
+end-source
+emit
+request	workspace-test	-
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	2	1	4	314
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+power-cut	5000200	-
+
+# Stop first on the commit write, then on the body read during post-commit validation. No reply was delivered.
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	3	212
+end-source
+emit
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	2	1	4	314
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+power-cut	5000200	5001000
+
+# Replay the identical request twice before reinstalling cells. The next increment exposes a repeated application.
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	4	314
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	2	1	4	314
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	2	1	4	314
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	9	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	5	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	4	1	2	0	0
+end-source
+emit
+request	settings-owner	tests/fixtures/settings/accumulate.gaut
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	4	1	1	5	415
+end-source
+emit
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	5	415
+end-source
+emit
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A later boot sees the fourth acknowledged transition.
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	5	415
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	4	1	1	5	415
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot

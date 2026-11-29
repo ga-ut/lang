@@ -1,10 +1,11 @@
 # Gaut roadmap
 
-The next implementation is durable application state. Once the settings
-service acknowledges a change, the value and its retry identity must survive
-power loss. The counter and its independent approver run on networkless
-AArch64 QEMU. The [production milestones](#route-to-a-first-production-deployment)
-describe how to qualify the settings application on a selected target.
+The next implementation is bounded service availability. A healthy client
+must continue when another cell stalls or a sender stops midway through a
+frame. The settings owner and its independent approver already recover an
+acknowledged value and reject duplicate application across power loss on
+networkless AArch64 QEMU. The [production milestones](#route-to-a-first-production-deployment)
+describe the remaining deployment gates.
 
 ## Current verified boundary
 
@@ -257,13 +258,14 @@ confirms the owner retained the exact expected value.
 The proposed first product is a local settings service on one selected
 AArch64 target. A client reads a setting, proposes a new value and receives a
 result. An owner holds the value and an independent cell can approve a change.
-The current counter proves communication, in-memory lifetime and approval.
+The counter exercises communication and approval. The settings service
+retains its value and latest receipt across a cold boot.
 The following milestones describe the guarantees of the settings service.
 
 | Milestone | Implementation and acceptance |
 | --- | --- |
 | 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
-| 2. Preserve an acknowledged value | Store the setting and the information needed to recognize a retry. Interrupt the write before and after its commit point, reboot, and retry the same request. Read back either the last committed value or the newly committed one. An acknowledged change must survive. Test application data separately from the existing flash source catalog. |
+| 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
 | 3. Keep the service available | Exercise a slow or non-returning cell alongside a healthy client and a sender that disconnects midway through a frame. Define bounded execution and transport recovery for the selected deployment profile. Demonstrate that a failed client can be replaced and that an ordinary application cannot shut down that deployment. Use cooperative progress where it meets the measured bound. |
 | 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
 | 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
@@ -285,8 +287,8 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The next product gate is milestone 2, durable settings and retry identity
-across an interrupted write. Module and source-location diagnostics remain
+The next product gate is milestone 3, bounded execution for a stalled cell
+and recovery from an interrupted transport. Module and source-location diagnostics remain
 part of milestone 4. Installing, upgrading and restoring a product on its
 selected target remain part of milestone 5.
 

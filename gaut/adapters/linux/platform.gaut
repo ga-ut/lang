@@ -26,6 +26,8 @@ fn install_owner(address) {
   return 1;
 }
 
+fn install_settings_owner(address) { return 1; }
+
 fn request_owner(address) {
   return 1;
 }

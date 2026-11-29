@@ -51,6 +51,7 @@ fn main() {
   let install_owner = 0;
   let request_owner = 0;
   let approval_command = 0;
+  let settings_command = 0;
   let cell_command = 0;
   let fixed_prefix = 0;
   let result = 0;
@@ -65,9 +66,10 @@ fn main() {
     install_owner = bitor(eq(command, 7), eq(command, 9));
     request_owner = bitor(eq(command, 8), eq(command, 10));
     approval_command = bitand(lt(10, command), lt(command, 14));
-    cell_command = bitor(bitor(install_owner, request_owner), approval_command);
+    settings_command = bitand(lt(15, command), lt(command, 19));
+    cell_command = bitor(bitor(install_owner, request_owner), bitor(approval_command, settings_command));
     fixed_prefix = 0;
-    if bitand(lt(8, command), lt(command, 14)) {
+    if bitor(bitand(lt(8, command), lt(command, 14)), settings_command) {
       fixed_prefix = cell.exchange_prefix_size();
     }
     test_mode = bitor(eq(command, 4), cell_command);
@@ -144,6 +146,10 @@ fn main() {
       }
       if request_owner {
         result = platform.request_owner(output);
+      }
+      if settings_command {
+        if eq(command, 16) { result = platform.install_settings_owner(output); }
+        else { result = platform.exchange_owner(output, command); }
       }
       if approval_command {
         if eq(command, 11) {

@@ -100,6 +100,7 @@ repository command below.
 | `run --shell [SOURCE ...]` | Preload sources and relay terminal or batch input to the guest. Direct serial-console operation is documented in [the OS contract](OS.md#gaut-shell). |
 | `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
 | `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
+| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
 | `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
 | `test [NAME]` | Run a named case or the complete case inventory. |
 | `verify` | Check four SHA-256 entries, reproduce the retained artifacts, exercise the four build profiles, boot the default children and run every case. |
@@ -115,3 +116,9 @@ The [case index](../tests/cases/index) lists each required regression. Cases
 contain tab-separated actions, serial requests, temporary artifacts and
 expected bytes. The `console` action sends literal terminal input to the
 guest. The idle case measures the emulator process before sending input.
+
+The durable settings regressions use QEMU's built-in remote-debug protocol to
+pause at flash accesses. The Gaut test runner sends the packets, checks the
+watchpoint address and UART transcript, then kills the paused emulator. It
+boots the release image again to check recovery and normal shutdown.
+[Settings contract](OS.md#durable-settings-contract)

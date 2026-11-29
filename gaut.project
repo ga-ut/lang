@@ -19,5 +19,6 @@ packaging = tools/host/packaging.gaut
 session = tools/host/session.gaut
 cases = tools/host/cases.gaut
 checks = tools/host/checks.gaut
+power = tools/host/power.gaut
 release = tools/host/release.gaut
 main = tools/host/main.gaut

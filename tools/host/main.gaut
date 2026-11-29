@@ -26,10 +26,26 @@ fn main() {
     ok = 1;
   }
   if io.equal(command, text.boot()) {
-    drop require(argc, 3);
     let input = 0;
-    if eq(io.equal(io.arg(2), text.dash()), 0) { input = io.checked(io.open(io.arg(2), 0), io.arg(2)); }
-    drop machine.boot(machine.image(), io.env(text.flash_env()), input, 1);
+    let flash = io.env(text.flash_env());
+    if eq(argc, 3) {
+      if eq(io.equal(io.arg(2), text.dash()), 0) { input = io.checked(io.open(io.arg(2), 0), io.arg(2)); }
+    } else {
+      if bitor(lt(argc, 6), bitand(argc, 1)) { drop io.fatal(text.args_error(), text.boot()); }
+      if eq(io.equal(io.arg(2), text.requests_flag()), 0) { drop io.fatal(text.args_error(), text.boot()); }
+      flash = io.arg(3);
+      if eq(load8(flash), 0) { drop io.fatal(text.args_error(), text.boot()); }
+      input = process.spool();
+      let i = 4;
+      while lt(i, argc) {
+        let n = requests.encode(frame, io.arg(i), io.arg(add(i, 1)));
+        drop io.write(input, frame, n);
+        i = add(i, 2);
+      }
+      drop machine.shutdown(input);
+      drop io.seek(input, 0);
+    }
+    drop machine.boot(machine.image(), flash, input, 1);
     if input { drop io.close(input); }
     ok = 1;
   }

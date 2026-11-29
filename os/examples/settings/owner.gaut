@@ -1,0 +1,8 @@
+# A single word setting. The supervisor persists the two state words and reply.
+fn main() {
+  let state = exchange.state();
+  store64(exchange.value(), state);
+  store64(add(load64(add(state, 8)), 1), add(state, 8));
+  drop exchange.reply(load64(state));
+  return 0;
+}
