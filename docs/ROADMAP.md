@@ -279,6 +279,19 @@ four retained artifacts and exercise the reference machine. The earlier
 macOS launcher and repository Shell scripts are preserved in Git history.
 See the [native compiler and repository command contract](HOST-TOOLS.md).
 
+## Project manifest migration
+
+Give each independently built program a `gaut.project` file. Keep its common
+modules in source order and select its adapter using the requested target.
+The repository root will describe the verification tools. The native compiler,
+resident compiler and copy example will each have their own project.
+
+Before retiring the eight duplicated platform lists, compare builds from the
+new files with builds from the original lists on the same sources. Preserve
+the flat `.units` reader and the published list paths. Qualify directory and
+explicit-file builds, cross-compilation, both native hosts and the resident
+compiler's serial fixed point before replacing the retained native binaries.
+
 The next product gate is milestone 2, durable settings and retry identity
 across an interrupted write. Module and source-location diagnostics remain
 part of milestone 4. Installing, upgrading and restoring a product on its
