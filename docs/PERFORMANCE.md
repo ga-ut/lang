@@ -6,6 +6,98 @@ canonical primitive. A backend change is accepted only when an ordinary Gaut
 program demonstrates the need and the retained compiler still reaches the
 Gaut-native fixed point.
 
+## Native comparison with optimized C
+
+On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
+from Gaut `94c6cad` and Apple Clang 17.0.0 (`clang-1700.4.4.1`). Every build
+read the same regular file at runtime and wrote one little-endian 64-bit result.
+The integer kernel performs 50 million xorshift64 updates. The hash kernel
+computes FNV-1a 64 across 512 passes over 64 KiB (32 MiB in total).
+
+| Workload | Gaut | C `-O2` | C `-O3` | Gaut CPU time vs C `-O2` |
+| --- | ---: | ---: | ---: | ---: |
+| Integer | 78.92 ms | 78.74 ms | 78.68 ms | +0.22% |
+| Hash | 35.76 ms | 35.72 ms | 35.88 ms | +0.11% |
+
+The Gaut runner warmed each program once, then executed all six orders four
+times. The table gives median child user plus system CPU time across the 24
+runs of each build, including process startup and I/O. Percentages use the
+unrounded medians. Gaut finished ahead of C `-O2` in 9 of 24 integer rounds
+and 11 of 24 hash rounds. The middle half of same-round Gaut/C `-O2` time
+ratios spanned 0.991–1.011 for integer and 0.996–1.005 for hash.
+
+A second 24-round comparison used the previous Gaut compiler `a219762`,
+the current compiler and C `-O2` together. Their medians were 328.60, 78.03
+and 77.83 ms for integer, and 91.25, 36.27 and 36.26 ms for hash. The previous
+Gaut compiler's programs took 4.22× and 2.52× the CPU time of C respectively.
+All 288 timed invocations across both comparisons produced the expected eight
+bytes and exited successfully.
+
+The integer inner loop has 21 instructions in Gaut and five in C at both
+optimization levels. For example, Clang folds a shift into the corresponding
+`eor` instruction. The hash inner loop has 19 instructions in Gaut and six in
+C, with one input-byte load in each. The two C hash executables were identical
+byte for byte. Adding `-mcpu=native` to `-O3` also reproduced both measured
+`-O3` executables byte for byte. These timings describe the two scalar kernels
+on this CPU.
+
+To repeat the comparison, build the runner once as shown below. Save the C
+sources in the expandable section as `integer.c` and `hash.c`. For each
+workload substitute its name, input file and expected output file. Each row
+contains a round, a zero-based build index in argument order and child CPU
+microseconds. Passing two executables retains the 12-round alternating run.
+[Integer Gaut source](../tests/benchmarks/integer.gaut) · [Hash Gaut source](../tests/benchmarks/hash.gaut) · [Timing runner](../tests/benchmarks/timing/main.gaut)
+
+```sh
+./dist/gaut build tests/benchmarks/timing /tmp/gaut-timer macos
+./dist/gaut build tests/benchmarks/integer.gaut /tmp/integer-gaut macos
+clang -std=c11 -O2 -arch arm64 integer.c -o /tmp/integer-o2
+clang -std=c11 -O3 -arch arm64 integer.c -o /tmp/integer-o3
+/tmp/gaut-timer /tmp/integer-gaut /tmp/integer-o2 /tmp/integer-o3 integer.input integer.expected
+```
+
+<details>
+<summary>C reference sources</summary>
+
+`integer.c`
+
+```c
+#include <stdint.h>
+#include <unistd.h>
+
+int main(void) {
+    uint64_t word;
+    if (read(0, &word, sizeof(word)) != sizeof(word)) return 1;
+    for (uint64_t i = 0; i < 50000000; ++i) {
+        word ^= word << 13;
+        word ^= word >> 7;
+        word ^= word << 17;
+    }
+    return write(1, &word, sizeof(word)) != sizeof(word);
+}
+```
+
+`hash.c`
+
+```c
+#include <stdint.h>
+#include <unistd.h>
+
+int main(void) {
+    uint8_t data[65536];
+    if (read(0, data, sizeof(data)) != sizeof(data)) return 1;
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    for (unsigned pass = 0; pass < 512; ++pass) {
+        for (unsigned i = 0; i < sizeof(data); ++i) {
+            hash = (hash ^ data[i]) * UINT64_C(0x100000001b3);
+        }
+    }
+    return write(1, &hash, sizeof(hash)) != sizeof(hash);
+}
+```
+
+</details>
+
 ## Expression operands in registers
 
 For an expression such as `add(left, right)`, the AArch64 emitter can name
@@ -293,7 +385,6 @@ buffer, and 1 MiB runtime arena. They are not Gaut grammar or value semantics.
 Increasing them requires a platform memory-layout change and the same boundary,
 isolation, fixed-point, and boot tests; it does not require new source syntax.
 
-Host-side C output is not a conformance dependency. A later comparative suite
-may record C compiler results for engineering decisions, but Gaut's retained
-build and pass/fail path must continue to work without C, LLVM, an assembler,
-or a linker.
+Report the optimized C control alongside changes to these two native benchmark
+results. The C build is an optional measurement on the host. The retained Gaut
+compiler and conformance suites use their existing Gaut build paths.

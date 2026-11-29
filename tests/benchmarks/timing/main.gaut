@@ -39,23 +39,34 @@ fn measure(trial, build, binary, input, expected) {
 }
 
 fn main() {
-  if eq(eq(load64(host.startup()), 5), 0) { drop io.fatal(text.args_error(), text.empty()); }
+  let count = sub(load64(host.startup()), 3);
+  if eq(bitor(eq(count, 2), eq(count, 3)), 0) { drop io.fatal(text.args_error(), text.empty()); }
   memory expected 9;
-  let before = io.arg(1);
-  let after = io.arg(2);
-  let input = io.arg(3);
-  if eq(eq(io.file(io.arg(4), expected, 9), 8), 0) { drop io.fatal(text.file_error(), io.arg(4)); }
-  drop sample(before, input, expected);
-  drop sample(after, input, expected);
+  let input = io.arg(add(count, 1));
+  let answer = io.arg(add(count, 2));
+  if eq(eq(io.file(answer, expected, 9), 8), 0) { drop io.fatal(text.file_error(), answer); }
+  let build = 0;
+  while lt(build, count) {
+    drop sample(io.arg(add(build, 1)), input, expected);
+    build = add(build, 1);
+  }
+  let trials = 12;
+  if eq(count, 3) { trials = 24; }
+  let first = 0;
+  let step = 1;
   let trial = 1;
-  while lt(trial, 13) {
-    if bitand(trial, 1) {
-      drop measure(trial, 0, before, input, expected);
-      drop measure(trial, 1, after, input, expected);
-    } else {
-      drop measure(trial, 1, after, input, expected);
-      drop measure(trial, 0, before, input, expected);
+  while lt(trial, add(trials, 1)) {
+    build = first;
+    let position = 0;
+    while lt(position, count) {
+      drop measure(trial, build, io.arg(add(build, 1)), input, expected);
+      build = add(build, step);
+      if eq(lt(build, count), 0) { build = sub(build, count); }
+      position = add(position, 1);
     }
+    # Rotate the starting build, then reverse direction. Three builds visit all six orders.
+    first = add(first, 1);
+    if eq(first, count) { first = 0; step = sub(count, step); }
     trial = add(trial, 1);
   }
   return 0;
