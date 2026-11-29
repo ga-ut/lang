@@ -338,9 +338,23 @@ the existing 131072-byte request region. This catalog is not a filesystem. The
 current CFI adapter assumes the documented QEMU `virt` flash address, bank
 width, sector size, and buffered-write contract.
 
-## Next application boundary
+## Durable settings contract
 
-An acknowledged application change currently lives in its owner's RAM. The
-next acceptance test interrupts a settings write, reboots the reference board
-and retries the same request. The last acknowledged value must survive and a
-retry must apply the change only once. See the [production milestones](ROADMAP.md#route-to-a-first-production-deployment).
+The reference service holds one setting. Its request ID is the expected
+version, starting at 1. A client keeps that ID and the proposed word across
+retries. A fresh write requires the installed settings owner and an approving
+cell. A successful read returns the committed version and the owner's reply.
+Repeating the last committed ID and payload returns its original receipt.
+An older ID, a skipped ID, or reuse of an ID with a different payload rejects.
+
+Reserve two previously unused CFI sectors, 64 and 65, on the explicitly backed
+second flash bank. Alternate sectors and keep the previously committed record
+while programming its successor. Persist the request ID, payload, both owner
+state words and reply together. Verify the body and write the commit marker
+before publishing success. Existing source-catalog sectors 0 through 63 retain
+their layout. A fresh request after reboot needs its owner and policy reinstalled.
+
+Acceptance cuts power during an actual approved write to a private test disk,
+then cold-boots the resident image with that same disk. Before the commit the
+previous value must recover. After it, including before delivery of the reply,
+retrying the same request must leave the version and value unchanged.
