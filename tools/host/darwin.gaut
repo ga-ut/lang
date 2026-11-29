@@ -22,7 +22,7 @@ fn fork() {
 }
 fn dup(fd, to) { return io.syscall(90, fd, to, 0, 0, 0, 0); }
 fn exec(path, vector) { return io.syscall(59, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
-fn wait(child, status, flags) { return io.syscall(7, child, status, flags, 0, 0, 0); }
+fn wait(child, status, flags, usage) { return io.syscall(7, child, status, flags, usage, 0, 0); }
 fn signal(child, number) { return io.syscall(37, child, number, 0, 0, 0, 0); }
 fn pipe(pair) {
   let fd = host.trap(42, pair);

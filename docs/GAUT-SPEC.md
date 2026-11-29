@@ -262,7 +262,11 @@ active together. Every caller and reachable callee receive disjoint ranges, so
 this compile-time reuse changes neither value lifetime nor call behavior. Slot
 selection is not source syntax and adds no runtime allocation or release step.
 The AArch64 backend may keep scalar parameters and locals in registers across
-loop iterations and function calls. Each explicit memory access remains ordered.
+loop iterations and function calls. It may also retain expression operands in
+temporary registers. Operands are evaluated left to right. An explicit load
+observes memory at that point, including when a later operand calls a function
+that writes to the same address. Calls preserve pending values, and each branch
+executes the memory accesses and platform effects of its selected path in order.
 The backend has one calling convention. Stack underflow cannot be a source
 concept because the maintained language has expression arity; arity mismatch
 is rejected before emission.

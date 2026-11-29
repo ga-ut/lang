@@ -1,0 +1,31 @@
+fn read_byte(data) {
+  while bitand(load32(add(data, 24)), 16) {}
+  return bitand(load32(data), 255);
+}
+
+fn echo_byte(data, value) {
+  store32(value, data);
+  return value;
+}
+
+fn main() {
+  memory byte 1;
+  let data = 0x09000000;
+  let round = 0;
+  let packed = 0;
+  while lt(round, 2) {
+    store32(add(65, round), data);
+    if round {
+      let first = echo_byte(data, read_byte(data));
+      store8(read_byte(data), byte);
+      # The shifted first byte must survive the platform write of the second.
+      packed = add(shl(first, 8), host.write(1, byte, 1));
+    } else {
+      # Read and echo the first byte before the second call reads the same device.
+      packed = bitor(shl(echo_byte(data, read_byte(data)), 8), echo_byte(data, read_byte(data)));
+    }
+    store32(shr(packed, 8), data);
+    round = add(round, 1);
+  }
+  return 0;
+}

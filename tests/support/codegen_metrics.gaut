@@ -60,13 +60,13 @@ fn report(image, size, mode) {
   return 0;
 }
 
-# The single-loop ELF fixture must update register locals on its back edge
-# without touching the x19 scalar frame from inside the loop.
+# The sum loop must read two register locals directly in ADD, without
+# touching the x19 scalar frame or the x20 evaluation stack.
 fn report_loop(image, size) {
   let end = 120;
   let loops = 0;
-  let frame_accesses = 0;
-  let register_updates = 0;
+  let private_accesses = 0;
+  let direct_adds = 0;
   while lt(end, size) {
     let word = load32(add(image, end));
     if eq(bitand(word, 0xfe000000), 0x16000000) {
@@ -76,10 +76,12 @@ fn report_loop(image, size) {
         let cursor = sub(end, span);
         while lt(cursor, end) {
           word = load32(add(image, cursor));
-          if eq(bitand(word, 0xff8003e0), 0xf9000260) { frame_accesses = add(frame_accesses, 1); }
-          if eq(bitand(word, 0xffe0ffe0), 0xaa0003e0) {
-            let target = bitand(word, 31);
-            if bitand(lt(24, target), lt(target, 29)) { register_updates = add(register_updates, 1); }
+          let access = bitand(word, 0xff8003e0);
+          if bitor(eq(access, 0xf9000260), eq(access, 0xf9000280)) { private_accesses = add(private_accesses, 1); }
+          if eq(bitand(word, 0xffe0fc00), 0x8b000000) {
+            let lhs = bitand(shr(word, 5), 31);
+            let rhs = bitand(shr(word, 16), 31);
+            if bitand(lt(sub(lhs, 25), 4), lt(sub(rhs, 25), 4)) { direct_adds = add(direct_adds, 1); }
           }
           cursor = add(cursor, 4);
         }
@@ -87,7 +89,7 @@ fn report_loop(image, size) {
     }
     end = add(end, 4);
   }
-  return print_field(bitand(eq(loops, 1), bitand(eq(frame_accesses, 0), lt(1, register_updates))), 10);
+  return print_field(bitand(eq(loops, 1), bitand(eq(private_accesses, 0), lt(0, direct_adds))), 10);
 }
 
 fn main() {

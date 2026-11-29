@@ -6,6 +6,56 @@ canonical primitive. A backend change is accepted only when an ordinary Gaut
 program demonstrates the need and the retained compiler still reaches the
 Gaut-native fixed point.
 
+## Expression operands in registers
+
+For an expression such as `add(left, right)`, the AArch64 emitter can name
+both operands' existing registers in the ADD instruction. A computed result
+stays in a temporary register for its next consumer. The same lowering handles
+arithmetic, comparisons, memory addresses and values, and conditions throughout
+every function. It uses six temporary registers (`x10` through `x15`).
+Overflow spills the pending values in argument order. Before user calls and
+platform effects, live values and arguments use the existing calling convention.
+An explicit load executes when its operand is evaluated, including when its
+result is discarded. Stores and platform effects execute in source order.
+
+On 2026-11-29 we compiled the same two ordinary Gaut programs with the retained
+compiler at `a219762` and the new emitter. An Apple M4 running macOS 26.5.2
+executed the resulting native arm64 programs. A Gaut runner warmed up each
+binary once, alternated the first build across 12 pairs and checked the exact
+eight output bytes on every run. Times are median child user plus system CPU
+time from `wait4`, including the program's startup and I/O.
+
+| Workload | CPU before | CPU after | Time saved | Speedup | Inner-loop instructions | Inner-loop stack accesses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| xorshift64, 50 million updates | 317.985 ms | 76.549 ms | 75.9% | 4.15× | 64 → 21 | 16 → 0 |
+| FNV-1a 64, 64 KiB × 512 passes | 89.593 ms | 35.228 ms | 60.7% | 2.54× | 44 → 19 | 10 → 0 |
+
+The counts cover one emitted inner loop, from condition through back edge.
+The hash loop retains its input-byte load on every iteration. The integer
+loop has no data loads or stores. The seed, input digest and output words are
+the same as in the earlier loop-local measurements below.
+
+To repeat a comparison, build each benchmark source once with each compiler,
+then run the following commands. Supply a binary input and its expected
+little-endian output word. Each output row gives the trial, build (0 before,
+1 after) and CPU microseconds. On AArch64 Linux use `dist/gaut-linux` and the
+`linux` target. [Timing runner](../tests/benchmarks/timing/main.gaut)
+
+```sh
+./dist/gaut build tests/benchmarks/timing /tmp/gaut-timer macos
+/tmp/gaut-timer ./before ./after ./input ./expected
+```
+
+`./dist/gaut run . test expression-registers` checks both branch paths, values
+live across nested calls, and expressions exceeding six registers. For 256
+inputs it also compares nested calls and overlapping byte, 32-bit and 64-bit
+accesses with the same operations sequenced into separate statements. The
+same case boots a PL011 program using two different branches, including a
+platform write inside an expression. In separate paced boots, both compilers'
+images read four data bytes, wrote eight, and produced `AazaBbyb`. Their
+device-register traces matched after collapsing consecutive identical status
+polls. [Regression case](../tests/cases/expression-registers.case)
+
 ## Loop-local register allocation
 
 The AArch64 backend counts scalar reads and assignments in each function's
@@ -52,7 +102,7 @@ varied with host timing. [Regression case](../tests/cases/loop-registers.case) �
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
-evaluation-stack counts. The shell compares the rows against `EXPECTED.tsv`.
+evaluation-stack counts. The Gaut test driver compares the rows against `EXPECTED.tsv`.
 The direct-expression test uses the same Gaut program to check that pushes
 are below 43 and pops are below 46. [Gaut measurement source](../tests/support/codegen_metrics.gaut)
 
@@ -64,9 +114,9 @@ artifacts without charging unused adapter code.
 | program | image bytes | used bytes | instructions | pushes | pops |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | constant | 4096 | 188 | 17 | 1 | 1 |
-| binary | 4096 | 228 | 27 | 2 | 2 |
+| binary | 4096 | 212 | 23 | 1 | 1 |
 | call | 4096 | 236 | 29 | 2 | 2 |
-| memory | 4096 | 268 | 37 | 4 | 4 |
+| memory | 4096 | 220 | 25 | 1 | 1 |
 
 The persistent workspace gate added two ordinary hosted `platform` stubs to
 every Linux-profile image. This deliberately moved each fixture by 88 used
@@ -83,12 +133,9 @@ Direct expression lowering changed the complete-image baseline as follows:
 | call | 312 | 78 | 20 | 20 |
 | memory | 312 | 78 | 20 | 20 |
 
-The emitter defers at most one constant, local load, or computed result. A
-consumer can take that value directly from `x0`, moving it to `x1` for the top
-binary operand. If another value must be retained, the older value uses the
-existing evaluation stack. User calls flush the pending value before the
-existing calling convention, and ordered memory and platform effects keep
-their source order. No Gaut source syntax or value semantics changed.
+The first direct-expression emitter deferred one constant, local load or
+computed result. It kept the top value in `x0` and saved older values on the
+evaluation stack. The six-register emitter above supersedes this layout.
 
 These values are characterization results, not performance targets. A backend
 optimization should normally reduce one or more values. Any intentional change
@@ -160,12 +207,12 @@ bases to be known before bytes are written.
 `tests/cases/staged-emission.case` records the deterministic boundary without host
 timing:
 
-| fixture | source bytes | functions | statements | result/image bytes |
+| fixture | source bytes | functions | repeated calls | image bytes |
 | --- | ---: | ---: | ---: | ---: |
 | clean `main` | 24 | 1 | 0 | 4096 |
-| large unreachable, two modules | 105890 | 2 | 5040 unreachable | 4096 |
-| reachable at limit | 105845 | 1 | 5039 reachable | 4096 |
-| reachable over limit | 105866 | 1 | 5040 reachable | rejected |
+| large unreachable, two modules | 76502 | 3 | 5458 unreachable | 4096 |
+| reachable at limit (child profile) | 76464 | 2 | 5457 reachable | 262144 |
+| reachable over limit (child profile) | 76478 | 2 | 5458 reachable | rejected |
 
 The large unreachable image is byte-identical to the clean image. Invalid
 unreachable calls and cycles still reject during analysis, and a rejected
@@ -229,12 +276,12 @@ executes 128 forward calls, rejects a 129th and runs a following valid request.
 - three mutually non-overlapping functions can declare 600 total locals and
   reuse a 200-slot range;
 - 917504 fixed-memory bytes are accepted and 917505 are rejected; and
-- 5039 retained nested-expression statements fit below the 262144-byte rounded
-  image boundary, while the 5040th is rejected.
+- 5457 calls to an ordinary three-argument function fit in a 262144-byte
+  child image, while a 5458th call exceeds the limit.
 
 The last boundary is now a final-image limit. Complete validation still visits
 unreachable source, but only reachable functions consume the 262144-byte output
-workspace. The staged fixture crosses the former temporary boundary with 5040
+workspace. The staged fixture crosses that boundary with 5458
 unreachable statements while retaining a 4096-byte image.
 
 Every guest-side rejection is followed by a valid Gaut test in the same boot.

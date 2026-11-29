@@ -63,16 +63,18 @@ end-source
 emit
 begin	test
 source	output_near_limit
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn main() {
-repeat	5039	drop add(add(1,1),1);
+repeat	5457	drop f(1,2,3);
 line	  return 0;
 line	}
 end-source
 emit
 begin	test
 source	output_over_limit
+line	fn f(a,b,c) { return add(add(a,b),c); }
 line	fn main() {
-repeat	5040	drop add(add(1,1),1);
+repeat	5458	drop f(1,2,3);
 line	  return 0;
 line	}
 end-source

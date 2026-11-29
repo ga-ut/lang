@@ -121,7 +121,7 @@ fn idle(kernel, stream, output, scratch) {
   let attempts = 0;
   let finished = 0;
   while bitand(eq(finished, 0), lt(attempts, 200)) {
-    let result = os.wait(pid, observed, 1);
+    let result = os.wait(pid, observed, 1, 0);
     if eq(result, pid) {
       finished = 1;
       if load32(observed) { drop io.fatal(text.idle_error(), kernel); }

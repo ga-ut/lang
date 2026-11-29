@@ -1,6 +1,42 @@
 Gaut verification
 2026-11-29
 
+Expression operands in registers (2026-11-29)
+
+1. The AArch64 emitter keeps up to six pending expression operands, reads
+   promoted scalars directly and spills into the existing calling convention.
+   The independent sum-loop code check returned 0 with a219762 and 1 with
+   the new compiler. It requires a two-register ADD and zero loop accesses
+   to the scalar frame and evaluation stack.
+2. The retained a219762 OS image received the 129121-byte compiler request
+   over serial in networkless QEMU. Its bridge built the first optimized
+   image. Two following guest generations reproduced all 102400 bytes,
+   SHA-256 c8555de9277fa8ab99c73f336bff3dff4b4dabb3c9b910f0b312142d456c6156.
+   Native and resident builds matched for the freestanding image and the
+   77824-byte framed ELF. Two optimized native macOS generations matched.
+   All four retained artifact checksums passed.
+3. All 33 cases passed on Apple Silicon macOS and in a shell-free AArch64
+   Linux guest. Both verified all four profiles, resident children, recovery,
+   and persistent self-hosting. Each serial-wait check used zero QEMU CPU
+   centiseconds over two seconds. The guests requested shutdown, both
+   verifiers exited zero, and no Gaut QEMU process remained.
+4. Nested calls, both branch arms, eight computed arguments and a deep
+   subtraction exercised live values, spills and reloads. On 256 inputs,
+   grouped and separately sequenced expressions using overlapping 8-, 32-
+   and 64-bit memory accesses agreed on the return word and final memory.
+   In separate QEMU boots, each input byte followed an empty PL011 FIFO
+   poll. Both compilers' images issued the same four data reads and eight
+   writes in order and printed AazaBbyb before clean shutdown. The entire
+   register trace agreed after collapsing successive identical status polls.
+5. Warm-up plus 12 alternating pairs per benchmark on an Apple M4 checked
+   every output. Median child CPU time in milliseconds was 317.985 -> 76.549
+   for xorshift64 and 89.593 -> 35.228 for FNV-1a. The inner loops changed
+   from 64 -> 21 and 44 -> 19 instructions. Evaluation-stack accesses fell
+   from 16 and 10 to zero. The hash input-byte load remained. Zero and
+   alternative inputs and short-read exit statuses also agreed. A Gaut
+   timing runner collected the native measurements and ran a Linux smoke
+   test in the shell-free guest. See docs/PERFORMANCE.md for the protocol.
+
 Loop-local register allocation (2026-11-29)
 
 1. The retained compiler from 8e02faa received the 130596-byte compiler

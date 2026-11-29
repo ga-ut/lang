@@ -25,7 +25,7 @@ fn pid() { return io.syscall(172, 0, 0, 0, 0, 0, 0); }
 fn fork() { return io.syscall(220, 17, 0, 0, 0, 0, 0); }
 fn dup(fd, to) { return io.syscall(24, fd, to, 0, 0, 0, 0); }
 fn exec(path, vector) { return io.syscall(221, path, vector, load64(add(host.startup(), 16)), 0, 0, 0); }
-fn wait(child, status, flags) { return io.syscall(260, child, status, flags, 0, 0, 0); }
+fn wait(child, status, flags, usage) { return io.syscall(260, child, status, flags, usage, 0, 0); }
 fn signal(child, number) { return io.syscall(129, child, number, 0, 0, 0, 0); }
 fn pipe(pair) {
   let fd = io.syscall(59, pair, 0x80000, 0, 0, 0, 0);

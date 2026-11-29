@@ -1,0 +1,42 @@
+fn change(address, input) {
+  let previous = load32(address);
+  if bitand(input, 1) { store32(add(previous, input), address); }
+  else { store8(bitxor(previous, input), address); }
+  return previous;
+}
+
+fn replace_byte(address, value) {
+  let previous = load8(address);
+  store8(value, address);
+  return previous;
+}
+
+fn grouped(address, input) {
+  return sub(add(load64(address), change(address, input)),
+             bitxor(replace_byte(add(address, 1), input), load32(address)));
+}
+
+fn sequenced(address, input) {
+  let initial = load64(address);
+  let changed = change(address, input);
+  let replaced = replace_byte(add(address, 1), input);
+  let final = load32(address);
+  return sub(add(initial, changed), bitxor(replaced, final));
+}
+
+fn main() {
+  memory first 8;
+  memory second 8;
+  let input = 0;
+  let mismatch = 0;
+  while lt(input, 256) {
+    let initial = mul(add(input, 1), 0x0102030405060708);
+    store64(initial, first);
+    store64(initial, second);
+    let result = grouped(first, input);
+    let expected = sequenced(second, input);
+    mismatch = bitor(mismatch, bitor(bitxor(result, expected), bitxor(load64(first), load64(second))));
+    input = add(input, 1);
+  }
+  return mismatch;
+}

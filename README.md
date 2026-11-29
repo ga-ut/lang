@@ -298,6 +298,9 @@ platform capacities rather than new Gaut syntax; see `docs/PERFORMANCE.md`.
 `dist/gaut run . test direct-expression-lowering` builds the current compiler source with
 the retained compiler, verifies reduced stack traffic, and lets Gaut OS judge
 nested arithmetic, memory, and call results from the generated code.
+`dist/gaut run . test expression-registers` checks intermediate values across
+calls and branches, register overflow, overlapping loads and stores, and PL011
+serial I/O. [Benchmark results and method](docs/PERFORMANCE.md#expression-operands-in-registers)
 `dist/gaut run . test hex-literals` verifies decimal/hexadecimal byte equivalence, the full
 64-bit range, malformed and overflow rejection, and a following decimal
 recovery build.
@@ -307,10 +310,10 @@ chain and call cycles are rejected, and the resident compiler recovers.
 `dist/gaut run . test unreachable-functions` verifies byte-identical clean/dead images,
 forward and backward cross-module calls, moved structured control flow, the
 256-function reachability boundary, and full validation of unreachable source.
-`dist/gaut run . test staged-emission` verifies that a 105890-byte, two-module source with
-two functions and a 5040-statement unreachable body produces the same 4096-byte
-image as a clean `main`, while the ordinary 5039/5040 reachable output boundary and
-compile-rejection recovery remain unchanged.
+`dist/gaut run . test staged-emission` verifies that a 76502-byte, two-module
+source with 5458 unreachable calls produces the same 4096-byte image as a clean
+`main`. With the calls reachable, the child profile accepts 5457, rejects 5458
+and runs a following valid request.
 `dist/gaut run . test cell-lifecycle` verifies fixed-slot install, state versioning, remove,
 same-slot generation reuse, stale-handle rejection, and success/failure/success
 resident child reuse. `dist/gaut run . test cell-enforcement` verifies cross-cell access

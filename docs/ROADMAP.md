@@ -125,11 +125,10 @@ new value committed by its successor.
   17 instructions without new syntax, runtime tables, dispatch, or allocation
 - one unchanged parser now runs twice: complete analysis records sizes, those
   sizes lay out reachable code, and the final pass writes output bytes
-- a 105890-byte two-module, two-function source with a 5040-statement
-  unreachable body
+- a 76502-byte two-module, three-function source with 5458 unreachable calls
   emits the same 4096-byte Linux image as a clean `main`
-- the 105845-byte reachable fixture with 5039 statements still passes and the
-  105866-byte fixture with 5040 statements still rejects, followed by recovery
+- the 76464-byte child fixture with 5457 reachable calls fits the 262144-byte
+  output bound. A 5458th call rejects, followed by recovery
 - unresolved calls and cycles in unreachable source still reject before layout;
   source validation, fixed-point identity, and runtime semantics did not change
 - the freestanding and hosted compilers remain within their 86016-byte and
@@ -154,9 +153,11 @@ Gaut grammar. Performance work begins from the reproducible records in
 stack traffic, local lifetime reuse removed the global accumulation of mutually
 exclusive function slots, and unreachable-function removal deleted profile code
 that `main` cannot call. The AArch64 backend now retains frequently used loop
-locals in four callee-saved registers. Integer and hash timings, loop-body
+locals in four callee-saved registers and can use those registers directly as
+operands. It keeps intermediate results in six temporary registers and spills
+live values at calls and on overflow. Integer and hash timings, loop-body
 memory counts and the PL011 ordering regression are recorded in
-[the performance baseline](PERFORMANCE.md#loop-local-register-allocation).
+[the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
 Measured inlining remains a candidate.
 
 The persistent workspace and direct-expression gates changed the baseline
@@ -173,7 +174,7 @@ functions without reparsing. One final pass through the same parser writes
 those exact bytes. Unreachable functions remain fully checked but never consume
 output workspace.
 
-Verified acceptance:
+At the original staged-emission gate:
 
 1. the old compiler rejects the valid 5040-statement unreachable fixture at its
    temporary output boundary;
@@ -288,7 +289,7 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The current resident compiler uses 130596 of the 131072 bytes available in one
+The current resident compiler uses 129121 of the 131072 bytes available in one
 source request. The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.

@@ -174,7 +174,7 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   drop compiler.state_set(state, 216, 1);
   drop compiler.state_set(state, 224, 0);
   drop compiler.state_set(state, 232, 0);
-  drop emitter.reset_pending(state);
+  drop compiler.state_set(state, 200, 0);
   while lt(clear_index, 256) {
     # Function local counts, activation depths, and per-depth slot ranges.
     store64(0, add(add(state, 38912), mul(clear_index, 8)));
@@ -236,7 +236,7 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   drop compiler.state_set(state, 184, 0);
   drop compiler.state_set(state, 216, 3);
   drop compiler.state_set(state, 224, 0);
-  drop emitter.reset_pending(state);
+  drop compiler.state_set(state, 200, 0);
   entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
   drop parse_units(source, input_size, state, unit_count);
   if eq(compiler.state_get(state, 104), 0) {

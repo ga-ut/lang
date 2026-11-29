@@ -223,6 +223,57 @@ fn add_scalar(state, address, length) {
   return slot;
 }
 
+fn begin_locals(state, index) {
+  let offset = 0;
+  while lt(offset, 2048) {
+    store64(0, add(add(state, 36864), offset));
+    offset = add(offset, 8);
+  }
+  drop compiler.state_set(state, 256, 0);
+  drop compiler.state_set(state, 264, 0);
+  if eq(compiler.state_get(state, 216), 3) {
+    let depth = load64(add(add(state, 40960), mul(index, 8)));
+    drop compiler.state_set(state, 264, load64(add(add(state, 43008), mul(depth, 8))));
+    drop emitter.exchange_locals(state, load64(add(add(state, 2048), mul(index, 8))));
+  }
+  return 0;
+}
+
+fn end_locals(state, index) {
+  let record = add(add(state, 2048), mul(index, 8));
+  if eq(compiler.state_get(state, 216), 1) {
+    let count = compiler.state_get(state, 80);
+    let shift = 0;
+    let plan = 0;
+    let savings = 0;
+    while lt(shift, 64) {
+      let slot = 0;
+      let best = 0;
+      let score = 0;
+      while lt(slot, count) {
+        let weight = load32(add(add(state, 36864), mul(slot, 8)));
+        if lt(score, weight) { best = slot; score = weight; }
+        slot = add(slot, 1);
+      }
+      if score {
+        plan = bitor(plan, shl(add(best, 1), shift));
+        let entry = add(add(state, 36864), mul(best, 8));
+        savings = add(savings, load32(add(entry, 4)));
+        store32(0, entry);
+        shift = add(shift, 16);
+      } else { shift = 64; }
+    }
+    # Each flexible read of a selected local loses its first-pass frame load.
+    drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), savings));
+    drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(savings, 4)));
+    store64(plan, record);
+    # Analysis learns the prologue size here, before the next function starts.
+    drop emitter.exchange_locals(state, plan);
+  }
+  drop emitter.exchange_locals(state, load64(record));
+  return 0;
+}
+
 fn local_find(state, address, length) {
   let index = 0;
   let result = 0;
