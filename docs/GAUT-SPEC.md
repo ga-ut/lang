@@ -456,7 +456,9 @@ bytes.
   width, and unmatched parentheses are compile errors.
 - The whole source is validated before an artifact is written.
 - Failure emits zero artifact bytes and returns a nonzero status.
-- Diagnostics use ASCII on a separate error channel.
+- Diagnostic labels use ASCII on a separate error channel. Native builds
+  include the original path bytes and the source location for an unknown
+  callee or a wrong argument count. [Native diagnostic format](HOST-TOOLS.md#build-and-diagnose-an-external-application)
 
 ## 12. Single lowering path
 

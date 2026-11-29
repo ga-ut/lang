@@ -1,10 +1,9 @@
 # Gaut roadmap
 
-The next implementation is application diagnostics. A multi-module settings
-client built outside the compiler tree needs a diagnostic that identifies a
-bad call by module and source location. The reference settings service
-recovers its acknowledged value after power loss and accepts a replacement
-client after a stalled cell or an interrupted frame.
+The next milestone is to install and operate one settings release on the
+selected target. An external Gaut project now builds the client and owner,
+locates a bad call in the client's helper, and runs the repaired application
+on the reference machine.
 [Production milestones](#route-to-a-first-production-deployment)
 
 ## Current verified boundary
@@ -267,7 +266,7 @@ The following milestones describe the guarantees of the settings service.
 | 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
 | 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
 | 3. Keep the service available — verified in QEMU | The selected settings deployment bounds each cell entry to one second and each started frame to two. Independent writers disconnect during a header and payload. A replacement reads the committed value, retries once and makes a new write in the same boot. Stalled owners and approvers are retired, and application exit leaves the machine available. [Service acceptance test](../tests/cases/service-availability.case) |
-| 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
+| 4. Build and diagnose an application — verified outside the checkout and in QEMU | A checksum-pinned native compiler builds the external client and owner. A bad call identifies its module, file, line and byte column. Repairing only that helper restores the original child image. The same settings test passes on the reference target and reads back 7 at version 2. [Diagnostic interface](HOST-TOOLS.md#build-and-diagnose-an-external-application) · [Acceptance test](../tests/cases/external-application.case) |
 | 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
 
 Native development runs on Apple Silicon and AArch64 Linux. Each native
@@ -287,11 +286,9 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The next product gate is milestone 4, building the external application and
-reporting module and source locations. The current resident compiler uses
-130500 of the 131072 bytes available in one source request. Installing,
-upgrading and restoring the product on its selected target remain part of
-milestone 5.
+The current resident compiler uses 130808 of the 131072 bytes available in one
+source request. Milestone 5 covers installation, state-preserving upgrade and
+restore on the selected target, and measurement against its product limits.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can

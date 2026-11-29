@@ -293,11 +293,7 @@ fn parse_expression(state) {
             drop lexer.next_token(state);
 
             if eq(compiler.state_get(state, 32), 4) {
-              if eq(eq(arity, 0xffffffffffffffff), 0) {
-                if arity {
-                  drop compiler.fail(state);
-                }
-              }
+              drop compiler.check_arity(state, address, length, arity, 0);
               drop emit_callable(state, info, address, length, 0);
               result_outputs = outputs;
               drop expression_pop(state);
@@ -343,15 +339,10 @@ fn parse_expression(state) {
             need_value = 1;
           } else {
             if eq(compiler.state_get(state, 32), 4) {
-              if eq(eq(load64(add(frame, 32)), 0xffffffffffffffff), 0) {
-                if eq(eq(arguments, load64(add(frame, 32))), 0) {
-                  drop compiler.fail(state);
-                }
-              }
-
               info = load64(add(frame, 16));
               address = load64(frame);
               length = load64(add(frame, 8));
+              drop compiler.check_arity(state, address, length, load64(add(frame, 32)), arguments);
               result_outputs = load64(add(frame, 40));
               drop emit_callable(state, info, address, length, arguments);
               drop expression_pop(state);

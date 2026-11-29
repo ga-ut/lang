@@ -1,3 +1,5 @@
+fn call_error(state, name, length, expected, actual) { return 0; }
+
 fn run(address) {
   return 0;
 }

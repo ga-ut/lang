@@ -1,0 +1,6 @@
+fn replace(state, value) {
+  let count = add(state, 8);
+  store64(value, state);
+  store64(add(load64(count), 1), count);
+  return load64(state);
+}

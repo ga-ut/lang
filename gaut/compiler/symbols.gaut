@@ -321,18 +321,14 @@ fn resolve_calls(state) {
   while lt(index, compiler.state_get(state, 192)) {
     entry = add(add(state, 50176), mul(index, 16));
     metadata = load32(add(entry, 12));
-    callee = function_resolve(
-      state,
-      load64(entry),
-      load32(add(entry, 8)),
-      bitand(metadata, 255)
-    );
+    let name = load64(entry);
+    let length = load32(add(entry, 8));
+    let actual = shr(metadata, 16);
+    callee = function_resolve(state, name, length, bitand(metadata, 255));
     if eq(callee, 0) {
-      drop compiler.fail(state);
+      drop compiler.fail_call(state, name, length, 0xffffffffffffffff, actual);
     }
-    if eq(eq(load64(add(callee, 16)), shr(metadata, 16)), 0) {
-      drop compiler.fail(state);
-    }
+    drop compiler.check_arity(state, name, length, load64(add(callee, 16)), actual);
     drop call_edge(
       state,
       bitand(shr(metadata, 8), 255),

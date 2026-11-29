@@ -1,5 +1,6 @@
 # Darwin descriptor and process ABI used by the optional reference-machine tests.
 fn native_profile() { return 4; }
+fn chdir(path) { return io.syscall(12, path, 0, 0, 0, 0, 0); }
 fn open(path, flags) { return io.syscall(5, path, bitor(flags, 0x1000000), 384, 0, 0, 0); }
 fn close(fd) { return io.syscall(6, fd, 0, 0, 0, 0, 0); }
 fn seek(fd, offset) { return io.syscall(199, fd, offset, 0, 0, 0, 0); }

@@ -1,3 +1,5 @@
+fn call_error(state, name, length, expected, actual) { return 0; }
+
 fn cell_records() {
   # Three boot-lifetime records in privileged RAM above the exception stack.
   return 0x47808000;

@@ -1,7 +1,8 @@
 fn usage(status) {
   # usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child]
   #        gaut run [SOURCE|DIR [ARG ...]]
-  memory text 104;
+  #        gaut request SOURCE|DIR
+  memory text 136;
   store64(0x67203a6567617375, add(text, 0));
   store64(0x6c69756220747561, add(text, 8));
   store64(0x454352554f532064, add(text, 16));
@@ -14,10 +15,14 @@ fn usage(status) {
   store64(0x206e757220747561, add(text, 72));
   store64(0x7c454352554f535b, add(text, 80));
   store64(0x4752415b20524944, add(text, 88));
-  store64(0xa5d5d2e2e2e20, add(text, 96));
+  store64(0x200a5d5d2e2e2e20, add(text, 96));
+  store64(0x6167202020202020, add(text, 104));
+  store64(0x6575716572207475, add(text, 112));
+  store64(0x4352554f53207473, add(text, 120));
+  store64(0xa5249447c45, add(text, 128));
   let fd = 1;
   if status { fd = 2; }
-  drop sys.write(fd, text, 103);
+  drop sys.write(fd, text, 134);
   host.exit(status);
   return 0;
 }
@@ -26,6 +31,11 @@ fn main() {
   memory frame 131072;
   memory image 278528;
   memory state 65536;
+  # Keep manifest entries alive until forward calls have been resolved.
+  # The map holds the common directory and one path pointer per selected unit.
+  memory paths 520;
+  memory directory 1024;
+  memory manifest 16385;
   memory blob 15360;
   memory blob_size 8;
   memory temporary 24;
@@ -41,6 +51,14 @@ fn main() {
   let profile = platform.profile();
   let out = temporary;
   let argv = 0;
+  store8(0, directory);
+  store64(directory, paths);
+  # Export the exact selected child source units for the reference machine.
+  if sys.word(command, 7, 0x74736575716572) {
+    if eq(eq(argc, 3), 0) { drop usage(2); }
+    let used = inputs.request(frame, 3, path, blob, blob_size, paths, manifest);
+    host.exit(sys.write(1, frame, used));
+  }
   if sys.word(command, 5, 0x646c697562) {
     if bitor(lt(argc, 4), lt(5, argc)) { drop usage(2); }
     out = sys.arg(3);
@@ -56,7 +74,9 @@ fn main() {
     argv = add(load64(add(host.startup(), 8)), 8);
     if lt(2, argc) { argv = add(argv, 8); }
   }
-  let size = inputs.request(frame, profile, path, blob, blob_size);
+  let size = inputs.request(frame, profile, path, blob, blob_size, paths, manifest);
+  store64(frame, add(state, 240));
+  store64(paths, add(state, 248));
   let bytes = request.compile_request(frame, size, image, state, 1);
   let mode = 448;
   if eq(profile, 4) {

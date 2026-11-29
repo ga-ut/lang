@@ -19,3 +19,15 @@ fn fail(state) {
   host.exit(2);
   return 0;
 }
+
+fn fail_call(state, name, length, expected, actual) {
+  drop platform.call_error(state, name, length, expected, actual);
+  return fail(state);
+}
+
+fn check_arity(state, name, length, expected, actual) {
+  if bitand(eq(eq(expected, 0xffffffffffffffff), 0), eq(eq(expected, actual), 0)) {
+    drop fail_call(state, name, length, expected, actual);
+  }
+  return 0;
+}

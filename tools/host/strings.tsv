@@ -20,7 +20,6 @@ units_max	a request needs between 1 and 64 source units
 store_file	a stored source must be one file
 name_limit	a stored name needs between 1 and 64 bytes
 unknown_mode	unknown build profile
-gaut_glob	*.gaut
 suffix	.gaut
 linux_adapter	gaut/adapters/linux/platform.gaut
 os_adapter	gaut/adapters/gaut-os/platform.gaut
@@ -80,7 +79,7 @@ children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
 usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
@@ -109,8 +108,7 @@ default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-case_arities	323223521121222433372214141121224434
-case_glob	*.case
+case_arities	3232235211212224333722141411212244342414
 help	--help
 sums	dist/SHA256SUMS
 dist_prefix	dist/

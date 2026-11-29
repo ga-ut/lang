@@ -48,7 +48,7 @@ fn before(left, right) {
   return lt(load8(left), load8(right));
 }
 
-fn list(root, mask, paths, pointers) {
+fn list(root, suffix, paths, pointers) {
   memory start 1024;
   let search_root = root;
   if eq(load8(root), 45) {
@@ -56,7 +56,7 @@ fn list(root, mask, paths, pointers) {
     search_root = io.join(start, 1024, start, root);
   }
   let fd = process.spool();
-  drop tree.walk(search_root, add(mask, 1), fd, 0);
+  drop tree.walk(search_root, suffix, fd, 0);
   drop io.seek(fd, 0);
   let bytes = io.read(fd, paths, 65537);
   drop io.close(fd);
@@ -105,7 +105,7 @@ fn source_units(frame, root, command, adapter) {
   let prefix = 0;
   if eq(kind, 0x4000) {
     if eq(command, 2) { drop io.fatal(text.store_file(), root); }
-    count = list(root, text.gaut_glob(), paths, pointers);
+    count = list(root, text.suffix(), paths, pointers);
     prefix = io.length(root);
     if eq(load8(root), 45) { prefix = add(prefix, 2); }
   } else {
@@ -143,6 +143,47 @@ fn source_units(frame, root, command, adapter) {
   return adapters(frame, used, adapter);
 }
 
+# A project owns the complete child unit list, including the exchange adapter.
+# Use the installed compiler's manifest reader for both builds and guest tests.
+fn project_frame(frame, source) {
+  memory args 32;
+  memory path 1024;
+  memory filename 16;
+  # gaut.project
+  store64(0x6f72702e74756167, filename);
+  store64(0x7463656a, add(filename, 8));
+  let size = 0;
+  let n = io.length(source);
+  let project = 0;
+  if eq(io.mode(source, 1), 0x4000) {
+    let separator = text.slash();
+    if eq(load8(add(source, sub(n, 1))), 47) { separator = text.empty(); }
+    drop io.join(path, 1024, source, separator);
+    drop io.join(path, 1024, path, filename);
+    project = eq(io.mode(path, 1), 0x8000);
+  } else {
+    if lt(11, n) {
+      let base = add(source, sub(n, 12));
+      project = io.equal(base, filename);
+      if lt(12, n) { project = bitand(project, eq(load8(sub(base, 1)), 47)); }
+    }
+  }
+  if project {
+    let compiler = text.macos_compiler();
+    if eq(os.native_profile(), 1) { compiler = text.linux_compiler(); }
+    drop process.put(args, 0, compiler);
+    drop process.put(args, 1, text.request());
+    drop process.put(args, 2, source);
+    let output = process.spool();
+    drop process.run(args, 0, output);
+    drop io.seek(output, 0);
+    size = io.read(output, frame, 131072);
+    if bitor(lt(size, 32), io.read(output, path, 1)) { drop io.fatal(text.request_max(), source); }
+    drop io.close(output);
+  }
+  return size;
+}
+
 fn encode(frame, profile_name, source) {
   let row = mode(profile_name);
   let profile = number(row);
@@ -153,7 +194,12 @@ fn encode(frame, profile_name, source) {
   let used = 24;
   store64(profile, frame);
   store64(command, add(frame, 16));
-  if eq(kind, 115) { used = source_units(frame, source, command, load8(add(fields, 2))); }
+  if eq(kind, 115) {
+    used = 0;
+    if bitand(eq(profile, 3), eq(eq(command, 2), 0)) { used = project_frame(frame, source); }
+    if eq(used, 0) { used = source_units(frame, source, command, load8(add(fields, 2))); }
+    store64(command, add(frame, 16));
+  }
   if bitor(eq(kind, 108), eq(kind, 110)) {
     let n = io.length(source);
     if eq(kind, 110) {

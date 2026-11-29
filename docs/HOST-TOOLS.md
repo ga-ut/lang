@@ -8,6 +8,7 @@ Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
 | --- | --- |
 | `build INPUT OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
 | `run [INPUT [ARG ...]]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
+| `request INPUT` | Write the selected `child` source units to standard output as a binary profile 3, command 1 request. The guest compiles the source when it receives the request. |
 | `--help` | Display command usage. |
 
 A standalone compiler may be installed under the name `gaut` on either OS.
@@ -88,6 +89,46 @@ run without a dynamic loader. Individual source-file builds and execution
 require only the selected OS and its Gaut compiler.
 [Apple XNU executable loading](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/mach_loader.c#L1056-L1078)
 
+## Build and diagnose an external application
+
+The settings example has separate projects for the client, owner and approval
+policy. Copy their directories and `exchange.gaut` into an application directory,
+following the example's symlinks so the copies contain ordinary files. Keep the
+native compiler and reference image from one release with its `dist/SHA256SUMS`.
+To run the reference machine outside the checkout, build the repository driver
+once from that revision with `./dist/gaut build . /path/to/app/dist/gaut-tools`.
+On Linux, use `./dist/gaut-linux` for the compiler in these commands.
+[Example sources](../os/examples/settings) · [Release checksums](../dist/SHA256SUMS)
+
+From the application directory, build both child images and run the settings
+test on a fresh flash file. The driver reads `dist/gaut-os.img` and uses the
+installed compiler to select the manifest's child modules for each request.
+The resident compiler builds those units with the settings exchange area
+reserved, installs the owner and policy, and judges the client's return word.
+
+```text
+./dist/gaut build owner owner.img child
+./dist/gaut build client client.img child
+./dist/gaut-tools boot --service settings.flash settings-owner owner cell-approver approver settings-write client
+```
+
+Change `exchange.value()` to `exchange.value(value)` in the client's receipt
+helper. The same client build returns status 2 and writes this line to stderr.
+
+```text
+client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exchange.value (expected 0, got 1)
+```
+
+`build` and `run` report the opened path, one-based line and byte column of
+the first character of the callee, and the calling module's manifest name.
+LF starts a line, CRLF counts as one line break, and a tab occupies one byte.
+An unresolved call ends with `unknown function NAME`. Arity errors include the
+expected and supplied counts, including for forward references. Other invalid
+source continues to use the general compiler diagnostic. A rejected build
+preserves the previous output. Restore the zero-argument call, repeat the build
+and run the same test to receive `gaut-os: test passed` for all three requests.
+[External application regression](../tests/cases/external-application.case)
+
 ## Repository automation
 
 From the repository root, use `./dist/gaut run . verify` on macOS or
@@ -112,6 +153,12 @@ directory traversal, file copies and comparisons, hashes, child-process CPU
 sampling and cleanup. Only `source-share --git` requests Git. Set
 `GAUT_OS_IMAGE` or `GAUT_WORKSPACE_FLASH` for individual guest sessions.
 Release verification uses the retained image and its own temporary flash.
+
+For source-bearing child run and test requests, a directory containing
+`gaut.project` or the manifest file itself selects exactly its declared child
+modules. Include the release's `exchange.gaut` under the module name `exchange`
+when using the settings ABI. A loose source directory uses the existing
+filename-to-module convention and the request mode's default adapters.
 
 The [case index](../tests/cases/index) lists each required regression. Cases
 contain tab-separated actions, serial requests, temporary artifacts and

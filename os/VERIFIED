@@ -1,6 +1,42 @@
 Gaut verification
 2026-11-29
 
+External settings application (2026-11-29)
+
+1. A directory outside the checkout used copied release binaries, their
+   SHA-256 pins, the exchange adapter and ordinary application sources.
+   The multi-module owner and client each built a 4096-byte child image.
+   The previous compiler returned only "gaut: invalid source" for a bad
+   call in the receipt helper. With the new release the same build exited
+   2, wrote zero stdout bytes and preserved the last good image. Its stderr
+   identified the call at the start of its qualified name.
+   client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exchange.value (expected 0, got 1)
+2. Two boots from that directory used identical owner, approver, write and
+   read commands and the same flash. With the faulty helper the guest rejected
+   the write and read value 0 at version 1. Restoring only exchange.value()
+   rebuilt the original client bytes. All four guest verdicts then passed
+   and the read returned value 7 at version 2. Both transcripts matched in
+   full and both emulators shut down with status zero.
+3. The regression also checks a missing forward callee, a primitive arity
+   error, and a manifest that omits an invalid file in the project directory.
+   Additional native checks covered nested calls with an empty argument list
+   in both declaration orders, CRLF, a tab, a path containing a space, and
+   an absolute source in a forwarded project. The exported child frame had
+   exactly the three declared module names and their original source bytes.
+4. The previous retained OS compiler accepted the 130808-byte source request
+   over serial. Its result and the next two QEMU-built generations were
+   identical 135168-byte images, SHA-256
+   1ecfbb06d609b31779d51fa156c3619fbe8d19b535541543f693001f15f09731.
+   Resident and native builds also agreed on the 102400-byte framed Linux
+   compiler. The native macOS compiler reproduced itself through two more
+   identical builds and passed strict signature verification.
+5. Apple Silicon macOS 26.5.2 and a networkless AArch64 Linux 6.12.115 guest
+   each reproduced all four retained artifacts and passed all 31 cases across
+   four build profiles. Shell execution was denied for the macOS run and the
+   Linux test root contained no shell. QEMU 11.1.0 on macOS and 10.0.0 on
+   Linux both passed the external project test. The Linux guest powered down,
+   the emulator exited zero, and no AArch64 QEMU process remained.
+
 Bounded settings service (2026-11-29)
 
 1. With the preceding image, an incomplete header and a non-returning cell

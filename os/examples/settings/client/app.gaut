@@ -1,0 +1,9 @@
+fn main() {
+  let result = 0;
+  if eq(exchange.status(), 0) {
+    drop exchange.request(exchange.target(), 1, 7);
+  } else {
+    result = settings.receipt.verify(2, 7);
+  }
+  return result;
+}

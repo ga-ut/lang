@@ -7,6 +7,7 @@ cell-lifecycle.case
 codegen-baseline.case
 compiler-units.case
 direct-expression-lowering.case
+external-application.case
 fixed-point-comparison.case
 flash-source-catalog.case
 gaut-shell.case

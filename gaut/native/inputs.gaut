@@ -116,7 +116,7 @@ fn load_list(path, list) {
 }
 
 # A flat list has selected=0. Project rows are appended in declaration order.
-fn entries(frame, row, path, selected, resource, resource_size) {
+fn entries(frame, row, path, selected, resource, resource_size, paths) {
   memory resolved 1024;
   let used = 32;
   let in_section = eq(selected, 0);
@@ -147,7 +147,15 @@ fn entries(frame, row, path, selected, resource, resource_size) {
           if eq(bitor(text, symbols.module_name_valid(row, length)), 0) { drop sys.message_line(path, line); }
         }
         if active {
-          let file = relative(resolved, path, value, sys.length(value));
+          let index = load64(add(frame, 24));
+          if lt(63, index) { drop sys.message_line(path, line); }
+          let path_size = sys.length(value);
+          let file = relative(resolved, path, value, path_size);
+          let directory = load64(paths);
+          if bitand(eq(load8(directory), 0), eq(eq(load8(value), 47), 0)) {
+            store8(0, sys.copy(directory, file, sub(sys.length(file), path_size)));
+          }
+          store64(value, add(add(paths, 8), mul(index, 8)));
           if text {
             let native = bitor(eq(load64(frame), 1), eq(load64(frame), 4));
             if bitor(lt(0, load64(resource_size)), eq(native, 0)) { drop sys.message_line(path, line); }
@@ -161,8 +169,7 @@ fn entries(frame, row, path, selected, resource, resource_size) {
   return used;
 }
 
-fn manifest(frame, path, selected, resource, resource_size) {
-  memory list 16385;
+fn manifest(frame, path, selected, resource, resource_size, paths, list) {
   memory referred 1024;
   let size = load_list(path, list);
   # Historical list paths pin their original source selection independently
@@ -182,10 +189,10 @@ fn manifest(frame, path, selected, resource, resource_size) {
       drop load_list(path, list);
     }
   }
-  return entries(frame, list, path, selected, resource, resource_size);
+  return entries(frame, list, path, selected, resource, resource_size, paths);
 }
 
-fn request(frame, profile, path, resource, resource_size) {
+fn request(frame, profile, path, resource, resource_size, paths, list) {
   memory name 8;
   memory resolved 1024;
   store32(0x707061, name);
@@ -198,10 +205,10 @@ fn request(frame, profile, path, resource, resource_size) {
   let flat = 0;
   if lt(5, n) { flat = sys.word(add(path, sub(n, 6)), 6, 0x7374696e752e); }
   let used = 0;
-  if project_name(path) { used = manifest(frame, path, profile, resource, resource_size); }
+  if project_name(path) { used = manifest(frame, path, profile, resource, resource_size, paths, list); }
   else {
-    if flat { used = manifest(frame, path, 0, resource, resource_size); }
-    else { used = unit(frame, 32, name, 3, path); }
+    if flat { used = manifest(frame, path, 0, resource, resource_size, paths, list); }
+    else { store64(path, add(paths, 8)); used = unit(frame, 32, name, 3, path); }
   }
   store64(sub(used, 16), add(frame, 8));
   return used;

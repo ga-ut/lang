@@ -95,8 +95,9 @@ The optional repository program's `request` command frames source bytes for
 existing binary clients, including the retained `dist/gaut.elf` stdin compiler. Profile `1` means the
 current Linux ELF adapter and profile `2` means the current Gaut OS raw-image
 adapter. Platform, ABI, board, and container names are not Gaut keywords.
-Passing a directory frames every `.gaut` file below it as one named source
-unit. A relative path such as `math/vector.gaut` becomes module `math.vector`;
+Child run and test requests use the selected modules when the input directory
+has a `gaut.project`. A loose directory supplies one unit per `.gaut` file.
+A relative path such as `math/vector.gaut` becomes module `math.vector`;
 source still contains no `module` or `import` declaration.
 
 Profiles `1` and `2` also supply ordinary `platform`, `cell`, and `verification`
@@ -220,6 +221,12 @@ before reinstalling either cell. Its read prints
 A fresh write uses the next ID and requires the owner and approver. Run the
 power-cut regression with `./dist/gaut run . test settings-power`.
 [Client and owner examples](os/examples/settings) · [Storage and retry contract](docs/OS.md#durable-settings-contract)
+
+The multi-module settings client and owner also build outside this checkout.
+The native compiler reports a bad call at the helper's file, module, line and
+column. Run `./dist/gaut run . test external-application` to exercise the broken
+build, repair the helper and read the approved value on the reference machine.
+[Build and diagnose the external application](docs/HOST-TOOLS.md#build-and-diagnose-an-external-application)
 
 For a long-lived service, `./dist/gaut run . boot --service /tmp/gaut-settings.flash`
 reads binary frames from standard input. Each cell entry gets one second.
