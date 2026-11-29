@@ -326,6 +326,28 @@ emits the frame diagnostic and ends the session through PSCI. A truncated
 in-range frame waits for its missing bytes because PL011 carries no EOF.
 `tests/cases/serial-framing.case` checks the exact transcripts, idle wait and wake-up.
 
+## Settings service availability contract
+
+The operator selects the service deployment on the single-core AArch64 QEMU
+`virt` board with `boot --service FLASH`. The privileged serial port accepts
+one binary request at a time. A replacement sender waits for the next
+`gaut-os: ready` before starting a new frame. Possession of this port grants
+operator access, including installation and the sixteen-byte shutdown request.
+
+Once the first byte arrives, the guest gives the entire header and payload
+two board-clock seconds to arrive. It discards a partial frame, reports
+`gaut: invalid frame` and returns to ready. Idle time before the first byte is
+unlimited. The port owner serializes writers and discards the disconnected
+writer's unsent tail. The wire format carries no client identifier.
+
+Each entry into a service cell has a one-second execution budget. The board
+interrupts an entry that overruns its budget and returns a failure to the
+supervisor. An application's `host.exit` also ends that entry with a failure.
+A failed sender can be replaced at the next request. A failed owner or
+approver follows the existing retirement and reinstallation rules. Each
+accepted settings write retains the commit and retry semantics below.
+Compilation, flash I/O and host scheduling have separate costs from cell time.
+
 ## Current limitations
 
 Interrupted in-range frames need a transport reset or bounded cancellation
