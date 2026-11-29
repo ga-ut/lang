@@ -1,0 +1,9 @@
+# A diagnostic on the build channel must leave the requested output intact.
+begin	linux
+source	invalid
+line	fn main() { return missing(); }
+end-source
+emit
+reject
+
+reject-file	gaut/examples/invalid.gaut

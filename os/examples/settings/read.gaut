@@ -1,0 +1,32 @@
+fn hex(out, word) {
+  let i = 0;
+  while lt(i, 16) {
+    let digit = bitand(shr(word, mul(sub(15, i), 4)), 15);
+    if lt(9, digit) { digit = add(digit, 39); }
+    store8(add(48, digit), add(out, i));
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+fn main() {
+  memory line 56;
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    drop exchange.request(exchange.target(), 0, 0);
+  } else {
+    failed = bitxor(exchange.status(), 1);
+    if eq(failed, 0) {
+      # version=0x... value=0x...
+      store64(0x3d6e6f6973726576, line);
+      store32(0x7830, add(line, 8));
+      drop hex(add(line, 10), exchange.version());
+      store64(0x303d65756c617620, add(line, 26));
+      store8(120, add(line, 34));
+      drop hex(add(line, 35), exchange.value());
+      store8(10, add(line, 51));
+      drop host.write(1, line, 52);
+    }
+  }
+  return failed;
+}

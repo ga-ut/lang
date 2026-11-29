@@ -1,0 +1,41 @@
+# Deliver these frames only after observing ready and measuring idle CPU.
+raw	3	0	-
+raw	3	7	31323334353637
+request	store	tests/fixtures/native-test/success.gaut
+request	workspace-test	-
+raw	3	9	060000000000000058
+request	test	tests/fixtures/native-test/success.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid frame\n
+expect	gaut-os: ready\n
+expect	gaut: invalid frame\n
+expect	gaut-os: ready\n
+expect	gaut-os: stored success\n
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\n
+expect	gaut-os: test passed\n
+expect	gaut-os: ready\n
+expect	gaut: invalid source\n
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\n
+expect	gaut-os: test passed\n
+expect	gaut-os: ready\n
+idle
+
+raw	3	131057	-
+expect	gaut-os: ready\n
+expect	gaut: invalid frame\n
+boot
+
+raw	3	18446744073709551615	-
+expect	gaut-os: ready\n
+expect	gaut: invalid frame\n
+boot
+
+request	gaut-os	tests/fixtures/serial-framing/short.gaut
+artifact	short
+kernel	short
+raw	3	1	2a
+expect	ok\n
+boot

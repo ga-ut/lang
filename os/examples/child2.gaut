@@ -1,13 +1,8 @@
 # Second resident-compiler acceptance child.
 
-fn uart_write(byte) {
-  let uart = 150994944;
-  let transmit_full = 32;
-
-  while bitand(load32(add(uart, 24)), transmit_full) {
-  }
-
-  store32(byte, uart);
+fn uart_write(byte, output) {
+  store8(byte, output);
+  drop host.write(1, output, 1);
   return 0;
 }
 
@@ -19,22 +14,22 @@ fn main() {
     host.exit(2);
   }
 
-  drop uart_write(103);
-  drop uart_write(97);
-  drop uart_write(117);
-  drop uart_write(116);
-  drop uart_write(45);
-  drop uart_write(111);
-  drop uart_write(115);
-  drop uart_write(58);
-  drop uart_write(32);
-  drop uart_write(99);
-  drop uart_write(104);
-  drop uart_write(105);
-  drop uart_write(108);
-  drop uart_write(100);
-  drop uart_write(32);
-  drop uart_write(50);
-  drop uart_write(10);
+  drop uart_write(103, arena_probe);
+  drop uart_write(97, arena_probe);
+  drop uart_write(117, arena_probe);
+  drop uart_write(116, arena_probe);
+  drop uart_write(45, arena_probe);
+  drop uart_write(111, arena_probe);
+  drop uart_write(115, arena_probe);
+  drop uart_write(58, arena_probe);
+  drop uart_write(32, arena_probe);
+  drop uart_write(99, arena_probe);
+  drop uart_write(104, arena_probe);
+  drop uart_write(105, arena_probe);
+  drop uart_write(108, arena_probe);
+  drop uart_write(100, arena_probe);
+  drop uart_write(32, arena_probe);
+  drop uart_write(50, arena_probe);
+  drop uart_write(10, arena_probe);
   return 0;
 }

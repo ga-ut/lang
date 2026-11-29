@@ -1,0 +1,72 @@
+fn require(actual, wanted) {
+  if eq(eq(actual, wanted), 0) { drop io.fatal(text.args_error(), text.usage()); }
+  return 0;
+}
+
+fn main() {
+  memory frame 131072;
+  memory serial 264208;
+  let argc = load64(host.startup());
+  let command = io.arg(1);
+  let ok = 0;
+  if io.equal(command, text.share()) {
+    if lt(3, argc) { drop io.fatal(text.args_error(), command); }
+    drop packaging.share(io.arg(2));
+    ok = 1;
+  }
+  if io.equal(command, text.request()) {
+    drop require(argc, 5);
+    let size = requests.encode(frame, io.arg(2), io.arg(3));
+    drop machine.save(io.arg(4), frame, size, 0);
+    ok = 1;
+  }
+  if io.equal(command, text.build()) {
+    drop require(argc, 6);
+    drop machine.build(io.arg(2), io.arg(3), io.arg(4), io.arg(5), frame, serial);
+    ok = 1;
+  }
+  if io.equal(command, text.boot()) {
+    let input = 0;
+    let flash = io.env(text.flash_env());
+    if eq(argc, 3) {
+      if eq(io.equal(io.arg(2), text.dash()), 0) { input = io.checked(io.open(io.arg(2), 0), io.arg(2)); }
+    } else {
+      if bitor(lt(argc, 6), bitand(argc, 1)) { drop io.fatal(text.args_error(), text.boot()); }
+      if eq(io.equal(io.arg(2), text.requests_flag()), 0) { drop io.fatal(text.args_error(), text.boot()); }
+      flash = io.arg(3);
+      if eq(load8(flash), 0) { drop io.fatal(text.args_error(), text.boot()); }
+      input = process.spool();
+      let i = 4;
+      while lt(i, argc) {
+        let n = requests.encode(frame, io.arg(i), io.arg(add(i, 1)));
+        drop io.write(input, frame, n);
+        i = add(i, 2);
+      }
+      drop machine.shutdown(input);
+      drop io.seek(input, 0);
+    }
+    drop machine.boot(machine.image(), flash, input, 1);
+    if input { drop io.close(input); }
+    ok = 1;
+  }
+  if io.equal(command, text.run()) { host.exit(session.run(frame, argc)); }
+  if io.equal(command, text.case_cmd()) {
+    drop require(argc, 4);
+    drop cases.check(io.arg(2), io.arg(3), frame, serial);
+    ok = 1;
+  }
+  if io.equal(command, text.test_mode()) {
+    if lt(3, argc) { drop io.fatal(text.args_error(), command); }
+    drop release.tests(io.arg(2), frame);
+    ok = 1;
+  }
+  if io.equal(command, text.verify()) { drop require(argc, 2); host.exit(release.verify()); }
+  if io.equal(command, text.qualify()) {
+    drop require(argc, 3);
+    drop release.qualify(io.arg(2), frame, serial);
+    ok = 1;
+  }
+  if io.equal(command, text.help()) { drop io.print(1, text.usage()); ok = 1; }
+  if eq(ok, 0) { drop io.print(2, text.usage()); }
+  return eq(ok, 0);
+}

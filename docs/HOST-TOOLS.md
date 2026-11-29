@@ -1,0 +1,124 @@
+# Native compiler and repository tools
+
+## Native source files
+
+Use `dist/gaut` on arm64 macOS and `dist/gaut-linux` on AArch64 Linux.
+
+| Command | Behavior |
+| --- | --- |
+| `build INPUT OUTPUT [macos\|linux\|gaut-os\|child]` | Compile to the selected target. The default is the current OS. Publish the output after successful compilation, using a new inode in the output directory. |
+| `run [INPUT [ARG ...]]` | Compile a native executable, run it with the supplied arguments and inherited environment, return its status, and remove the temporary executable. |
+| `--help` | Display command usage. |
+
+A standalone compiler may be installed under the name `gaut` on either OS.
+`run` uses a writable, executable `/tmp`. With `build`, the caller selects
+the executable's destination directory.
+
+## Project files
+
+A single source file supplies the module `app`. For a multi-file program,
+pass its directory or its `gaut.project` to `build` or `run`. A directory
+selects the file named `gaut.project` immediately inside it. With no input,
+`gaut run` uses the current directory. To pass arguments to that project,
+write `gaut run . ARG ...`.
+
+The [copy project](../gaut/examples/copy/gaut.project) shares its program,
+file operations and syscall interface between both native targets.
+
+```text
+[modules]
+app = copy.gaut
+files = ../../native/files.gaut
+sys = ../../native/sys.gaut
+
+[targets.macos]
+platform = ../../adapters/macos/native.gaut
+
+[targets.linux]
+platform = ../../adapters/linux/native.gaut
+```
+
+- `[modules]` contributes entries for every target. `[targets.NAME]`
+  contributes entries when the requested output target is `NAME`. The
+  accepted names are `macos`, `linux`, `gaut-os` and `child`. For example,
+  a Linux build on macOS reads the Linux adapter.
+- Entries take the form `module.name = path`. Relative paths start at the
+  directory containing the project file. Write paths without quotes. Spaces,
+  `#` and `=` inside a path are literal. Absolute paths are supported.
+  Blank lines, surrounding spaces or tabs, and whole
+  lines beginning with `#` after whitespace are ignored. LF and CRLF work.
+- Selected entries reach the compiler in file order. A section can be
+  reopened to place a target-specific module between common modules. Each
+  selected module name must occur once. The compiler opens files in selected
+  sections only. An unknown section, target or malformed entry fails the build.
+- A native program may use one `@text = path` entry. The TSV file contains
+  accessor names and text with backslash-n and backslash-t escapes. Gaut
+  generates a module named `text` and embeds the bytes in the executable.
+  Mach-O uses its header-page data area. Linux ELF appends a 15360-byte bank
+  to its loadable segment.
+
+The project file is a build input outside the source language. It is limited
+to 16 KiB. The compiler accepts up to 64 selected units in its existing
+131072-byte request. The native compiler can emit a Gaut OS image or a child
+image from a project directory. The resident console and serial interface
+accept named source units.
+
+```text
+./dist/gaut build gaut/native /tmp/gaut-macos macos
+./dist/gaut build gaut/native /tmp/gaut-linux linux
+./dist/gaut build gaut /tmp/gaut-os.img gaut-os
+./dist/gaut build gaut /tmp/gaut.elf linux
+```
+
+Existing `.units` files still accept `NAME<TAB>PATH` and the optional
+`@text<TAB>PATH` row. The eight earlier repository paths now each contain
+a single `@project<TAB>TARGET<TAB>path/to/gaut.project` row. This form
+selects the same source set as the original list, including when the caller
+explicitly requests a different output profile. Edit the referenced project
+to change its modules. Projects and forwarding paths require a native compiler
+from the project-manifest release or later.
+
+The native front end reads files and starts processes through the selected
+OS adapter. Gaut generates machine code, assembles ELF and Mach-O containers
+and signs its own Mach-O output with a SHA-256 ad-hoc CodeDirectory. Linux
+runs the static ELF directly. macOS loads the Mach-O with the system dyld and
+libSystem. The release Apple Silicon kernel requires dynamic Mach-O loading
+for ordinary native executables. The Linux and freestanding compiler paths
+run without a dynamic loader. Individual source-file builds and execution
+require only the selected OS and its Gaut compiler.
+[Apple XNU executable loading](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/mach_loader.c#L1056-L1078)
+
+## Repository automation
+
+From the repository root, use `./dist/gaut run . verify` on macOS or
+`./dist/gaut-linux run . verify` on Linux. Replace `verify` with any
+repository command below.
+
+| Repository command | Behavior |
+| --- | --- |
+| `run [SOURCE ...]` | Compile and run up to nine children in one Gaut OS boot. The default runs the two high-memory acceptance programs. |
+| `run --shell [SOURCE ...]` | Preload sources and relay terminal or batch input to the guest. Direct serial-console operation is documented in [the OS contract](OS.md#gaut-shell). |
+| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
+| `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
+| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
+| `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
+| `test [NAME]` | Run a named case or the complete case inventory. |
+| `verify` | Check four SHA-256 entries, reproduce the retained artifacts, exercise the four build profiles, boot the default children and run every case. |
+| `source-share [DIRECTORY\|--git]` | Count regular Gaut and Shell files. The default walks the four maintained source roots. A directory selects its tree. The optional Git mode uses Git's tracked and non-ignored file inventory. |
+
+QEMU supplies the reference hardware during emulator tests. Gaut handles
+directory traversal, file copies and comparisons, hashes, child-process CPU
+sampling and cleanup. Only `source-share --git` requests Git. Set
+`GAUT_OS_IMAGE` or `GAUT_WORKSPACE_FLASH` for individual guest sessions.
+Release verification uses the retained image and its own temporary flash.
+
+The [case index](../tests/cases/index) lists each required regression. Cases
+contain tab-separated actions, serial requests, temporary artifacts and
+expected bytes. The `console` action sends literal terminal input to the
+guest. The idle case measures the emulator process before sending input.
+
+The durable settings regressions use QEMU's built-in remote-debug protocol to
+pause at flash accesses. The Gaut test runner sends the packets, checks the
+watchpoint address and UART transcript, then kills the paused emulator. It
+boots the release image again to check recovery and normal shutdown.
+[Settings contract](OS.md#durable-settings-contract)

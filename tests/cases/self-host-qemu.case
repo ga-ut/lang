@@ -1,0 +1,8 @@
+# The first compiled generation receives the same compiler sources and judges byte equality in the guest.
+request	fixed-point	gaut/compiler
+request	fixed-point	gaut/compiler
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot

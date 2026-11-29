@@ -1,0 +1,170 @@
+fn number(cursor) {
+  let value = 0;
+  while bitand(lt(47, load8(cursor)), lt(load8(cursor), 58)) {
+    value = add(mul(value, 10), sub(load8(cursor), 48));
+    cursor = add(cursor, 1);
+  }
+  return value;
+}
+
+fn mode(name) {
+  let row = text.modes();
+  let result = 0;
+  let size = io.length(name);
+  while bitand(lt(0, load8(row)), eq(result, 0)) {
+    let i = 0;
+    while eq(eq(load8(add(row, i)), 9), 0) { i = add(i, 1); }
+    if eq(i, size) { if io.same(row, name, i) { result = add(add(row, i), 1); } }
+    while eq(eq(load8(row), 10), 0) { row = add(row, 1); }
+    row = add(row, 1);
+  }
+  if eq(result, 0) { drop io.fatal(text.unknown_mode(), name); }
+  return result;
+}
+
+fn capacity(used, extra) {
+  if lt(sub(131072, used), extra) { drop io.fatal(text.request_max(), text.empty()); }
+  return add(used, extra);
+}
+
+fn append_unit(frame, used, name, path) {
+  let bytes = io.file_size(path);
+  let namesize = io.length(name);
+  let end = capacity(capacity(capacity(used, 16), namesize), bytes);
+  let dest = add(frame, used);
+  store64(namesize, dest);
+  store64(bytes, add(dest, 8));
+  dest = io.copy(add(dest, 16), name, namesize);
+  if eq(eq(io.file(path, dest, bytes), bytes), 0) { drop io.fatal(text.file_error(), path); }
+  store64(add(load64(add(frame, 24)), 1), add(frame, 24));
+  return end;
+}
+
+fn before(left, right) {
+  while bitand(lt(0, load8(left)), eq(load8(left), load8(right))) {
+    left = add(left, 1);
+    right = add(right, 1);
+  }
+  return lt(load8(left), load8(right));
+}
+
+fn list(root, mask, paths, pointers) {
+  memory start 1024;
+  let search_root = root;
+  if eq(load8(root), 45) {
+    drop io.join(start, 1024, text.dot(), text.slash());
+    search_root = io.join(start, 1024, start, root);
+  }
+  let fd = process.spool();
+  drop tree.walk(search_root, add(mask, 1), fd, 0);
+  drop io.seek(fd, 0);
+  let bytes = io.read(fd, paths, 65537);
+  drop io.close(fd);
+  if lt(65536, bytes) { drop io.fatal(text.units_max(), root); }
+  let offset = 0;
+  let count = 0;
+  while lt(offset, bytes) {
+    if eq(count, 64) { drop io.fatal(text.units_max(), root); }
+    let path = add(paths, offset);
+    let pos = count;
+    let moving = 1;
+    while bitand(moving, lt(0, pos)) {
+      let prev = load64(add(pointers, mul(sub(pos, 1), 8)));
+      if before(path, prev) {
+        store64(prev, add(pointers, mul(pos, 8)));
+        pos = sub(pos, 1);
+      } else { moving = 0; }
+    }
+    store64(path, add(pointers, mul(pos, 8)));
+    count = add(count, 1);
+    offset = add(offset, add(io.length(path), 1));
+  }
+  return count;
+}
+
+fn adapters(frame, used, adapter) {
+  if eq(adapter, 69) { used = append_unit(frame, used, text.exchange(), text.exchange_adapter()); }
+  if bitor(eq(adapter, 76), eq(adapter, 71)) {
+    let platform_file = text.os_adapter();
+    if eq(adapter, 76) { platform_file = text.linux_adapter(); }
+    used = append_unit(frame, used, text.platform(), platform_file);
+    used = append_unit(frame, used, text.cell(), text.cell_adapter());
+    used = append_unit(frame, used, text.verification(), text.verify_adapter());
+  }
+  let count = load64(add(frame, 24));
+  if bitor(eq(count, 0), lt(64, count)) { drop io.fatal(text.units_max(), text.empty()); }
+  return used;
+}
+
+fn source_units(frame, root, command, adapter) {
+  memory paths 65544;
+  memory pointers 512;
+  memory module 1024;
+  let count = 1;
+  let kind = io.mode(root, 1);
+  let prefix = 0;
+  if eq(kind, 0x4000) {
+    if eq(command, 2) { drop io.fatal(text.store_file(), root); }
+    count = list(root, text.gaut_glob(), paths, pointers);
+    prefix = io.length(root);
+    if eq(load8(root), 45) { prefix = add(prefix, 2); }
+  } else {
+    if eq(eq(kind, 0x8000), 0) { drop io.fatal(text.file_error(), root); }
+    store64(root, pointers);
+    let separator = 0;
+    while load8(add(root, separator)) {
+      if eq(load8(add(root, separator)), 47) { prefix = add(separator, 1); }
+      separator = add(separator, 1);
+    }
+  }
+  let used = 32;
+  let i = 0;
+  store64(0, add(frame, 24));
+  while lt(i, count) {
+    let path = load64(add(pointers, mul(i, 8)));
+    let relative = add(path, prefix);
+    while eq(load8(relative), 47) { relative = add(relative, 1); }
+    let n = io.length(relative);
+    if lt(4, n) {
+      if io.equal(add(relative, sub(n, 5)), text.suffix()) { n = sub(n, 5); }
+    }
+    if lt(1023, n) { drop io.fatal(text.path_error(), path); }
+    let j = 0;
+    while lt(j, n) {
+      let byte = load8(add(relative, j));
+      if eq(byte, 47) { byte = 46; }
+      store8(byte, add(module, j));
+      j = add(j, 1);
+    }
+    store8(0, add(module, n));
+    used = append_unit(frame, used, module, path);
+    i = add(i, 1);
+  }
+  return adapters(frame, used, adapter);
+}
+
+fn encode(frame, profile_name, source) {
+  let row = mode(profile_name);
+  let profile = number(row);
+  let command = number(add(row, 2));
+  let fields = add(row, 4);
+  if lt(9, command) { fields = add(fields, 1); }
+  let kind = load8(fields);
+  let used = 24;
+  store64(profile, frame);
+  store64(command, add(frame, 16));
+  if eq(kind, 115) { used = source_units(frame, source, command, load8(add(fields, 2))); }
+  if bitor(eq(kind, 108), eq(kind, 110)) {
+    let n = io.length(source);
+    if eq(kind, 110) {
+      if bitor(eq(n, 0), lt(64, n)) { drop io.fatal(text.name_limit(), source); }
+      store64(n, add(frame, 24));
+      used = 32;
+    }
+    let end = capacity(used, n);
+    drop io.copy(add(frame, used), source, n);
+    used = end;
+  }
+  store64(sub(used, 16), add(frame, 8));
+  return used;
+}

@@ -1,0 +1,10 @@
+# Keep ID 1 when retrying this request, including after a lost reply.
+fn main() {
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    drop exchange.request(exchange.target(), 1, 7);
+  } else {
+    failed = bitor(bitxor(exchange.status(), 1), bitor(bitxor(exchange.version(), 2), bitxor(exchange.value(), 7)));
+  }
+  return failed;
+}

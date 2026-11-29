@@ -1,0 +1,87 @@
+# Optional native application text bank. Accessors address the Mach-O header
+# page or the trailing bank in the Linux ELF load segment.
+fn literal(out, packed, n) {
+  let i = 0;
+  while lt(i, n) {
+    store8(shr(packed, mul(i, 8)), add(out, i));
+    i = add(i, 1);
+  }
+  return add(out, n);
+}
+
+fn accessor(out, name, n, offset, profile) {
+  out = literal(out, 0x206e66, 3);
+  out = sys.copy(out, name, n);
+  if eq(profile, 4) {
+    # () { return add(load64(add(host.startup(), 24)), 0x
+    out = literal(out, 0x746572207b202928, 8);
+    out = literal(out, 0x28646461206e7275, 8);
+    out = literal(out, 0x6128343664616f6c, 8);
+    out = literal(out, 0x2e74736f68286464, 8);
+    out = literal(out, 0x2870757472617473, 8);
+    out = literal(out, 0x2c29293432202c29, 8);
+    out = literal(out, 0x783020, 3);
+  } else {
+    # A resource-bearing ELF appends a fixed read-only bank to its PT_LOAD.
+    # () { return add(sub(add(0x400000, load64(0x400060)), 15360), 0x
+    out = literal(out, 0x746572207b202928, 8);
+    out = literal(out, 0x28646461206e7275, 8);
+    out = literal(out, 0x2864646128627573, 8);
+    out = literal(out, 0x3030303030347830, 8);
+    out = literal(out, 0x343664616f6c202c, 8);
+    out = literal(out, 0x3630303034783028, 8);
+    out = literal(out, 0x333531202c292930, 8);
+    out = literal(out, 0x7830202c293036, 7);
+  }
+  let shift = 16;
+  while shift {
+    shift = sub(shift, 4);
+    let digit = bitand(shr(offset, shift), 15);
+    if lt(9, digit) { digit = add(digit, 39); }
+    out = literal(out, add(48, digit), 1);
+  }
+  return literal(out, 0xa7d203b29, 5);
+}
+
+fn unit(frame, used, path, blob, blob_size) {
+  memory table 16385;
+  let size = files.read(path, table, 16384);
+  store8(0, add(table, size));
+  let start = add(used, 20);
+  if bitor(lt(63, load64(add(frame, 24))), lt(131072, start)) { drop sys.message(path); }
+  let out = add(frame, start);
+  let cursor = out;
+  let i = 0;
+  let bytes = 0;
+  while lt(i, size) {
+    let begin = i;
+    while bitand(lt(i, size), eq(eq(load8(add(table, i)), 9), 0)) { i = add(i, 1); }
+    let n = sub(i, begin);
+    if bitor(eq(i, size), lt(add(frame, 131072), add(cursor, add(n, 90)))) { drop sys.message(path); }
+    if eq(symbols.module_name_valid(add(table, begin), n), 0) { drop sys.message(path); }
+    cursor = accessor(cursor, add(table, begin), n, bytes, load64(frame));
+    i = add(i, 1);
+    while bitand(lt(i, size), bitand(eq(eq(load8(add(table, i)), 10), 0), eq(eq(load8(add(table, i)), 9), 0))) {
+      let byte = load8(add(table, i));
+      if eq(byte, 92) {
+        i = add(i, 1);
+        byte = load8(add(table, i));
+        if eq(byte, 110) { byte = 10; } else { if eq(byte, 116) { byte = 9; } else { drop sys.message(path); } }
+      }
+      if eq(bytes, 15360) { drop sys.message(path); }
+      store8(byte, add(blob, bytes));
+      bytes = add(bytes, 1);
+      i = add(i, 1);
+    }
+    if eq(bytes, 15360) { drop sys.message(path); }
+    store8(0, add(blob, bytes)); bytes = add(bytes, 1);
+    while bitand(lt(i, size), eq(eq(load8(add(table, i)), 10), 0)) { i = add(i, 1); }
+    i = add(i, 1);
+  }
+  store64(4, add(frame, used));
+  store64(sub(cursor, out), add(frame, add(used, 8)));
+  store32(0x74786574, add(frame, add(used, 16)));
+  store64(add(load64(add(frame, 24)), 1), add(frame, 24));
+  store64(bytes, blob_size);
+  return sub(cursor, frame);
+}

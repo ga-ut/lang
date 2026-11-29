@@ -1,0 +1,96 @@
+# The console and binary transports share this command interpreter.
+fn help() {
+  memory text 32;
+  # "run NAME | test | help | exit\n"
+  store64(0x454d414e206e7572, text);
+  store64(0x2074736574207c20, add(text, 8));
+  store64(0x7c20706c6568207c, add(text, 16));
+  store64(0x0a7469786520, add(text, 24));
+  drop host.write(1, text, 30);
+  return 0;
+}
+
+fn unknown(source_name) {
+  memory text 32;
+  let size = 28;
+  # "gaut-shell: unknown command\n" or "gaut-shell: unknown source\n".
+  store64(0x6568732d74756167, text);
+  store64(0x6e6b6e75203a6c6c, add(text, 8));
+  if source_name {
+    store64(0x72756f73206e776f, add(text, 16));
+    store32(0x0a6563, add(text, 24));
+    size = 27;
+  } else {
+    store64(0x6d6d6f63206e776f, add(text, 16));
+    store32(0x0a646e61, add(text, 24));
+  }
+  drop host.write(2, text, size);
+  return 0;
+}
+
+fn named_request(source, name, length, catalog) {
+  memory saved 64;
+  let size = 0;
+  let entry = 0;
+  if symbols.module_name_valid(name, length) {
+    entry = storage.catalog_find(catalog, name, length);
+  }
+  if entry {
+    drop storage.copy_bytes(name, saved, length);
+    size = add(32, length);
+    store64(sub(size, 16), add(source, 8));
+    store64(3, add(source, 16));
+    store64(length, add(source, 24));
+    drop storage.copy_bytes(saved, add(source, 32), length);
+  } else {
+    drop unknown(1);
+  }
+  return size;
+}
+
+fn translate(source, size, catalog) {
+  let line = add(source, 24);
+  let length = sub(size, 24);
+  let prefix = 0;
+  let handled = 0;
+  let result = 0;
+  if length {
+    if eq(load8(add(line, sub(length, 1))), 13) { length = sub(length, 1); }
+  }
+  if lt(3, length) { prefix = load32(line); }
+  if eq(length, 4) {
+    if eq(prefix, 0x706c6568) { drop help(); handled = 1; }
+    if eq(prefix, 0x74697865) { host.exit(0); }
+    if eq(prefix, 0x74736574) {
+      store64(8, add(source, 8));
+      store64(6, add(source, 16));
+      result = 24;
+      handled = 1;
+    }
+  }
+  if eq(length, 5) {
+    if bitand(eq(prefix, 0x6c697562), eq(load8(add(line, 4)), 100)) {
+      # Export the stored workspace as a freestanding image.
+      store64(2, source);
+      store64(8, add(source, 8));
+      store64(15, add(source, 16));
+      result = 24;
+      handled = 1;
+    }
+  }
+  if eq(length, 8) {
+    if eq(load64(line), 0x74736f68666c6573) {
+      store64(2, source);
+      store64(8, add(source, 8));
+      store64(6, add(source, 16));
+      result = 24;
+      handled = 1;
+    }
+  }
+  if bitand(eq(prefix, 0x206e7572), bitand(lt(4, length), lt(length, 69))) {
+    result = named_request(source, add(line, 4), sub(length, 4), catalog);
+    handled = 1;
+  }
+  if bitand(eq(handled, 0), lt(0, length)) { drop unknown(0); }
+  return result;
+}

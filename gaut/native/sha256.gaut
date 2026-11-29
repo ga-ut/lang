@@ -1,0 +1,157 @@
+# FIPS 180-4 SHA-256. Keep each schedule and compression word modulo 2^32.
+fn constants(k) {
+  store32(0x428a2f98, add(k, 0));
+  store32(0x71374491, add(k, 4));
+  store32(0xb5c0fbcf, add(k, 8));
+  store32(0xe9b5dba5, add(k, 12));
+  store32(0x3956c25b, add(k, 16));
+  store32(0x59f111f1, add(k, 20));
+  store32(0x923f82a4, add(k, 24));
+  store32(0xab1c5ed5, add(k, 28));
+  store32(0xd807aa98, add(k, 32));
+  store32(0x12835b01, add(k, 36));
+  store32(0x243185be, add(k, 40));
+  store32(0x550c7dc3, add(k, 44));
+  store32(0x72be5d74, add(k, 48));
+  store32(0x80deb1fe, add(k, 52));
+  store32(0x9bdc06a7, add(k, 56));
+  store32(0xc19bf174, add(k, 60));
+  store32(0xe49b69c1, add(k, 64));
+  store32(0xefbe4786, add(k, 68));
+  store32(0x0fc19dc6, add(k, 72));
+  store32(0x240ca1cc, add(k, 76));
+  store32(0x2de92c6f, add(k, 80));
+  store32(0x4a7484aa, add(k, 84));
+  store32(0x5cb0a9dc, add(k, 88));
+  store32(0x76f988da, add(k, 92));
+  store32(0x983e5152, add(k, 96));
+  store32(0xa831c66d, add(k, 100));
+  store32(0xb00327c8, add(k, 104));
+  store32(0xbf597fc7, add(k, 108));
+  store32(0xc6e00bf3, add(k, 112));
+  store32(0xd5a79147, add(k, 116));
+  store32(0x06ca6351, add(k, 120));
+  store32(0x14292967, add(k, 124));
+  store32(0x27b70a85, add(k, 128));
+  store32(0x2e1b2138, add(k, 132));
+  store32(0x4d2c6dfc, add(k, 136));
+  store32(0x53380d13, add(k, 140));
+  store32(0x650a7354, add(k, 144));
+  store32(0x766a0abb, add(k, 148));
+  store32(0x81c2c92e, add(k, 152));
+  store32(0x92722c85, add(k, 156));
+  store32(0xa2bfe8a1, add(k, 160));
+  store32(0xa81a664b, add(k, 164));
+  store32(0xc24b8b70, add(k, 168));
+  store32(0xc76c51a3, add(k, 172));
+  store32(0xd192e819, add(k, 176));
+  store32(0xd6990624, add(k, 180));
+  store32(0xf40e3585, add(k, 184));
+  store32(0x106aa070, add(k, 188));
+  store32(0x19a4c116, add(k, 192));
+  store32(0x1e376c08, add(k, 196));
+  store32(0x2748774c, add(k, 200));
+  store32(0x34b0bcb5, add(k, 204));
+  store32(0x391c0cb3, add(k, 208));
+  store32(0x4ed8aa4a, add(k, 212));
+  store32(0x5b9cca4f, add(k, 216));
+  store32(0x682e6ff3, add(k, 220));
+  store32(0x748f82ee, add(k, 224));
+  store32(0x78a5636f, add(k, 228));
+  store32(0x84c87814, add(k, 232));
+  store32(0x8cc70208, add(k, 236));
+  store32(0x90befffa, add(k, 240));
+  store32(0xa4506ceb, add(k, 244));
+  store32(0xbef9a3f7, add(k, 248));
+  store32(0xc67178f2, add(k, 252));
+  return 0;
+}
+
+fn be32(data) {
+  return bitor(bitor(shl(load8(data), 24), shl(load8(add(data, 1)), 16)),
+               bitor(shl(load8(add(data, 2)), 8), load8(add(data, 3))));
+}
+
+fn put32(out, value) {
+  store8(shr(value, 24), out);
+  store8(shr(value, 16), add(out, 1));
+  store8(shr(value, 8), add(out, 2));
+  store8(value, add(out, 3));
+  return 0;
+}
+
+fn rotate(value, n) {
+  return bitor(shr(value, n), bitand(shl(value, sub(32, n)), 0xffffffff));
+}
+
+fn block(data, state, k) {
+  memory schedule 256;
+  let i = 0;
+  while lt(i, 64) {
+    store32(be32(add(data, i)), add(schedule, i));
+    i = add(i, 4);
+  }
+  while lt(i, 256) {
+    let next = add(schedule, i);
+    let x = load32(sub(next, 60));
+    let y = load32(sub(next, 8));
+    let small0 = bitxor(bitxor(rotate(x, 7), rotate(x, 18)), shr(x, 3));
+    let small1 = bitxor(bitxor(rotate(y, 17), rotate(y, 19)), shr(y, 10));
+    store32(add(add(load32(sub(next, 64)), small0), add(load32(sub(next, 28)), small1)), next);
+    i = add(i, 4);
+  }
+  let a = load32(state);
+  let b = load32(add(state, 4));
+  let c = load32(add(state, 8));
+  let d = load32(add(state, 12));
+  let e = load32(add(state, 16));
+  let f = load32(add(state, 20));
+  let g = load32(add(state, 24));
+  let h = load32(add(state, 28));
+  i = 0;
+  while lt(i, 256) {
+    let s1 = bitxor(bitxor(rotate(e, 6), rotate(e, 11)), rotate(e, 25));
+    let ch = bitxor(bitand(e, f), bitand(bitxor(e, 0xffffffff), g));
+    let t1 = add(add(add(h, s1), ch), add(load32(add(k, i)), load32(add(schedule, i))));
+    let s0 = bitxor(bitxor(rotate(a, 2), rotate(a, 13)), rotate(a, 22));
+    let maj = bitxor(bitxor(bitand(a, b), bitand(a, c)), bitand(b, c));
+    h = g; g = f; f = e; e = bitand(add(d, t1), 0xffffffff);
+    d = c; c = b; b = a; a = bitand(add(t1, add(s0, maj)), 0xffffffff);
+    i = add(i, 4);
+  }
+  store32(add(load32(state), a), state);
+  store32(add(load32(add(state, 4)), b), add(state, 4));
+  store32(add(load32(add(state, 8)), c), add(state, 8));
+  store32(add(load32(add(state, 12)), d), add(state, 12));
+  store32(add(load32(add(state, 16)), e), add(state, 16));
+  store32(add(load32(add(state, 20)), f), add(state, 20));
+  store32(add(load32(add(state, 24)), g), add(state, 24));
+  store32(add(load32(add(state, 28)), h), add(state, 28));
+  return 0;
+}
+
+fn digest(data, size, out) {
+  memory state 32;
+  memory k 256;
+  memory tail 128;
+  drop constants(k);
+  store64(0xbb67ae856a09e667, state);
+  store64(0xa54ff53a3c6ef372, add(state, 8));
+  store64(0x9b05688c510e527f, add(state, 16));
+  store64(0x5be0cd191f83d9ab, add(state, 24));
+  let left = size;
+  while lt(63, left) { drop block(data, state, k); data = add(data, 64); left = sub(left, 64); }
+  let i = 0;
+  while lt(i, 128) { store64(0, add(tail, i)); i = add(i, 8); }
+  i = 0;
+  while lt(i, left) { store8(load8(add(data, i)), add(tail, i)); i = add(i, 1); }
+  store8(128, add(tail, left));
+  let last = tail;
+  if lt(55, left) { drop block(tail, state, k); last = add(tail, 64); }
+  drop put32(add(last, 56), shr(size, 29));
+  drop put32(add(last, 60), shl(size, 3));
+  drop block(last, state, k);
+  i = 0;
+  while lt(i, 32) { drop put32(add(out, i), load32(add(state, i))); i = add(i, 4); }
+  return 0;
+}

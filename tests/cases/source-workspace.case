@@ -1,0 +1,14 @@
+# The same workspace reaches a different native verdict after replacing its helper.
+request	store	tests/fixtures/workspace/helper.gaut
+request	store	tests/fixtures/workspace/app.gaut
+request	workspace-test	-
+request	store	tests/fixtures/workspace/replacement/helper.gaut
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored helper\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: stored helper\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot

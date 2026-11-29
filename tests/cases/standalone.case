@@ -1,0 +1,14 @@
+# Keep the published copy-program paths executable on both hosts.
+# Run, build and copy a native executable. Preserve it after rejected source.
+native	gaut/examples/return42.gaut	gaut/examples/copy/macos.units	gaut/examples/copy/linux.units
+
+# Compare the operator's exported workspace with the ordinary compiler result.
+begin	gaut-os
+source	demo
+line	fn main() { return 0; }
+end-source
+emit
+artifact	image
+console	store demo\nfn main() { return 0; }\n.\nbuild\nexit\n
+expect	gaut-os: ready\ngaut-os: stored demo\ngaut-os: ready\ngaut-os: image\n
+export	image

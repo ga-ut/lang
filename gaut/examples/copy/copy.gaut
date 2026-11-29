@@ -1,0 +1,10 @@
+# Copy a file of at most 64 KiB. Publish only after reading the complete input.
+fn main() {
+  memory buffer 65536;
+  let status = 2;
+  if eq(load64(host.startup()), 3) {
+    let bytes = files.read(sys.arg(1), buffer, 65536);
+    status = files.publish(sys.arg(2), buffer, bytes, 0x180, 0);
+  }
+  return status;
+}

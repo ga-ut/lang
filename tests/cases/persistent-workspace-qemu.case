@@ -1,0 +1,43 @@
+# Persist and replace a source across boots, then reject damaged payload and header copies.
+flash	workspace.flash
+request	store	tests/fixtures/workspace/replacement/helper.gaut
+request	store	tests/fixtures/workspace/app.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored helper\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+boot
+
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	store	tests/fixtures/workspace/helper.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored helper\ngaut-os: ready\n
+boot
+
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test failed\ngaut-os: ready\n
+boot
+
+damage	workspace.flash	checksum.flash	4096
+flash	checksum.flash
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+boot
+
+damage	workspace.flash	workspace.flash	0
+flash	workspace.flash
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+boot

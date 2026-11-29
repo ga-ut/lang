@@ -159,6 +159,11 @@ fn function_find_in_module(state, address, length, module_index) {
   return result;
 }
 
+fn function_locals_set(state, function_index, local_count) {
+  store64(local_count, add(add(state, 38912), mul(function_index, 8)));
+  return 0;
+}
+
 fn function_find(state, address, length) {
   return function_find_in_module(state, address, length, compiler.state_get(state, 176));
 }
@@ -227,6 +232,12 @@ fn local_find(state, address, length) {
   return result;
 }
 
+fn bind_host_entry(state) {
+  drop canonical_add(state, 0x6174732e74736f68, 0x70757472, 12, 0x2010047);
+  drop canonical_add(state, 0x6172742e74736f68, 0x70, 9, 0x2010248);
+  return 0;
+}
+
 fn init_canonical(state) {
   drop compiler.state_set(state, 96, 0);
 
@@ -259,6 +270,7 @@ fn init_canonical(state) {
   drop canonical_add(state, 7598266562733371240, 25972, 10, 33620801);
   drop canonical_add(state, 7599935621384335208, 116, 9, 33554754);
   drop canonical_add(state, 7020383252702323043, 25959, 10, 33620293);
+  drop canonical_add(state, 0x6d695f7265746e65, 0x656761, 11, 0x02010246);
   return 0;
 }
 
@@ -274,7 +286,7 @@ fn call_edge(state, caller, callee) {
   return 0;
 }
 
-fn call_add(state, address, length, module_index, arguments, branch, callee) {
+fn call_add(state, address, length, module_index, arguments, callee) {
   let index = compiler.state_get(state, 192);
   let entry = 0;
   let callee_index = 0;
@@ -283,17 +295,18 @@ fn call_add(state, address, length, module_index, arguments, branch, callee) {
     callee_index = shr(sub(callee, add(state, 8192)), 5);
     drop call_edge(state, compiler.state_get(state, 184), callee_index);
   } else {
-    if eq(lt(index, 64), 0) {
+    # The analysis pass needs a name and call metadata. Only the final pass
+    # patches instructions, by which time all function addresses are known.
+    if eq(lt(index, 128), 0) {
       drop compiler.fail(state);
     }
-    entry = add(add(state, 50176), mul(index, 32));
+    entry = add(add(state, 50176), mul(index, 16));
     store64(address, entry);
-    store64(length, add(entry, 8));
-    store64(
+    store32(length, add(entry, 8));
+    store32(
       add(module_index, add(shl(compiler.state_get(state, 184), 8), shl(arguments, 16))),
-      add(entry, 16)
+      add(entry, 12)
     );
-    store64(branch, add(entry, 24));
     drop compiler.state_set(state, 192, add(index, 1));
   }
   return 0;
@@ -306,21 +319,20 @@ fn resolve_calls(state) {
   let metadata = 0;
 
   while lt(index, compiler.state_get(state, 192)) {
-    entry = add(add(state, 50176), mul(index, 32));
-    metadata = load64(add(entry, 16));
+    entry = add(add(state, 50176), mul(index, 16));
+    metadata = load32(add(entry, 12));
     callee = function_resolve(
       state,
       load64(entry),
-      load64(add(entry, 8)),
+      load32(add(entry, 8)),
       bitand(metadata, 255)
     );
     if eq(callee, 0) {
       drop compiler.fail(state);
     }
-    if eq(eq(load64(add(callee, 16)), bitand(shr(metadata, 16), 255)), 0) {
+    if eq(eq(load64(add(callee, 16)), shr(metadata, 16)), 0) {
       drop compiler.fail(state);
     }
-    drop emitter.patch_branch(state, load64(add(entry, 24)), load64(add(callee, 24)), 1);
     drop call_edge(
       state,
       bitand(shr(metadata, 8), 255),
@@ -332,7 +344,103 @@ fn resolve_calls(state) {
   return 0;
 }
 
-fn reject_call_cycles(state) {
+fn mark_reachable_functions(state) {
+  let function_count = compiler.state_get(state, 64);
+  let function_index = 0;
+  let main_index = 0;
+  let found_main = 0;
+  let queue_head = 0;
+  let queue_tail = 1;
+  let caller = 0;
+  let callee = 0;
+  let edge = 0;
+  let mask = 0;
+  let reachable = 0;
+
+  while lt(function_index, function_count) {
+    if eq(
+      load64(add(add(add(state, 8192), mul(function_index, 32)), 24)),
+      compiler.state_get(state, 144)
+    ) {
+      main_index = function_index;
+      found_main = 1;
+    }
+    function_index = add(function_index, 1);
+  }
+  if eq(found_main, 0) {
+    drop compiler.fail(state);
+  }
+
+  store64(1, add(add(state, 45056), mul(main_index, 8)));
+  store64(main_index, add(state, 47104));
+  while lt(queue_head, queue_tail) {
+    caller = load64(add(add(state, 47104), mul(queue_head, 8)));
+    callee = 0;
+    while lt(callee, function_count) {
+      edge = add(add(state, 52736), add(mul(caller, 32), mul(shr(callee, 6), 8)));
+      mask = shl(1, bitand(callee, 63));
+      if bitand(load64(edge), mask) {
+        reachable = add(add(state, 45056), mul(callee, 8));
+        if eq(load64(reachable), 0) {
+          store64(1, reachable);
+          if eq(lt(queue_tail, function_count), 0) {
+            drop compiler.fail(state);
+          }
+          store64(callee, add(add(state, 47104), mul(queue_tail, 8)));
+          queue_tail = add(queue_tail, 1);
+        }
+      }
+      callee = add(callee, 1);
+    }
+    queue_head = add(queue_head, 1);
+  }
+
+  return main_index;
+}
+
+fn layout_reachable_functions(state) {
+  let function_count = compiler.state_get(state, 64);
+  let old_code_end = compiler.state_get(state, 136);
+  let function_index = 0;
+  let function_entry = 0;
+  let old_start = 0;
+  let old_end = 0;
+  let new_end = 0;
+
+  if eq(function_count, 0) {
+    drop compiler.fail(state);
+  }
+  new_end = load64(add(add(state, 8192), 24));
+
+  while lt(function_index, function_count) {
+    function_entry = add(add(state, 8192), mul(function_index, 32));
+    old_start = load64(add(function_entry, 24));
+    if lt(add(function_index, 1), function_count) {
+      old_end = load64(add(add(function_entry, 32), 24));
+    } else {
+      old_end = old_code_end;
+    }
+
+    store64(new_end, add(add(state, 47104), mul(function_index, 8)));
+    if load64(add(add(state, 45056), mul(function_index, 8))) {
+      new_end = add(new_end, sub(old_end, old_start));
+    }
+    function_index = add(function_index, 1);
+  }
+
+  function_index = 0;
+  while lt(function_index, function_count) {
+    store64(
+      load64(add(add(state, 47104), mul(function_index, 8))),
+      add(add(add(state, 8192), mul(function_index, 32)), 24)
+    );
+    function_index = add(function_index, 1);
+  }
+  drop compiler.state_set(state, 232, new_end);
+  return 0;
+}
+
+fn allocate_local_slots(state) {
   let function_count = compiler.state_get(state, 64);
   let callee = 0;
   let processed = 0;
@@ -340,7 +448,15 @@ fn reject_call_cycles(state) {
   let found = 0;
   let edge = 0;
   let mask = 0;
+  let depth = 0;
+  let next_depth = 0;
+  let local_count = 0;
+  let level_address = 0;
+  let level = 0;
+  let base = 0;
 
+  # Topological depth gives every caller and reachable callee different ranges.
+  # Functions at the same depth cannot be active together and share one range.
   while lt(processed, function_count) {
     candidate = 0;
     found = 0;
@@ -355,6 +471,13 @@ fn reject_call_cycles(state) {
       drop compiler.fail(state);
     }
 
+    depth = load64(add(add(state, 40960), mul(candidate, 8)));
+    local_count = load64(add(add(state, 38912), mul(candidate, 8)));
+    level_address = add(add(state, 43008), mul(depth, 8));
+    if lt(load64(level_address), local_count) {
+      store64(local_count, level_address);
+    }
+
     store64(0xffffffffffffffff, add(add(state, 60928), mul(candidate, 8)));
     processed = add(processed, 1);
     callee = 0;
@@ -363,6 +486,10 @@ fn reject_call_cycles(state) {
       mask = shl(1, bitand(callee, 63));
       if bitand(load64(edge), mask) {
         if eq(eq(load64(add(add(state, 60928), mul(callee, 8))), 0xffffffffffffffff), 0) {
+          next_depth = add(depth, 1);
+          if lt(load64(add(add(state, 40960), mul(callee, 8))), next_depth) {
+            store64(next_depth, add(add(state, 40960), mul(callee, 8)));
+          }
           store64(
             sub(load64(add(add(state, 60928), mul(callee, 8))), 1),
             add(add(state, 60928), mul(callee, 8))
@@ -371,6 +498,19 @@ fn reject_call_cycles(state) {
       }
       callee = add(callee, 1);
     }
+  }
+
+  level = 0;
+  base = 0;
+  while lt(level, function_count) {
+    level_address = add(add(state, 43008), mul(level, 8));
+    local_count = load64(level_address);
+    store64(base, level_address);
+    base = add(base, local_count);
+    if lt(512, base) {
+      drop compiler.fail(state);
+    }
+    level = add(level, 1);
   }
 
   return 0;

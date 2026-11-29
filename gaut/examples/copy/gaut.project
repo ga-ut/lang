@@ -1,0 +1,10 @@
+[modules]
+app = copy.gaut
+files = ../../native/files.gaut
+sys = ../../native/sys.gaut
+
+[targets.macos]
+platform = ../../adapters/macos/native.gaut
+
+[targets.linux]
+platform = ../../adapters/linux/native.gaut

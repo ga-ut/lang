@@ -10,96 +10,18 @@ fn request_u64(address) {
   return value;
 }
 
-fn compile_request(source, input_size, output, state, retain_output) {
+fn parse_units(source, input_size, state, unit_count) {
   let info = 0;
-  let entry_call = 0;
-  let file_size = 0;
-  let cursor = 0;
-  let profile = 0;
-  let payload_size = 0;
-  let unit_count = 0;
   let unit_index = 0;
-  let request_cursor = 0;
-  let request_end = 0;
+  let request_cursor = add(source, 32);
+  let request_end = add(source, input_size);
   let name_address = 0;
   let name_length = 0;
   let unit_source = 0;
   let unit_source_size = 0;
   let module_index = 0;
-  let function_count = 0;
-  let clear_index = 0;
-  let result = 0;
+  let unit_functions = 0;
 
-
-  if lt(input_size, 32) {
-    drop compiler.fail(state);
-  }
-  if lt(131072, input_size) {
-    drop compiler.fail(state);
-  }
-  profile = load64(source);
-  payload_size = load64(add(source, 8));
-  if eq(eq(input_size, add(payload_size, 16)), 0) {
-    drop compiler.fail(state);
-  }
-  if eq(eq(load64(add(source, 16)), 1), 0) {
-    drop compiler.fail(state);
-  }
-  unit_count = load64(add(source, 24));
-  if eq(unit_count, 0) {
-    drop compiler.fail(state);
-  }
-  if lt(64, unit_count) {
-    drop compiler.fail(state);
-  }
-
-  drop compiler.state_set(state, 24, output);
-  drop compiler.state_set(state, 64, 0);
-  drop compiler.state_set(state, 72, 0);
-  drop compiler.state_set(state, 80, 0);
-  drop compiler.state_set(state, 88, 0);
-  drop compiler.state_set(state, 96, 0);
-  drop compiler.state_set(state, 104, 0);
-  drop compiler.state_set(state, 112, 0);
-  drop compiler.state_set(state, 120, 0);
-  drop compiler.state_set(state, 128, add(output, 262144));
-  drop compiler.state_set(state, 136, 0);
-  drop compiler.state_set(state, 144, 0);
-  drop compiler.state_set(state, 152, 0);
-  drop compiler.state_set(state, 160, 0);
-  drop compiler.state_set(state, 168, 0);
-  drop compiler.state_set(state, 176, 0);
-  drop compiler.state_set(state, 184, 0);
-  drop compiler.state_set(state, 192, 0);
-  drop emitter.reset_pending(state);
-  while lt(clear_index, 256) {
-    store64(0, add(add(state, 52736), mul(clear_index, 32)));
-    store64(0, add(add(state, 52744), mul(clear_index, 32)));
-    store64(0, add(add(state, 52752), mul(clear_index, 32)));
-    store64(0, add(add(state, 52760), mul(clear_index, 32)));
-    store64(0, add(add(state, 60928), mul(clear_index, 8)));
-    clear_index = add(clear_index, 1);
-  }
-
-  if eq(profile, 1) {
-    drop compiler.state_set(state, 160, 0);
-  } else {
-    if eq(profile, 2) {
-      drop compiler.state_set(state, 160, 1);
-    } else {
-      if eq(profile, 3) {
-        drop compiler.state_set(state, 160, 2);
-      } else {
-        drop compiler.fail(state);
-      }
-    }
-  }
-
-  drop symbols.init_canonical(state);
-  entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
-
-  request_cursor = add(source, 32);
-  request_end = add(source, input_size);
   while lt(unit_index, unit_count) {
     if lt(request_end, request_cursor) {
       drop compiler.fail(state);
@@ -129,12 +51,20 @@ fn compile_request(source, input_size, output, state, retain_output) {
 
     unit_source = request_cursor;
     request_cursor = add(request_cursor, unit_source_size);
-    module_index = symbols.module_add(state, name_address, name_length);
+    if eq(compiler.state_get(state, 216), 1) {
+      module_index = symbols.module_add(state, name_address, name_length);
+    } else {
+      module_index = symbols.module_find(state, name_address, name_length);
+      if eq(module_index, 0) {
+        drop compiler.fail(state);
+      }
+      module_index = sub(module_index, 1);
+    }
     drop compiler.state_set(state, 176, module_index);
     drop compiler.state_set(state, 0, unit_source);
     drop compiler.state_set(state, 8, add(unit_source, unit_source_size));
     drop lexer.next_token(state);
-    function_count = compiler.state_get(state, 64);
+    unit_functions = 0;
 
     while eq(eq(compiler.state_get(state, 32), 0), 0) {
       if eq(eq(compiler.state_get(state, 32), 1), 0) {
@@ -144,12 +74,13 @@ fn compile_request(source, input_size, output, state, retain_output) {
       info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
       if eq(bitand(info, 255), 1) {
         drop parser.parse_function(state);
+        unit_functions = add(unit_functions, 1);
       } else {
         drop compiler.fail(state);
       }
     }
 
-    if eq(function_count, compiler.state_get(state, 64)) {
+    if eq(unit_functions, 0) {
       drop compiler.fail(state);
     }
     unit_index = add(unit_index, 1);
@@ -158,16 +89,169 @@ fn compile_request(source, input_size, output, state, retain_output) {
   if eq(eq(request_cursor, request_end), 0) {
     drop compiler.fail(state);
   }
+  return 0;
+}
+
+# A source-supplied host module owns its qualified names, in any unit order.
+# Inspect only bounded record headers here. parse_units validates every body.
+fn supplies_host(source, size, count) {
+  let cursor = add(source, 32);
+  let end = add(source, size);
+  let found = 0;
+  while bitand(lt(0, count), eq(found, 0)) {
+    count = sub(count, 1);
+    if lt(sub(end, cursor), 16) { count = 0; } else {
+      let name = request_u64(cursor);
+      let body = request_u64(add(cursor, 8));
+      cursor = add(cursor, 16);
+      if lt(sub(end, cursor), name) { count = 0; } else {
+        if eq(name, 4) {
+          found = bitand(bitand(eq(load8(cursor), 104), eq(load8(add(cursor, 1)), 111)),
+                         bitand(eq(load8(add(cursor, 2)), 115), eq(load8(add(cursor, 3)), 116)));
+        }
+        cursor = add(cursor, name);
+        if lt(sub(end, cursor), body) { count = 0; } else { cursor = add(cursor, body); }
+      }
+    }
+  }
+  return found;
+}
+
+fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_prefix) {
+  let entry_call = 0;
+  let file_size = 0;
+  let cursor = 0;
+  let profile = 0;
+  let payload_size = 0;
+  let unit_count = 0;
+  let clear_index = 0;
+  let result = 0;
+
+
+  if lt(917504, fixed_prefix) {
+    drop compiler.fail(state);
+  }
+  if lt(input_size, 32) {
+    drop compiler.fail(state);
+  }
+  if lt(131072, input_size) {
+    drop compiler.fail(state);
+  }
+  profile = load64(source);
+  payload_size = load64(add(source, 8));
+  if eq(eq(input_size, add(payload_size, 16)), 0) {
+    drop compiler.fail(state);
+  }
+  if eq(eq(load64(add(source, 16)), 1), 0) {
+    drop compiler.fail(state);
+  }
+  unit_count = load64(add(source, 24));
+  if eq(unit_count, 0) {
+    drop compiler.fail(state);
+  }
+  if lt(64, unit_count) {
+    drop compiler.fail(state);
+  }
+
+  drop compiler.state_set(state, 24, output);
+  drop compiler.state_set(state, 64, 0);
+  drop compiler.state_set(state, 72, 0);
+  drop compiler.state_set(state, 80, 0);
+  drop compiler.state_set(state, 88, fixed_prefix);
+  drop compiler.state_set(state, 96, 0);
+  drop compiler.state_set(state, 104, 0);
+  drop compiler.state_set(state, 112, 0);
+  drop compiler.state_set(state, 120, 0);
+  drop compiler.state_set(state, 128, add(output, 262144));
+  drop compiler.state_set(state, 136, 0);
+  drop compiler.state_set(state, 144, 0);
+  drop compiler.state_set(state, 152, 0);
+  drop compiler.state_set(state, 160, 0);
+  drop compiler.state_set(state, 168, 0);
+  drop compiler.state_set(state, 176, 0);
+  drop compiler.state_set(state, 184, 0);
+  drop compiler.state_set(state, 192, 0);
+  drop compiler.state_set(state, 216, 1);
+  drop compiler.state_set(state, 224, 0);
+  drop compiler.state_set(state, 232, 0);
+  drop emitter.reset_pending(state);
+  while lt(clear_index, 256) {
+    # Function local counts, activation depths, and per-depth slot ranges.
+    store64(0, add(add(state, 38912), mul(clear_index, 8)));
+    store64(0, add(add(state, 40960), mul(clear_index, 8)));
+    store64(0, add(add(state, 43008), mul(clear_index, 8)));
+    store64(0, add(add(state, 45056), mul(clear_index, 8)));
+    store64(0, add(add(state, 52736), mul(clear_index, 32)));
+    store64(0, add(add(state, 52744), mul(clear_index, 32)));
+    store64(0, add(add(state, 52752), mul(clear_index, 32)));
+    store64(0, add(add(state, 52760), mul(clear_index, 32)));
+    store64(0, add(add(state, 60928), mul(clear_index, 8)));
+    clear_index = add(clear_index, 1);
+  }
+
+  if eq(profile, 1) {
+    drop compiler.state_set(state, 160, 0);
+  } else {
+    if eq(profile, 2) {
+      drop compiler.state_set(state, 160, 1);
+    } else {
+      if eq(profile, 3) {
+        drop compiler.state_set(state, 160, 2);
+      } else {
+        if eq(profile, 4) {
+          drop compiler.state_set(state, 160, 3);
+        } else {
+          drop compiler.fail(state);
+        }
+      }
+    }
+  }
+
+  drop symbols.init_canonical(state);
+  if bitor(eq(profile, 1), eq(profile, 4)) {
+    if eq(supplies_host(source, input_size, unit_count), 0) { drop symbols.bind_host_entry(state); }
+  }
+  drop emitter.emit_entry(state, compiler.state_get(state, 160));
+  drop parse_units(source, input_size, state, unit_count);
 
   if eq(compiler.state_get(state, 104), 0) {
     drop compiler.fail(state);
   }
 
   drop symbols.resolve_calls(state);
-  drop symbols.reject_call_cycles(state);
+  drop symbols.allocate_local_slots(state);
+  drop symbols.mark_reachable_functions(state);
+  drop symbols.layout_reachable_functions(state);
+
+  # Reparse through the same parser and write only the reachable functions.
+  drop compiler.state_set(state, 72, 0);
+  drop compiler.state_set(state, 80, 0);
+  drop compiler.state_set(state, 88, fixed_prefix);
+  drop compiler.state_set(state, 104, 0);
+  drop compiler.state_set(state, 112, 0);
+  drop compiler.state_set(state, 120, 0);
+  drop compiler.state_set(state, 136, 0);
+  drop compiler.state_set(state, 144, 0);
+  drop compiler.state_set(state, 176, 0);
+  drop compiler.state_set(state, 184, 0);
+  drop compiler.state_set(state, 216, 3);
+  drop compiler.state_set(state, 224, 0);
+  drop emitter.reset_pending(state);
+  entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
+  drop parse_units(source, input_size, state, unit_count);
+  if eq(compiler.state_get(state, 104), 0) {
+    drop compiler.fail(state);
+  }
+  if eq(eq(compiler.state_get(state, 136), compiler.state_get(state, 232)), 0) {
+    drop compiler.fail(state);
+  }
+  drop compiler.state_set(state, 224, 0);
   drop emitter.patch_branch(state, entry_call, compiler.state_get(state, 144), 1);
 
   file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
+  if eq(compiler.state_get(state, 160), 3) {
+    file_size = add(bitand(add(file_size, 16383), 0xffffffffffffc000), 4096);
+  }
   if lt(262144, file_size) {
     drop compiler.fail(state);
   }
@@ -182,8 +266,20 @@ fn compile_request(source, input_size, output, state, retain_output) {
     cursor = add(cursor, 1);
   }
 
+  if eq(compiler.state_get(state, 160), 3) {
+    drop emitter.write_macho(output, sub(file_size, 4096));
+  }
   if eq(compiler.state_get(state, 160), 2) {
-    result = platform.run(output);
+    # The copied executable arena must not expose a previous larger image.
+    cursor = add(output, file_size);
+    while lt(cursor, add(output, 262144)) {
+      store64(0, cursor);
+      cursor = add(cursor, 8);
+    }
+    result = file_size;
+    if eq(retain_output, 0) {
+      result = platform.run(output);
+    }
   } else {
     if eq(retain_output, 0) {
       drop host.write(1, output, file_size);
@@ -192,4 +288,8 @@ fn compile_request(source, input_size, output, state, retain_output) {
   }
 
   return result;
+}
+
+fn compile_request(source, input_size, output, state, retain_output) {
+  return compile_with_prefix(source, input_size, output, state, retain_output, 0);
 }

@@ -1,0 +1,19 @@
+fn main() {
+  let sent_target = exchange.state();
+  let prepared = add(sent_target, 8);
+  let failed = 0;
+
+  if eq(exchange.status(), 0) {
+    failed = load64(prepared);
+    store64(1, prepared);
+    store64(scenario.target(exchange.target()), sent_target);
+    drop exchange.request(load64(sent_target), scenario.version(exchange.version()), scenario.payload());
+  } else {
+    failed = eq(load64(prepared), 0);
+    failed = bitor(failed, bitxor(exchange.target(), load64(sent_target)));
+    failed = bitor(failed, bitxor(exchange.status(), scenario.status()));
+    failed = bitor(failed, bitxor(exchange.version(), scenario.reply_version()));
+    failed = bitor(failed, bitxor(exchange.value(), scenario.reply_value()));
+  }
+  return failed;
+}

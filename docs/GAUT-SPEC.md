@@ -168,7 +168,10 @@ does not contain `module` or `import` declarations.
 A filesystem adapter may remove the final `.gaut` suffix from a path relative
 to its source root and replace path separators with dots. Therefore
 `browser/render/html.gaut` becomes module `browser.render.html`. Filesystem
-paths are adapter input, not Gaut syntax or compiler behavior.
+paths are adapter input, not Gaut syntax or compiler behavior. The native
+compiler takes explicit module names and paths from the
+[project file](HOST-TOOLS.md#project-files) and supplies the selected units
+in the same build-request format.
 
 ## 7. Canonical value primitives
 
@@ -219,6 +222,12 @@ bytes and decides its physical placement; no allocator is called at runtime.
 - A zero size, a region larger than the target limit, or total fixed storage
   beyond the target limit is a compile error.
 
+A platform may also provide addresses with a documented lifetime. For example,
+the Gaut OS cell exchange ABI supplies initialized input on each entry and a
+private 16-byte state area valid from installation through removal. Programs
+obtain these addresses from the supplied `exchange` module. Ordinary `memory`
+declarations in the same program follow the invocation rules above.
+
 ```text
 load8 address
 load32 address
@@ -248,6 +257,10 @@ produce a target fault; no hidden check is inserted.
 numeric branches, fallthrough cases, or second control-flow representation.
 
 Each function invocation receives fresh storage for its parameters and locals.
+The backend may assign the same physical slot range to functions that cannot be
+active together. Every caller and reachable callee receive disjoint ranges, so
+this compile-time reuse changes neither value lifetime nor call behavior. Slot
+selection is not source syntax and adds no runtime allocation or release step.
 The backend has one calling convention. Stack underflow cannot be a source
 concept because the maintained language has expression arity; arity mismatch
 is rejected before emission.
@@ -298,29 +311,48 @@ passes and every nonzero word fails. Command `5` is valid only for profile `2`
 and also carries the command `1` source-unit payload. It retains the generated
 compiler, transfers control to it, and has that compiler build and compare the
 following generation before emitting the same test result record. Command `6`
-carries no source-unit payload. It walks every occupied resident source slot in
-slot order and reconstructs one ordinary unpadded command `1` request. Under
+carries no source-unit payload. It walks every occupied source-catalog entry in
+physical storage order, reads each selected payload into one reusable scratch
+region, and reconstructs one ordinary unpadded command `1` request. Under
 profile `3` the result is executed and judged like command `4`; under profile
 `2` it is retained and judged like command `5`. Other profiles reject command
-`6`. Command IDs, names, storage, test mode, fixed-point mode, and workspace
-selection are supervisor protocol data, not Gaut syntax.
+`6`. Profile-3 commands `7` (install or replace an owner) and `8` (run a
+requesting cell) carry the command `1` source-unit payload. The resident
+supervisor uses the four-word exchange record documented in `docs/OS.md`.
+Commands `9` and `10` select the version 2 owner and sender ABI. Commands
+`11`, `12` and `13` install an approver, propose a value and apply an approved
+value. All five carry the same profile-3 source-unit payload. Both compiler
+passes start ordinary fixed storage after a 48-byte platform prefix. The
+framer supplies the ordinary Gaut module `exchange` for these builds.
+Profile-3 command `14` carries one command line for the resident shell.
+Profile-2 command `15` has an empty payload after the command word. The
+supervisor compiles the stored workspace into a boot image and writes
+`gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
+Profile-3 commands `16`, `17` and `18` install a durable settings owner,
+write and read. They carry the same named source payload and reserve the
+same 48-byte prefix as the version 2 exchange. The serial console also
+accepts plain commands and multiline source.
+[Durable settings](OS.md#durable-settings-contract) · [Console protocol](OS.md#gaut-shell) · [Cell approval protocol](OS.md#three-cell-approval)
 
 Profile `1` selects the current AArch64 Linux static ELF adapter. Profile `2`
 selects the current AArch64 QEMU virt boot-image adapter. Profile `3` selects
 the returnable Gaut OS child-image adapter when a stored or immediate source is
-run; it is not a standalone boot image. These IDs belong to the compiler
+run. Profile `4` selects the Apple Silicon Mach-O host adapter. These IDs belong to the compiler
 request protocol, not the language inventory. A command `1` request contains
 between one and 64 units. Every request occupies at most 131072 bytes and
 contains no trailing bytes.
 
-The current resident table has ten fixed 32768-byte slots. Each slot holds
-an occupied word, exact name and source lengths, up to 64 name bytes, and up to
-32680 source bytes. Storing an existing name replaces that slot. No allocator
-or implicit growth exists. Under profile `2`, ordinary platform functions load
-and save those exact slots through the board adapter; persistence remains
-platform behavior rather than Gaut syntax. The workspace reconstruction writes
-each unaligned length bytewise, matching the ordinary request reader instead of
-requiring padding.
+The current resident catalog has 64 fixed 112-byte entries in an 8192-byte
+region. Each occupied entry holds exact name and source lengths, a physical
+record index, format version, checksum, and up to 64 name bytes. Source payloads
+remain in platform storage instead of reserving one full RAM slot per name.
+Storing an existing name replaces the same physical record; a new name takes
+the first empty catalog entry. No allocator or implicit growth exists. Under
+profile `2`, ordinary platform functions read or write one exact 32768-byte
+record through the board adapter; persistence remains platform behavior rather
+than Gaut syntax. Workspace reconstruction reuses the existing output region as
+its one-record scratch buffer and writes each unaligned request length bytewise,
+matching the ordinary request reader instead of requiring padding.
 
 The resident Gaut OS input channel may place multiple requests consecutively.
 Serial requests have no padding because `host.read` consumes the exact declared
@@ -329,12 +361,13 @@ Termination is supervisor framing rather than Gaut source or a build profile.
 
 A build profile selects the architecture backend, ABI, container, entry
 adapter, available effect lowering, and any profile-supplied source units.
-Profiles `1` and `2` append ordinary source units externally named `platform`
-and `verification`; this does not add syntax, perform an import search, or
-reserve either name for other profiles. `verification` compares explicit byte
-regions and sizes using ordinary Gaut primitives. Adding a new platform changes
-that external profile table and its adapters; it must not change the Gaut
-grammar.
+Profiles `1` and `2` append ordinary source units externally named `platform`,
+`cell`, and `verification`; this does not add syntax, perform an import search,
+or reserve those names for other profiles. `cell` implements a fixed-record
+install, generation handle, state version, lookup, and removal contract with
+ordinary Gaut memory primitives. `verification` compares explicit byte regions
+and sizes in the same way. Adding a new platform changes that external profile
+table and its adapters; it must not change the Gaut grammar.
 
 Profile selection does not grant an implicit UART operation. Gaut board source
 performs device access through the same ordered `load32` and `store32`
@@ -351,7 +384,12 @@ lowerings may differ only where the selected machine boundary requires it:
   from the PL011 serial receive channel. When no byte is available, the adapter
   waits through a PL011/GIC wake event and `WFI` rather than polling
   continuously. The descriptor is accepted for source compatibility but is not
-  interpreted, and the request length must not exceed `count`.
+  interpreted. An output buffer shorter than the 16-byte header returns the
+  all-ones word before reading or writing a byte. A payload exceeding the
+  remaining capacity returns the same error after copying only the header.
+  A successful read returns the full frame length for an aligned or unaligned
+  byte buffer. The resident platform's recovery policy is specified in
+  `docs/OS.md`.
 - `host.write(descriptor, address, count)` writes platform output bytes and
   returns the number written. On bootstrap Linux it is the direct descriptor
   write. Under profile `2`, the machine has one polled PL011 serial output
@@ -364,29 +402,45 @@ lowerings may differ only where the selected machine boundary requires it:
   a fallback when the machine does not implement the shutdown contract.
 - `call_image(address)` is the irreducible profile `2` control-transfer
   operation. It preserves the resident supervisor continuation and runtime
-  registers and calls a generated raw-image entry. An ordinary profile `3`
-  child returns its `main()` word. A retained profile `2` compiler takes over
+  registers and calls a generated raw-image entry. A retained profile `2`
+  compiler takes over
   the supervisor arena and continues the serial session instead of returning
   to the overwritten generation. Other profiles currently reject this effect.
 
 `platform.run(address)`, `platform.fixed_point(address, size)`,
-`platform.workspace_load(storage)`, `platform.workspace_save(storage)`, and
+`platform.workspace_load(record)`, `platform.workspace_save(record)`, and
 `platform.ready()` are not effects. They are ordinary functions in the
 profile-supplied `platform` module. The profile `2` module implements `run` by
-returning `call_image(address)`, stages a fixed-point generation with ordinary
-loads and stores before the same control transfer, and owns the retained-image
-and CFI workspace layout behind ordinary Gaut functions. Workspace functions
+installing the image in one fixed `cell` record, resolving its generation
+handle, calling `enter_image(address, tables)`, and removing the record after
+return or fault. Translation policy is built in ordinary Gaut platform code. It
+stages a fixed-point generation with ordinary loads and stores before the same
+control transfer, and owns the retained-image and CFI workspace layout behind
+ordinary Gaut functions. Workspace functions
 use the same ordered memory primitives as other RAM and device access. Layout
-values are called outside byte-copy loops and reused as locals. `ready` is
+values are called outside byte-copy loops and reused as locals. For one-record
+transfers, the 32768-byte record is followed by one explicit physical-index
+word in the reusable scratch region; this adapter contract is not Gaut syntax
+or an implicit allocation. `ready` is
 implemented in Gaut with ordered PL011 `load32` and `store32` operations. The
 profile `1` module supplies hosted no-op or rejection implementations. A
-profile `3` request receives no implicit `platform` or `verification` module,
-so a program may provide either name and ordinary module resolution applies.
+profile `3` request receives no implicit `platform`, `cell`, or `verification`
+module. Version 2 exchange builds explicitly supply `exchange` through their
+build request. All of these names follow ordinary module resolution.
 
 The complete effect IDs and arities are in `EFFECTS.tsv`. These are ordered,
 observable effects, not value primitives. The current freestanding adapter
 accepts a bounded serial request stream and one generated-image transfer at a
 time; it is not a file system.
+
+The QEMU profile additionally supports `enter_image(address, tables)`. This
+irreducible effect installs platform-supplied stage-1 translation tables,
+enters an image at EL0, and restores the EL1 caller on return or access fault.
+An access fault returns the all-ones word. Table layout and cell policy belong
+to the supplied Gaut platform module. Profile-3 output uses the same
+`host.write` spelling through a checked exception adapter; the buffer must be
+inside the current cell data arena. Profile-3 `host.exit` retains machine
+shutdown behavior. The return exception is platform ABI, not Gaut syntax.
 
 ## 11. Determinism and failure
 
@@ -413,8 +467,16 @@ programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
 
 Each platform owns exactly one lowering function for each supported primitive.
-An unsupported primitive is a compile error. Optimizations are absent in draft
-0.5.
+An unsupported primitive is a compile error. After every function has been
+parsed, calls have resolved, call cycles and local capacity have been checked,
+the compiler marks `main` and its transitive callees in the existing call graph.
+The validated function sizes lay out reachable functions in source order. The
+same parser then performs one final pass that writes only those functions.
+Final user-call branches and fixed local offsets therefore use resolved
+positions before output bytes are written. An unreachable function is still
+fully validated and can still reject the request, but consumes no output
+workspace. These two parser passes add no second parser, lowering, runtime
+dispatch, source form, or observable effect.
 
 ## 13. Conformance gate
 
@@ -432,9 +494,29 @@ A compiler conforms only after all of these pass:
 ## 14. Current implementation boundary
 
 The source units in `gaut/compiler/` implement this grammar and directly emit
-a static AArch64 Linux ELF or an explicit QEMU `virt` raw image selected by the
-external build profile. The resident compiler accepts consecutive returnable
+static AArch64 Linux ELF, QEMU `virt` boot and child images, and Apple Silicon
+Mach-O selected by the external build profile. The resident compiler accepts consecutive returnable
 children with non-overlapping compiler and child arenas and can hand control to
 one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
 source units without adding module or import syntax.
+
+### AArch64 host programs
+
+External profile `4` builds a position-independent AArch64 macOS executable.
+The host adapter uses the existing word grammar. Profiles `1` and `4` bind
+`host.startup()` and `host.trap(number, arguments)`. An externally supplied module named
+`host` takes precedence for these two names in every unit order. The first
+three startup words hold argc, argv and envp. On macOS the fourth points to
+15360 read-only application bytes in the Mach-O header page. The packager
+can fill those bytes before ad-hoc signing. The trap takes a buffer of six
+argument words, writes the secondary result to its second word, and returns
+the primary word or negated Darwin errno. On Linux the fourth startup word
+is zero, and the trap returns the kernel's signed result. The static Linux
+ELF obtains its arguments from the initial process stack. File and process
+policy lives in the OS adapter.
+
+On the reference board, input descriptor 0 retains the bounded binary frame
+contract. Descriptor 3 reads exactly the requested number of bytes from the
+same UART. Both wait for receive interrupts while the UART is idle. Gaut
+code in the board adapter selects the console or binary transport.

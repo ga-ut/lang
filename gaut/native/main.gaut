@@ -1,0 +1,76 @@
+fn usage(status) {
+  # usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child]
+  #        gaut run [SOURCE|DIR [ARG ...]]
+  memory text 104;
+  store64(0x67203a6567617375, add(text, 0));
+  store64(0x6c69756220747561, add(text, 8));
+  store64(0x454352554f532064, add(text, 16));
+  store64(0x54554f205249447c, add(text, 24));
+  store64(0x63616d5b20545550, add(text, 32));
+  store64(0x78756e696c7c736f, add(text, 40));
+  store64(0x736f2d747561677c, add(text, 48));
+  store64(0xa5d646c6968637c, add(text, 56));
+  store64(0x6720202020202020, add(text, 64));
+  store64(0x206e757220747561, add(text, 72));
+  store64(0x7c454352554f535b, add(text, 80));
+  store64(0x4752415b20524944, add(text, 88));
+  store64(0xa5d5d2e2e2e20, add(text, 96));
+  let fd = 1;
+  if status { fd = 2; }
+  drop sys.write(fd, text, 103);
+  host.exit(status);
+  return 0;
+}
+
+fn main() {
+  memory frame 131072;
+  memory image 278528;
+  memory state 65536;
+  memory blob 15360;
+  memory blob_size 8;
+  memory temporary 24;
+  let argc = load64(host.startup());
+  if eq(argc, 2) { if sys.word(sys.arg(1), 6, 0x706c65682d2d) { drop usage(0); } }
+  if lt(argc, 2) { drop usage(2); }
+  let command = sys.arg(1);
+  memory here 2;
+  store8(46, here);
+  store8(0, add(here, 1));
+  let path = here;
+  if lt(2, argc) { path = sys.arg(2); }
+  let profile = platform.profile();
+  let out = temporary;
+  let argv = 0;
+  if sys.word(command, 5, 0x646c697562) {
+    if bitor(lt(argc, 4), lt(5, argc)) { drop usage(2); }
+    out = sys.arg(3);
+    if eq(argc, 5) {
+      profile = inputs.profile_id(sys.arg(4));
+      if eq(profile, 0) { drop usage(2); }
+    }
+  } else {
+    if eq(sys.word(command, 3, 0x6e7572), 0) { drop usage(2); }
+    # /tmp/gaut-run
+    store64(0x7561672f706d742f, temporary);
+    store64(0x6e75722d74, add(temporary, 8));
+    argv = add(load64(add(host.startup(), 8)), 8);
+    if lt(2, argc) { argv = add(argv, 8); }
+  }
+  let size = inputs.request(frame, profile, path, blob, blob_size);
+  let bytes = request.compile_request(frame, size, image, state, 1);
+  let mode = 448;
+  if eq(profile, 4) {
+    drop sys.copy(add(image, 1024), blob, load64(blob_size));
+    bytes = signature.seal(image, bytes);
+  }
+  if bitand(eq(profile, 1), lt(0, load64(blob_size))) {
+    let pos = load64(blob_size);
+    drop sys.copy(add(image, bytes), blob, pos);
+    while lt(pos, 15360) { store8(0, add(add(image, bytes), pos)); pos = add(pos, 1); }
+    bytes = add(bytes, 15360);
+    store64(bytes, add(image, 96));
+    store64(bytes, add(image, 104));
+  }
+  if bitor(eq(profile, 2), eq(profile, 3)) { mode = 384; }
+  return files.publish(out, image, bytes, mode, argv);
+}

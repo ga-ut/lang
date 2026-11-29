@@ -1,0 +1,104 @@
+fn lines(vector, start, input, out, capacity) {
+  let n = io.length(input);
+  if lt(capacity, add(n, 1)) { drop io.fatal(text.overflow(), text.empty()); }
+  drop io.copy(out, input, add(n, 1));
+  let i = 0;
+  let count = start;
+  while lt(i, n) {
+    drop process.put(vector, count, add(out, i));
+    count = add(count, 1);
+    while bitand(lt(i, n), eq(eq(load8(add(out, i)), 10), 0)) { i = add(i, 1); }
+    store8(0, add(out, i));
+    i = add(i, 1);
+  }
+  return count;
+}
+
+fn row(label, files, bytes, total) {
+  memory digits 32;
+  let percent = 0;
+  let tenths = add(mul(bytes, 1000), shr(total, 1));
+  if total {
+    while eq(lt(tenths, total), 0) { tenths = sub(tenths, total); percent = add(percent, 1); }
+  }
+  let whole = 0;
+  while lt(9, percent) { percent = sub(percent, 10); whole = add(whole, 1); }
+  drop io.print(1, label);
+  drop io.print(1, io.decimal(digits, files));
+  drop io.print(1, text.column());
+  drop io.print(1, io.decimal(digits, bytes));
+  drop io.print(1, text.column());
+  drop io.print(1, io.decimal(digits, whole));
+  drop io.print(1, text.dot());
+  drop io.print(1, io.decimal(digits, percent));
+  drop io.print(1, text.row_end());
+  return 0;
+}
+
+fn share(selection) {
+  memory args 104;
+  memory options 160;
+  memory path 1024;
+  memory block 4096;
+  let fd = process.spool();
+  if io.equal(selection, text.git_option()) {
+    drop process.put(args, 0, text.git());
+    drop lines(args, 1, text.git_args(), options, 160);
+    drop process.run(args, 0, fd);
+  } else {
+    let count = 1;
+    drop process.put(args, 0, selection);
+    if eq(load8(selection), 0) { count = lines(args, 0, text.source_roots(), options, 160); }
+    let root_index = 0;
+    while lt(root_index, count) {
+      let root = load64(add(args, mul(root_index, 8)));
+      drop tree.walk(root, text.suffix(), fd, 0);
+      drop tree.walk(root, text.shell_suffix(), fd, 0);
+      root_index = add(root_index, 1);
+    }
+  }
+  drop io.seek(fd, 0);
+  let gaut_files = 0;
+  let shell_files = 0;
+  let gaut_bytes = 0;
+  let shell_bytes = 0;
+  let used = 0;
+  let bytes = io.read(fd, block, 4096);
+  while bytes {
+    let i = 0;
+    while lt(i, bytes) {
+      let byte = load8(add(block, i));
+      if byte {
+        if eq(used, 1023) { drop io.fatal(text.path_error(), text.empty()); }
+        store8(byte, add(path, used));
+        used = add(used, 1);
+      } else {
+        store8(0, add(path, used));
+        if eq(io.mode(path, 0), 0x8000) {
+          if eq(load8(add(path, sub(used, 1))), 116) {
+            gaut_files = add(gaut_files, 1);
+            gaut_bytes = add(gaut_bytes, io.file_size(path));
+          } else {
+            shell_files = add(shell_files, 1);
+            shell_bytes = add(shell_bytes, io.file_size(path));
+          }
+        }
+        used = 0;
+      }
+      i = add(i, 1);
+    }
+    bytes = io.read(fd, block, 4096);
+  }
+  drop io.close(fd);
+  let total = add(gaut_bytes, shell_bytes);
+  drop io.print(1, text.share_head());
+  drop row(text.gaut_row(), gaut_files, gaut_bytes, total);
+  drop row(text.shell_row(), shell_files, shell_bytes, total);
+  return 0;
+}
+
+fn append(out, used, data, n, limit) {
+  if lt(sub(limit, used), n) { drop io.fatal(text.resource_error(), text.empty()); }
+  drop io.copy(add(out, used), data, n);
+  return add(used, n);
+}

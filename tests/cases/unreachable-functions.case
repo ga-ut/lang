@@ -1,0 +1,160 @@
+# Forward and backward calls survive dead-code removal. Unreachable errors and 129 forward sites reject.
+begin	linux
+source	a_app
+line	fn main() { return sub(c_live.value(), 7); }
+end-source
+source	c_live
+line	fn value() { return 7; }
+end-source
+emit
+artifact	forward
+
+begin	linux
+source	a_app
+line	fn main() { return sub(c_live.value(), 7); }
+end-source
+source	b_dead
+line	fn unused() {
+line	  let value = add(40, 2);
+line	  return value;
+line	}
+end-source
+source	c_live
+line	fn value() { return 7; }
+end-source
+emit
+artifact	forward-dead
+
+begin	linux
+source	b_live
+line	fn value() {
+line	  let current = 0;
+line	  while lt(current, 7) {
+line	    current = add(current, 1);
+line	  }
+line	  if eq(current, 7) {
+line	  } else {
+line	    current = 0;
+line	  }
+line	  return current;
+line	}
+end-source
+source	c_app
+line	fn main() { return sub(b_live.value(), 7); }
+end-source
+emit
+artifact	backward
+
+begin	linux
+source	a_dead
+line	fn unused() { return 99; }
+end-source
+source	b_live
+line	fn value() {
+line	  let current = 0;
+line	  while lt(current, 7) {
+line	    current = add(current, 1);
+line	  }
+line	  if eq(current, 7) {
+line	  } else {
+line	    current = 0;
+line	  }
+line	  return current;
+line	}
+end-source
+source	c_app
+line	fn main() { return sub(b_live.value(), 7); }
+end-source
+emit
+artifact	backward-dead
+
+begin	test
+source	a_app
+line	fn main() { return sub(c_live.value(), 7); }
+end-source
+source	b_dead
+line	fn unused() {
+line	  let value = add(40, 2);
+line	  return value;
+line	}
+end-source
+source	c_live
+line	fn value() { return 7; }
+end-source
+emit
+begin	test
+source	a_dead
+line	fn unused() { return 99; }
+end-source
+source	b_live
+line	fn value() {
+line	  let current = 0;
+line	  while lt(current, 7) {
+line	    current = add(current, 1);
+line	  }
+line	  if eq(current, 7) {
+line	  } else {
+line	    current = 0;
+line	  }
+line	  return current;
+line	}
+end-source
+source	c_app
+line	fn main() { return sub(b_live.value(), 7); }
+end-source
+emit
+begin	test
+source	chain
+line	fn f254() { return 0; }
+range	253	-1	254	fn f%() { return f^(); }\n
+line	fn main() { return f0(); }
+end-source
+emit
+begin	test
+source	unresolved
+line	fn unused() { return missing(); }
+line	fn main() { return 0; }
+end-source
+emit
+begin	test
+source	cycle
+line	fn first() { return second(); }
+line	fn second() { return first(); }
+line	fn main() { return 0; }
+end-source
+emit
+begin	test
+source	calls128
+line	fn main() { let total = 0;
+repeat	128	total = later(total);\n
+line	return sub(total,128); }
+line	fn later(value) { return add(value, 1); }
+end-source
+emit
+begin	test
+source	calls129
+line	fn main() { let total = 0;
+repeat	129	total = later(total);\n
+line	return sub(total,129); }
+line	fn later(value) { return add(value, 1); }
+end-source
+emit
+begin	test
+source	success
+line	fn main() { return 0; }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 4\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+same	forward	forward-dead
+same	backward	backward-dead

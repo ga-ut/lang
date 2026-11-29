@@ -1,0 +1,42 @@
+fn main() {
+  memory source 131072;
+  memory output 262144;
+  memory state 65536;
+  memory message 18;
+  let size = 0;
+  let result = 0;
+  let failed = 0;
+
+  store64(42, 0x47a00000);
+  size = host.read(0, source, 131072);
+  store64(91, add(output, 262136));
+  result = request.compile_request(source, size, output, state, 0);
+  if eq(result, 0xffffffffffffffff) {
+  } else {
+    failed = 1;
+  }
+  if eq(load64(0x47a00000), 42) {
+  } else {
+    failed = 1;
+  }
+  if load64(add(output, 262136)) {
+    failed = 1;
+  }
+  size = host.read(0, source, 131072);
+  result = request.compile_request(source, size, output, state, 0);
+  if result {
+    failed = 1;
+  }
+  store64(73, 0x47a80000);
+  result = platform.run_slot(output, 1);
+  if result {
+    failed = 1;
+  }
+  if eq(failed, 0) {
+    store64(0x6e776f206c6c6563, message);
+    store64(0x6f20706968737265, add(message, 8));
+    store8(107, add(message, 16));
+    drop host.write(1, message, 17);
+  }
+  return failed;
+}

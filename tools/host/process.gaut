@@ -1,0 +1,150 @@
+fn put(vector, index, value) {
+  store64(value, add(vector, mul(index, 8)));
+  store64(0, add(vector, mul(add(index, 1), 8)));
+  return 0;
+}
+
+fn path(name, out) {
+  let list = io.env(text.path_env());
+  let found = 0;
+  let i = 0;
+  while lt(i, io.length(name)) {
+    if eq(load8(add(name, i)), 47) { found = 1; }
+    i = add(i, 1);
+  }
+  if found {
+    drop io.join(out, 1024, name, text.empty());
+  } else {
+    let more = 1;
+    while bitand(more, eq(found, 0)) {
+      let n = 0;
+      while bitand(lt(0, load8(add(list, n))), eq(eq(load8(add(list, n)), 58), 0)) {
+        n = add(n, 1);
+      }
+      if lt(add(add(n, 2), io.length(name)), 1024) {
+        drop io.copy(out, list, n);
+        if n { store8(47, add(out, n)); n = add(n, 1); }
+        drop io.copy(add(out, n), name, add(io.length(name), 1));
+        found = eq(os.access(out), 0);
+      }
+      while bitand(lt(0, load8(list)), eq(eq(load8(list), 58), 0)) { list = add(list, 1); }
+      more = eq(load8(list), 58);
+      if more { list = add(list, 1); }
+    }
+  }
+  if eq(found, 0) { drop io.fatal(text.missing_tool(), name); }
+  return out;
+}
+
+fn spawn_fds(vector, input, output, errors) {
+  memory resolved 1024;
+  drop path(load64(vector), resolved);
+  let pid = os.fork();
+  if io.error(pid) { drop io.fatal(text.process_error(), resolved); }
+  if eq(pid, 0) {
+    if eq(eq(input, 0), 0) {
+      drop io.checked(os.dup(input, 0), resolved);
+    }
+    if eq(eq(output, 1), 0) {
+      drop io.checked(os.dup(output, 1), resolved);
+    }
+    if eq(eq(errors, 2), 0) {
+      drop io.checked(os.dup(errors, 2), resolved);
+    }
+    drop os.exec(resolved, vector);
+    host.exit(127);
+  }
+  return pid;
+}
+
+fn spawn(vector, input, output) { return spawn_fds(vector, input, output, 2); }
+
+fn wait(pid) {
+  memory status 8;
+  let result = sub(0, 4);
+  while eq(result, sub(0, 4)) { result = os.wait(pid, status, 0); }
+  drop io.checked(result, text.empty());
+  let code = load32(status);
+  if bitand(code, 127) { code = add(128, bitand(code, 127)); } else { code = bitand(shr(code, 8), 255); }
+  return code;
+}
+
+# Zero means running. A positive result is one plus the reaped exit status.
+fn poll(pid) {
+  memory status 8;
+  let result = os.wait(pid, status, 1);
+  let code = 0;
+  if eq(result, pid) {
+    let raw = load32(status);
+    if bitand(raw, 127) { code = add(129, bitand(raw, 127)); }
+    else { code = add(1, bitand(shr(raw, 8), 255)); }
+  } else {
+    if eq(eq(result, sub(0, 4)), 0) { drop io.checked(result, text.empty()); }
+  }
+  return code;
+}
+
+fn run(vector, input, output) {
+  let status = wait(spawn(vector, input, output));
+  if status { drop io.fatal(text.process_error(), load64(vector)); }
+  return 0;
+}
+
+fn temp(pathname, directory) {
+  memory digits 24;
+  memory prefix 128;
+  let pid = os.pid();
+  drop io.join(prefix, 128, text.temp_prefix(), io.decimal(digits, pid));
+  drop io.join(prefix, 128, prefix, text.dash());
+  let result = sub(0, 17);
+  let i = 0;
+  while eq(result, sub(0, 17)) {
+    drop io.join(pathname, 1024, prefix, io.decimal(digits, i));
+    if directory {
+      result = os.mkdir(pathname);
+    } else {
+      result = io.open(pathname, 0xa02);
+    }
+    i = add(i, 1);
+  }
+  return io.checked(result, pathname);
+}
+
+fn spool() {
+  memory pathname 1024;
+  let fd = temp(pathname, 0);
+  drop io.checked(os.remove(pathname, 0), pathname);
+  return fd;
+}
+
+fn pause(microseconds) {
+  memory interval 16;
+  store64(0, interval);
+  while lt(999999, microseconds) {
+    store64(add(load64(interval), 1), interval);
+    microseconds = sub(microseconds, 1000000);
+  }
+  store64(microseconds, add(interval, 8));
+  return os.delay(interval);
+}
+
+fn bounded_wait(pid) {
+  memory status 8;
+  let complete = 0;
+  let remaining = 2400;
+  while bitand(eq(complete, 0), lt(0, remaining)) {
+    let result = os.wait(pid, status, 1);
+    if eq(result, pid) { complete = 1; } else {
+      if eq(eq(result, sub(0, 4)), 0) { drop io.checked(result, text.qemu()); }
+      drop pause(50000);
+    }
+    remaining = sub(remaining, 1);
+  }
+  if eq(complete, 0) {
+    drop os.signal(pid, 9);
+    drop wait(pid);
+    drop io.fatal(text.process_error(), text.qemu());
+  }
+  if load32(status) { drop io.fatal(text.process_error(), text.qemu()); }
+  return 0;
+}

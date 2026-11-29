@@ -1,0 +1,106 @@
+fn main() {
+  memory records 64;
+  memory message 18;
+  let offset = 0;
+  while lt(offset, 64) {
+    store64(0, add(records, offset));
+    offset = add(offset, 8);
+  }
+  let first = cell.install(records, 2, 0, 0x47c00000);
+  let neighbor = cell.install(records, 2, 1, 0x47b00000);
+  let replacement = 0;
+  let failed = 0;
+
+  if eq(cell.resolve(records, 2, first), 0x47c00000) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.resolve(records, 2, neighbor), 0x47b00000) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.state_version(records, 2, first), 1) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.advance_state(records, 2, first), 2) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.remove(records, 2, first), 1) {
+  } else {
+    failed = 1;
+  }
+
+  replacement = cell.install(records, 2, 0, 0x47a00000);
+  if eq(first, replacement) {
+    failed = 1;
+  }
+  if eq(cell.resolve(records, 2, first), 0) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.remove(records, 2, first), 0) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.resolve(records, 2, replacement), 0x47a00000) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.resolve(records, 2, neighbor), 0x47b00000) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.install(records, 2, 2, 0x47900000), 0) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.remove(records, 2, replacement), 1) {
+  } else {
+    failed = 1;
+  }
+
+  store64(0x00ffffffffffffff, add(records, 8));
+  replacement = cell.install(records, 2, 0, 0x47800000);
+  if eq(replacement, 0x100) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.resolve(records, 2, replacement), 0x47800000) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.remove(records, 2, replacement), 1) {
+  } else {
+    failed = 1;
+  }
+  if eq(cell.remove(records, 2, neighbor), 1) {
+  } else {
+    failed = 1;
+  }
+
+  if eq(failed, 0) {
+    store8(99, message);
+    store8(101, add(message, 1));
+    store8(108, add(message, 2));
+    store8(108, add(message, 3));
+    store8(32, add(message, 4));
+    store8(108, add(message, 5));
+    store8(105, add(message, 6));
+    store8(102, add(message, 7));
+    store8(101, add(message, 8));
+    store8(99, add(message, 9));
+    store8(121, add(message, 10));
+    store8(99, add(message, 11));
+    store8(108, add(message, 12));
+    store8(101, add(message, 13));
+    store8(32, add(message, 14));
+    store8(111, add(message, 15));
+    store8(107, add(message, 16));
+    store8(10, add(message, 17));
+    drop host.write(1, message, 18);
+  }
+
+  return failed;
+}

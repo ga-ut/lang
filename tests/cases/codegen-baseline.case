@@ -1,0 +1,38 @@
+# A Gaut kernel measures each newly compiled ELF against its row in EXPECTED.tsv.
+request	gaut-os	tests/support/codegen_metrics.gaut
+artifact	metrics
+
+request	linux	tests/fixtures/codegen-baseline/constant.gaut
+artifact	constant
+
+kernel	metrics
+binary	1	constant
+metrics	constant
+boot
+
+kernel	resident
+request	linux	tests/fixtures/codegen-baseline/binary.gaut
+artifact	binary
+
+kernel	metrics
+binary	1	binary
+metrics	binary
+boot
+
+kernel	resident
+request	linux	tests/fixtures/codegen-baseline/call.gaut
+artifact	call
+
+kernel	metrics
+binary	1	call
+metrics	call
+boot
+
+kernel	resident
+request	linux	tests/fixtures/codegen-baseline/memory.gaut
+artifact	memory
+
+kernel	metrics
+binary	1	memory
+metrics	memory
+boot

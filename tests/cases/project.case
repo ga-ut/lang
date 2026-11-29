@@ -1,0 +1,12 @@
+# Compute each reference from a flat list. Cover file and directory inputs.
+project	macos	tests/fixtures/project	tests/fixtures/project/one.units
+project	linux	tests/fixtures/project/gaut.project	tests/fixtures/project/zero.units
+project	gaut-os	tests/fixtures/project	tests/fixtures/project/one.units
+project	child	tests/fixtures/project/gaut.project	tests/fixtures/project/zero.units
+
+# An inactive missing dependency is harmless. Selecting it must preserve the output.
+project	macos	tests/fixtures/project/missing	tests/fixtures/project/one.units
+project	linux	tests/fixtures/project/missing	-
+
+# Catch target-name typos even when the shared source builds by itself.
+project	macos	tests/fixtures/project/unknown	-

@@ -1,0 +1,113 @@
+fn preload(fd, frame, mode, first, count) {
+  let i = first;
+  while lt(i, count) {
+    let n = requests.encode(frame, mode, io.arg(i));
+    drop io.write(fd, frame, n);
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+fn terminal_input() {
+  memory attributes 128;
+  let fd = 0;
+  # Use a separate open file description for a terminal because QEMU
+  # changes the flags on its serial output.
+  if eq(os.tty(attributes), 0) {
+    fd = io.checked(io.open(text.terminal(), 0), text.terminal());
+  }
+  return fd;
+}
+
+fn writer(fd, terminal, frame, argc) {
+  memory line 131049;
+  memory byte 8;
+  drop preload(fd, frame, text.store(), 3, argc);
+  let used = 0;
+  let done = 0;
+  while eq(done, 0) {
+    let n = host.read(terminal, byte, 1);
+    if eq(n, sub(0, 4)) {} else {
+      drop io.checked(n, text.terminal());
+      done = eq(n, 0);
+      if bitor(done, eq(load8(byte), 10)) {
+        if bitor(eq(done, 0), lt(0, used)) {
+          store8(10, add(line, used));
+          drop io.write(fd, line, add(used, 1));
+        }
+        used = 0;
+      } else {
+        if eq(used, 131048) { drop io.fatal(text.request_max(), text.empty()); }
+        store8(load8(byte), add(line, used));
+        used = add(used, 1);
+      }
+    }
+  }
+  return machine.shutdown(fd);
+}
+
+fn interactive(frame, argc) {
+  memory pipe_args 48;
+  let terminal = terminal_input();
+  let reader = io.checked(os.pipe(pipe_args), text.terminal());
+  let output = load64(add(pipe_args, 8));
+  let child = io.checked(os.fork(), text.terminal());
+  if eq(child, 0) {
+    drop io.close(reader);
+    drop writer(output, terminal, frame, argc);
+    host.exit(0);
+  }
+  drop io.close(output);
+  let guest = machine.start(machine.image(), io.env(text.flash_env()), reader, 1);
+  drop io.close(reader);
+  if terminal { drop io.close(terminal); }
+  let done = 0;
+  let written = 0;
+  while eq(done, 0) {
+    done = process.poll(guest);
+    if eq(written, 0) { written = process.poll(child); }
+    if bitand(eq(done, 0), lt(1, written)) {
+      # A failed writer cannot finish a serial frame. Reap the guest as well.
+      drop os.signal(guest, 15);
+      done = add(process.wait(guest), 1);
+    }
+    if eq(done, 0) { drop process.pause(20000); }
+  }
+  let status = sub(done, 1);
+  if eq(written, 0) {
+    drop os.signal(child, 15);
+    written = add(process.wait(child), 1);
+  }
+  written = sub(written, 1);
+  if bitand(lt(0, written), bitand(eq(eq(written, 143), 0), eq(eq(written, 141), 0))) { status = written; }
+
+  return status;
+}
+
+fn run(frame, argc) {
+  let count = sub(argc, 2);
+  let result = 0;
+  if io.equal(io.arg(2), text.shell_flag()) {
+    result = interactive(frame, argc);
+  } else {
+    if lt(9, count) { drop io.fatal(text.args_error(), text.run()); }
+    let fd = process.spool();
+    if count { drop preload(fd, frame, text.child(), 2, argc); } else {
+      count = 2;
+      let n = requests.encode(frame, text.child(), text.child_one());
+      drop io.write(fd, frame, n);
+      n = requests.encode(frame, text.child(), text.child_two());
+      drop io.write(fd, frame, n);
+    }
+    drop machine.shutdown(fd);
+    drop io.seek(fd, 0);
+    memory digits 24;
+    drop io.print(1, text.opening());
+    drop io.print(1, io.decimal(digits, count));
+    drop io.print(1, text.children());
+    drop machine.boot(machine.image(), io.env(text.flash_env()), fd, 1);
+    drop io.close(fd);
+    drop io.print(1, text.closing());
+  }
+  return result;
+}

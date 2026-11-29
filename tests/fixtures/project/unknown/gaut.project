@@ -1,0 +1,5 @@
+[modules]
+app = ../../../../gaut/examples/return42.gaut
+
+[targets.linuz]
+helper = ignored.gaut

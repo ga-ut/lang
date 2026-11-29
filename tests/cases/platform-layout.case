@@ -1,0 +1,7 @@
+# Compile the platform accessors and run them in a freestanding image.
+request	gaut-os	tests/fixtures/platform-layout/app.gaut
+artifact	layout
+
+kernel	layout
+expect	platform layout ok\n
+boot

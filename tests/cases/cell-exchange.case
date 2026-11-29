@@ -1,0 +1,224 @@
+# Replay, stale versions, owner replacement and legacy peers share one live counter.
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	7	2	0	0
+end-source
+emit
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	7	1	2	7
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	2	0	0
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	31	2	0	0
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	5	1	3	12
+end-source
+emit
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	0x101	1	19	2	0	0
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	5	1	2	5
+end-source
+emit
+request	cell-owner-v2	gaut/examples/invalid.gaut
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	4	1	3	9
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	1	1	4	99
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	2	1	5	12
+end-source
+emit
+begin	cell-owner-v2
+source	failing
+line	fn main() { let called = exchange.state(); let first = eq(load64(called), 0); store64(1, called); return first; }
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	1	2	0	0
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	1	2	0	0
+end-source
+emit
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	0xffffffffffffffff	1	2	0xffffffffffffffff
+end-source
+emit
+begin	cell-request
+source	legacy
+line	fn main() {
+line	  memory message 32;
+line	  let failed = 0;
+line	  if eq(load64(message), 0) {
+line	    store64(2, add(message, 24));
+line	  } else {
+line	    failed = bitxor(load64(add(message, 24)), 1);
+line	  }
+line	  return failed;
+line	}
+end-source
+emit
+begin	cell-owner
+source	legacy
+line	fn main() { memory message 32; store64(57, add(message, 24)); return 0; }
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	1	1	2	57
+end-source
+emit
+begin	cell-request-v2
+source	a
+line	fn probe() {
+line	  memory scratch 917456;
+line	  store64(7, scratch);
+line	  store64(0, add(scratch, 8));
+line	  store64(0, add(scratch, 32));
+line	  store64(5, add(scratch, 917448));
+line	  return sub(add(load64(scratch), load64(add(scratch, 917448))), 12);
+line	}
+end-source
+source	app
+line	fn main() {
+line	  let sent_target = exchange.state();
+line	  let prepared = add(sent_target, 8);
+line	  let failed = 0;
+repeat	1	\n
+line	  if eq(exchange.status(), 0) {
+line	    failed = load64(prepared);
+line	    store64(1, prepared);
+line	    store64(scenario.target(exchange.target()), sent_target);
+line	    drop exchange.request(load64(sent_target), scenario.version(exchange.version()), scenario.payload());
+line	  } else {
+line	    failed = eq(load64(prepared), 0);
+line	    failed = bitor(failed, bitxor(exchange.target(), load64(sent_target)));
+line	    failed = bitor(failed, bitxor(exchange.status(), scenario.status()));
+line	    failed = bitor(failed, bitxor(exchange.version(), scenario.reply_version()));
+line	    failed = bitor(failed, bitxor(exchange.value(), scenario.reply_value()));
+line	  }
+line	  return bitor(failed, a.probe());
+line	}
+end-source
+source	scenario
+receipt	current	current	1	1	3	57
+end-source
+emit
+begin	cell-request-v2
+source	a
+line	fn probe() {
+line	  memory scratch 917457;
+line	  store64(7, scratch);
+line	  store64(0, add(scratch, 8));
+line	  store64(0, add(scratch, 32));
+line	  store64(5, add(scratch, 917448));
+line	  return sub(add(load64(scratch), load64(add(scratch, 917448))), 12);
+line	}
+end-source
+source	app
+line	fn main() {
+line	  let sent_target = exchange.state();
+line	  let prepared = add(sent_target, 8);
+line	  let failed = 0;
+repeat	1	\n
+line	  if eq(exchange.status(), 0) {
+line	    failed = load64(prepared);
+line	    store64(1, prepared);
+line	    store64(scenario.target(exchange.target()), sent_target);
+line	    drop exchange.request(load64(sent_target), scenario.version(exchange.version()), scenario.payload());
+line	  } else {
+line	    failed = eq(load64(prepared), 0);
+line	    failed = bitor(failed, bitxor(exchange.target(), load64(sent_target)));
+line	    failed = bitor(failed, bitxor(exchange.status(), scenario.status()));
+line	    failed = bitor(failed, bitxor(exchange.version(), scenario.reply_version()));
+line	    failed = bitor(failed, bitxor(exchange.value(), scenario.reply_value()));
+line	  }
+line	  return bitor(failed, a.probe());
+line	}
+end-source
+source	scenario
+receipt	current	current	1	1	3	57
+end-source
+emit
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	1	1	4	57
+end-source
+emit
+request	cell-owner-v2	os/examples/counter/owner.gaut
+request	cell-request-v2	os/examples/counter/increment.gaut
+request	cell-request-v2	os/examples/counter/increment.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	0x0000000000000001\ngaut-os: test passed\ngaut-os: ready\n
+expect	0x0000000000000002\ngaut-os: test passed\ngaut-os: ready\n
+boot

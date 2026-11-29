@@ -1,0 +1,47 @@
+# Ad-hoc SHA-256 CodeDirectory for the compiler's arm64 Mach-O layout.
+# Append a single SuperBlob in __LINKEDIT after its existing string table.
+fn seal(image, size) {
+  let pages = shr(add(size, 16383), 14);
+  let hash_offset = 93;
+  let directory_size = add(hash_offset, mul(pages, 32));
+  let blob_size = add(20, directory_size);
+  let link_size = add(4096, blob_size);
+  store32(9, add(image, 16));
+  store32(472, add(image, 20));
+  store64(bitand(add(link_size, 16383), 0xffffffffffffc000), add(image, 288));
+  store64(link_size, add(image, 304));
+  store32(0x1d, add(image, 488));
+  store32(16, add(image, 492));
+  store32(size, add(image, 496));
+  store32(blob_size, add(image, 500));
+
+  let blob = add(image, size);
+  let i = 0;
+  while lt(i, blob_size) { store8(0, add(blob, i)); i = add(i, 1); }
+  drop sha256.put32(blob, 0xfade0cc0);
+  drop sha256.put32(add(blob, 4), blob_size);
+  drop sha256.put32(add(blob, 8), 1);
+  drop sha256.put32(add(blob, 16), 20);
+  let cd = add(blob, 20);
+  drop sha256.put32(cd, 0xfade0c02);
+  drop sha256.put32(add(cd, 4), directory_size);
+  drop sha256.put32(add(cd, 8), 0x20400);
+  drop sha256.put32(add(cd, 12), 2);
+  drop sha256.put32(add(cd, 16), hash_offset);
+  drop sha256.put32(add(cd, 20), 88);
+  drop sha256.put32(add(cd, 28), pages);
+  drop sha256.put32(add(cd, 32), size);
+  drop sha256.put32(add(cd, 36), 0x2002000e);
+  drop sha256.put32(add(cd, 76), sub(size, 4096));
+  drop sha256.put32(add(cd, 84), 1);
+  store32(0x74756167, add(cd, 88));
+  i = 0;
+  while lt(i, pages) {
+    let offset = mul(i, 16384);
+    let n = sub(size, offset);
+    if lt(16384, n) { n = 16384; }
+    drop sha256.digest(add(image, offset), n, add(add(cd, hash_offset), mul(i, 32)));
+    i = add(i, 1);
+  }
+  return add(size, blob_size);
+}

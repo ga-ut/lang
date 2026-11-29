@@ -1,0 +1,36 @@
+fn print_total(total) {
+  memory line 19;
+  let index = 0;
+  let digit = 0;
+  let character = 0;
+
+  store8(48, line);
+  store8(120, add(line, 1));
+  while lt(index, 16) {
+    digit = bitand(shr(total, mul(sub(15, index), 4)), 15);
+    character = add(48, digit);
+    if lt(9, digit) {
+      character = add(87, digit);
+    }
+    store8(character, add(line, add(2, index)));
+    index = add(index, 1);
+  }
+  store8(10, add(line, 18));
+  drop host.write(1, line, 19);
+  return 0;
+}
+
+fn main() {
+  let status = exchange.status();
+  let failed = 0;
+  if eq(status, 0) {
+    drop exchange.request(exchange.target(), exchange.version(), 1);
+  } else {
+    if eq(status, 1) {
+      drop print_total(exchange.value());
+    } else {
+      failed = 1;
+    }
+  }
+  return failed;
+}

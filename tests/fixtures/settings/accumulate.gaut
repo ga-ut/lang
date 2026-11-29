@@ -1,0 +1,10 @@
+# Both words affect the receipt. Reapplying an increment changes the answer.
+fn main() {
+  let state = exchange.state();
+  let total = add(load64(state), exchange.value());
+  let count = add(load64(add(state, 8)), 1);
+  store64(total, state);
+  store64(count, add(state, 8));
+  drop exchange.reply(add(mul(count, 100), total));
+  return 0;
+}

@@ -1,0 +1,24 @@
+[modules]
+@text = tools/host/strings.tsv
+
+[targets.macos]
+os = tools/host/darwin.gaut
+
+[targets.linux]
+os = tools/host/linux.gaut
+
+[modules]
+sha256 = gaut/native/sha256.gaut
+signature = gaut/native/signature.gaut
+io = tools/host/io.gaut
+process = tools/host/process.gaut
+tree = tools/host/tree.gaut
+requests = tools/host/requests.gaut
+machine = tools/host/machine.gaut
+packaging = tools/host/packaging.gaut
+session = tools/host/session.gaut
+cases = tools/host/cases.gaut
+checks = tools/host/checks.gaut
+power = tools/host/power.gaut
+release = tools/host/release.gaut
+main = tools/host/main.gaut

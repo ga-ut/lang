@@ -1,0 +1,4 @@
+fn main() {
+  drop host.write(1, 0x47a00000, 8);
+  return 0;
+}

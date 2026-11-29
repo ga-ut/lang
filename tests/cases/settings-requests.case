@@ -1,0 +1,205 @@
+# A single setting, independent approval and sequenced retries.
+request	settings-owner	os/examples/settings/owner.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	2	0	0
+end-source
+emit
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	2	0	0
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot
+
+# An attached flash starts at version 1. Fresh writes always require the approver.
+flash	settings.flash
+request	settings-owner	os/examples/settings/owner.gaut
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	1	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	2	0	0
+end-source
+emit
+request	cell-approver	os/examples/counter/limit.gaut
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	7	2	0	0
+end-source
+emit
+begin	cell-propose
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	current	7	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	2	1	7	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	7	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	7	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	11	2	0	0
+end-source
+emit
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	1	0
+end-source
+emit
+request	settings-write	os/examples/settings/set_seven.gaut
+# Cut during a proposed replacement of seven with nine, after seven was acknowledged.
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	9	1	3	9
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+power-cut	5041010	-
+
+# A read and replay need no installed cells. A different value under the same ID rejects.
+request	settings-read	os/examples/settings/read.gaut
+request	settings-write	os/examples/settings/set_seven.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	8	2	0	0
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	7	2	0	0
+end-source
+emit
+request	settings-owner	os/examples/settings/owner.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	7	2	0	0
+end-source
+emit
+request	cell-approver	os/examples/counter/limit.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	2	7	1	3	7
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	1	7	2	0	0
+end-source
+emit
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	5	2	0	0
+end-source
+emit
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	3	7
+end-source
+emit
+request	settings-owner	os/examples/settings/owner.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	3	5	1	4	5
+end-source
+emit
+# A failing owner can mutate RAM but cannot publish it or consume the request ID.
+begin	settings-owner
+source	owner
+line	fn main() { store64(99, exchange.state()); return 1; }
+end-source
+emit
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	4	7	2	0	0
+end-source
+emit
+begin	settings-read
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	0	0	1	4	5
+end-source
+emit
+request	settings-owner	os/examples/settings/owner.gaut
+begin	settings-write
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	current	4	7	1	5	7
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	version=0x0000000000000002 value=0x0000000000000007\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+boot

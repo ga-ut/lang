@@ -1,0 +1,75 @@
+# All measured values fit in six decimal places (maximum image 262144 bytes).
+fn print_field(value, separator) {
+  memory places 48;
+  memory text 8;
+  let place = 1;
+  let count = 1;
+  let length = 0;
+  let digit = 0;
+  store64(place, places);
+  while eq(lt(value, mul(place, 10)), 0) {
+    place = mul(place, 10);
+    store64(place, add(places, mul(count, 8)));
+    count = add(count, 1);
+  }
+  while count {
+    count = sub(count, 1);
+    place = load64(add(places, mul(count, 8)));
+    digit = 0;
+    while eq(lt(value, place), 0) {
+      value = sub(value, place);
+      digit = add(digit, 1);
+    }
+    store8(add(48, digit), add(text, length));
+    length = add(length, 1);
+  }
+  store8(separator, add(text, length));
+  return host.write(1, text, add(length, 1));
+}
+
+fn report(image, size, mode) {
+  let used = 0;
+  let offset = 0;
+  let instruction = 0;
+  let pushes = 0;
+  let pops = 0;
+  while lt(offset, size) {
+    if load8(add(image, offset)) { used = add(offset, 1); }
+    offset = add(offset, 1);
+  }
+  offset = 0;
+  while lt(offset, size) {
+    instruction = load32(add(image, offset));
+    # AArch64 add/sub x20, x20, #8 move the evaluation-stack cursor.
+    pushes = add(pushes, eq(instruction, 0x91002294));
+    pops = add(pops, eq(instruction, 0xd1002294));
+    offset = add(offset, 4);
+  }
+  if lt(119, used) {
+    if eq(mode, 1) {
+      drop print_field(size, 9);
+      drop print_field(used, 9);
+      drop print_field(shr(sub(used, 120), 2), 9);
+    } else {
+      # Direct-expression lowering must beat both previous stack counts.
+      drop print_field(bitand(lt(pushes, 43), lt(pops, 46)), 9);
+    }
+    drop print_field(pushes, 9);
+    drop print_field(pops, 10);
+  }
+  return 0;
+}
+
+fn main() {
+  memory frame 262160;
+  let count = host.read(0, frame, 262160);
+  if bitand(lt(16, count), lt(count, 262161)) {
+    # Frame tag 1 requests the baseline TSV fields, tag 2 the stack verdict and counts.
+    let mode = load64(frame);
+    let size = sub(count, 16);
+    if bitand(bitor(eq(mode, 1), eq(mode, 2)), eq(bitand(size, 4095), 0)) {
+      drop report(add(frame, 16), size, mode);
+    }
+  }
+  return 0;
+}

@@ -1,0 +1,121 @@
+empty		Empty value
+space	 	Significant space
+newline	\n
+failed	gaut tools: 	Significant space
+file_error	file operation failed
+args_error	invalid command arguments
+path_error	path exceeds host limit
+overflow	data exceeds buffer capacity
+process_error	child process failed
+missing_tool	executable not found
+temp_prefix	/tmp/gaut-tools-
+path_env	PATH
+slash	/
+dot	.
+dash	-
+git	git
+modes	linux\t1 1 s L\ngaut-os\t2 1 s G\ngaut-child\t3 1 s -\ntest\t3 4 s -\ncell-owner\t3 7 s -\ncell-request\t3 8 s -\ncell-owner-v2\t3 9 s E\ncell-request-v2\t3 10 s E\ncell-approver\t3 11 s E\ncell-propose\t3 12 s E\ncell-apply\t3 13 s E\nsettings-owner\t3 16 s E\nsettings-write\t3 17 s E\nsettings-read\t3 18 s E\nshell\t3 14 l -\nfixed-point\t2 5 s G\nstore\t3 2 s -\nrun\t3 3 n -\nworkspace-test\t3 6 z -\nworkspace-fixed-point\t2 6 z -\nmacos\t4 1 s -\n
+request_max	request exceeds the 131072-byte limit
+units_max	a request needs between 1 and 64 source units
+store_file	a stored source must be one file
+name_limit	a stored name needs between 1 and 64 bytes
+unknown_mode	unknown build profile
+gaut_glob	*.gaut
+suffix	.gaut
+linux_adapter	gaut/adapters/linux/platform.gaut
+os_adapter	gaut/adapters/gaut-os/platform.gaut
+cell_adapter	gaut/adapters/common/cell.gaut
+verify_adapter	gaut/adapters/common/verification.gaut
+exchange_adapter	gaut/adapters/gaut-os/exchange.gaut
+platform	platform
+cell	cell
+verification	verification
+exchange	exchange
+qemu	qemu-system-aarch64
+machine	-machine
+virt	virt,virtualization=off
+flash_machine	virt,virtualization=off,pflash1=workspace-flash
+flash_binding	-device\nloader,addr=0x47808100,data=1,data-len=4\n
+flash_drive	-drive
+flash_file	if=none,id=workspace-flash,format=raw,cache=writethrough,file=
+board_args	-cpu\ncortex-a53\n-m\n128M\n-display\nnone\n-monitor\nnone\n-nic\nnone\n-no-reboot\n-kernel\n
+serial	-serial
+stdio	stdio
+debug_args	chardev:uart\n-S\n-gdb\nstdio\n-chardev\n
+debug_file	file,id=uart,path=
+debug_input	,input-path=
+image_env	GAUT_OS_IMAGE
+flash_env	GAUT_WORKSPACE_FLASH
+image	dist/gaut-os.img
+flash_error	invalid 64 MiB workspace flash
+ready	gaut-os: ready\n
+artifact_error	build channel returned a non-artifact payload
+macos	macos
+linux	linux
+os	gaut-os
+temp_suffix	.gaut-tmp-
+git_args	ls-files\n--cached\n--others\n--exclude-standard\n--deduplicate\n-z\n--\n*.gaut\n*.sh\n
+share_head	| Language | Files | Bytes | Share |\n| --- | ---: | ---: | ---: |\n
+gaut_row	| Gaut | 	Significant space
+shell_row	| Shell | 	Significant space
+column	 | 	Significant space
+row_end	% |\n
+resource_error	invalid host text resource
+request	request
+boot	boot
+requests_flag	--requests
+build	build
+share	source-share
+run	run
+child	gaut-child
+store	store
+shell	shell
+shell_flag	--shell
+child_one	os/examples/child1.gaut
+child_two	os/examples/child2.gaut
+opening	Gaut OS is compiling and running 	Significant space
+children	 child request(s).\n
+closing	Gaut OS shut down cleanly.\n
+usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
+terminal	/dev/tty
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\n
+case_error	regression failed
+case_directory	tests/cases/
+case_suffix	.case
+case_list	tests/cases/index
+begin_main	fn main()
+default_image	resident
+receipt_lines	fn target(current) { return %; }\nfn version(current) { return %; }\nfn payload() { return %; }\nfn status() { return %; }\nfn reply_version() { return %; }\nfn reply_value() { return %; }\n
+metrics_file	tests/fixtures/codegen-baseline/EXPECTED.tsv
+case_cmd	case
+idle_error	serial wait exceeded its CPU or shutdown bound
+idle_record	Idle QEMU CPU in centiseconds over two seconds: 	Significant space
+compiler_dir	gaut/compiler
+compiler_layout	compiler\nemitter\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
+work_test	workspace-test
+work_fixed	workspace-fixed-point
+unit_path	app.gaut
+tiny_source	fn main() { return 0; }\n
+unit_dir	units
+test_mode	test
+verify	verify
+qualify	qualify
+elf	dist/gaut.elf
+portable_fixture	tests/fixtures/host-names
+sample	sample
+default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready\ngaut-os: received 1\ngaut-os: child 1\ngaut-os: ready\ngaut-os: received 2\ngaut-os: child 2\ngaut-os: ready\nGaut OS shut down cleanly.\n
+native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+passed	 passed\n
+release_ok	Release verified across four profiles.\n
+case_arities	32322352112122243337221414112122443
+case_glob	*.case
+help	--help
+sums	dist/SHA256SUMS
+dist_prefix	dist/
+macos_compiler	dist/gaut
+linux_compiler	dist/gaut-linux
+native_project	gaut/native/gaut.project
+resident_project	gaut/gaut.project
+git_option	--git
+source_roots	gaut\nos\ntests\ntools\n
+shell_suffix	.sh

@@ -1,29 +1,217 @@
-Gaut current verification
-Date: 2026-08-22
+Gaut verification
+2026-11-29
 
-Retained source and artifacts:
-- gaut/compiler/, 7 source units, 2,348 lines, 69,113 bytes
-- gaut/adapters/gaut-os/platform.gaut, 323 lines, 7,276 bytes, SHA-256:
-  7122a0e92e3e4764e7892161b619c3bfb9b0e24131be97701b16eaba027f057d
-- gaut/adapters/common/verification.gaut, 23 lines, 453 bytes, SHA-256:
-  3d5687f883c91dff5781647c33323c2e8a5209a1e0c2de5005c11f10636f9e1c
-- profile 2 compiler request, 9 source units, 77,085 bytes, SHA-256:
-  0a761b4699f051b00087a713cc753608c0ba362bb164193d244895e0d9918aca
-- os/examples/child1.gaut, 792 bytes, SHA-256:
-  beae4a0687c8ab9bee67409e7f90d9784ab1b98a774ced2085a318c245e261fa
-- os/examples/child2.gaut, 793 bytes, SHA-256:
-  7ce5d3e709a92b413720d0070f9b00380406c7da060fa7d1aaefa6ffea0a6193
-- dist/gaut.elf, 69,632-byte static AArch64 Linux bootstrap compiler
-- hosted compiler SHA-256:
-  514fc3abcdd4949a7f22c7e02c57f12e70f5a9b32e98ba22de8eaf9715151883
-- dist/gaut-os.img, 77,824-byte raw AArch64 resident compiler
-- freestanding compiler SHA-256:
-  bd95f3deaab94b228ed14a050df0f2db003127b007dd31aa27d3163dbb872a27
+Durable settings release (2026-11-29)
+
+1. The preceding retained Gaut OS compiler built its updated freestanding
+   sources over serial on a networkless AArch64 machine. Booting each result
+   to produce its successor yielded three identical 131072-byte images.
+   SHA-256 88ac630eb713a70bff384e4a1d35fd84deb4e24cf492f6133b42c8a0dbafa996.
+   The last generation also built the retained 102400-byte framed Linux
+   compiler. The native macOS and Linux compilers reproduced their installed
+   binaries. All four hashes passed dist/SHA256SUMS.
+2. Apple Silicon macOS 26.5.2 (QEMU 11.1.0) and networkless AArch64 Linux
+   6.12.115 (QEMU 10.0.0) each passed all 29 cases and reproduced the four
+   release artifacts. Shell execution was denied on macOS and the Linux
+   root contained no shell. Both serial-idle checks measured zero CPU
+   centiseconds over two seconds before successful wake-up.
+3. Each host stopped the release guest at five flash access points and killed
+   the paused emulator (exit 137). Each recovery reopened the same backing
+   file. With the shipped owner, cutting power while replacing acknowledged
+   value 7 with 9 restored value 7 at version 2. The first incomplete write
+   recovered the initial value. During sector reuse, a partial body and a
+   complete body awaiting its marker both recovered the previous receipt.
+   The separately stored source remained executable.
+4. Losing the reply after committing request 3 recovered its count of 3,
+   sum of 14 and version 4. Two identical retries before reinstalling the
+   cells returned the same receipt, 314. The next new request produced
+   count 4, sum 15 and version 5. An older ID and a changed payload under
+   the latest ID were rejected. All recovery boots shut down through PSCI
+   and their emulators exited zero. No Gaut QEMU process remained.
+5. The documented boot --requests commands wrote and read value 7 across
+   two boots on both native hosts. A separate read-only flash check rejected
+   the replacement value 9 and preserved value 7 at version 2. Retrying
+   that ID with write access committed value 9 at version 3.
+
+Project manifest release (2026-11-29)
+
+  dist/gaut          135569 bytes   Native Apple Silicon compiler
+  dist/gaut-linux    118784 bytes   Static AArch64 Linux compiler
+  dist/gaut.elf      102400 bytes   Static AArch64 framed-input compiler
+  dist/gaut-os.img   122880 bytes   Freestanding resident compiler
+
+1. The preceding macOS compiler built the current sources using the eight
+   original flat lists, with only their paths rebased. All eight results matched
+   both the corresponding project build and the old entry point with its source
+   target pinned. The macOS compiler then rebuilt itself through two following
+   byte-identical generations. Its Mach-O passed strict signature verification.
+2. The native verifier on Apple Silicon macOS 26.5.2 and in a networkless
+   AArch64 Linux 6.12.115 guest passed all 27 cases. Each host reproduced
+   all four retained artifacts from project files. The comparison fixture
+   selected different implementations on four targets, skipped an inactive
+   missing file and preserved an existing output after a rejected build.
+   The macOS verifier ran with shell execution denied and only QEMU on PATH.
+   The Linux root filesystem contained Gaut, the repository and QEMU with
+   its libraries. A second Linux guest with no shell or loader ran a project
+   from its current directory, returned 42 and rebuilt its installed compiler.
+3. The retained Gaut OS compiler received its named sources over serial in
+   networkless QEMU. Booting each result as the compiler for the following
+   build produced three successive 122880-byte copies of dist/gaut-os.img. The
+   last one also compiled the native Linux sources to the exact dist/gaut-linux.
+   The framed Linux and freestanding releases matched their preceding digests.
+4. Both full suites verified child arena boundaries, source and test recovery,
+   and the serial transcript. Each delayed-input check measured zero CPU
+   centiseconds over two seconds and then woke. Guests requested shutdown,
+   the emulators exited zero and no Gaut QEMU process remained.
+5. Separate native checks covered execution outside the checkout, CRLF, paths
+   with spaces, project diagnostics, the 16 KiB boundary and source selection
+   through a legacy path with a different output target. Both local source
+   inventories counted 103 Gaut files (236898 bytes) and zero Shell files.
+   The four release hashes are recorded in dist/SHA256SUMS.
+
+Earlier release records
+
+Standalone native compilers (f08dcb3, 2026-11-29)
+
+  dist/gaut          135569 bytes   Native Apple Silicon compiler
+  dist/gaut-linux    110592 bytes   Static AArch64 Linux compiler
+  dist/gaut.elf      102400 bytes   Static AArch64 framed-input compiler
+  dist/gaut-os.img   122880 bytes   Freestanding resident compiler
+
+dist/SHA256SUMS contains the four SHA-256 digests. The Gaut verifier on each
+host reproduced all four artifacts byte for byte. An independent SHA-256
+check matched every entry.
+
+1. Apple Silicon macOS 26.5.2 ran the complete release check in an isolated
+   copy of the tracked tree. PATH contained only QEMU 11.1.0. The execution
+   sandbox denied shell interpreters, codesign, Git and host file utilities.
+   Control executions of /bin/sh and /usr/bin/codesign were denied. All 26
+   cases passed. Outside the checkout, a standalone Gaut compiler built and
+   ran a program returning 42 with an empty PATH. Its Mach-O passed Apple's
+   strict signature verification. Argument and environment forwarding, eight
+   concurrent builds, and preservation of an output on rejection also passed.
+2. A networkless AArch64 Linux 6.12.115 guest booted a Gaut init with the
+   native compiler, its sources and a test program. Its root filesystem had
+   no shell or dynamic loader. The program returned 42 and the rebuilt Linux
+   compiler matched the installed executable byte for byte. A second root
+   filesystem included QEMU 10.0.0 and its libraries for the reference-machine
+   checks. The Linux Gaut verifier passed all 26 cases without a shell. Both
+   Linux guests requested powerdown and their emulators exited zero.
+3. The retained Gaut OS compiler rebuilt gaut/resident.units over serial.
+   Booting each generated image as the next compiler reproduced the same
+   122880 bytes for three generations. In a separate boot, plain terminal
+   input stored all twelve units. The build command exported the release image
+   byte for byte. Two selfhost commands produced the guest's passing verdict.
+   Gaut OS also compiled the standalone Linux compiler directly from its
+   fourteen named units and reproduced dist/gaut-linux exactly.
+4. The release checks built the same two-unit fixture on all four profiles.
+   Both high-memory children returned in one boot. The guest recovered from
+   invalid code, replaced and restored named sources, and judged pass, fail
+   and pass in a single boot. The delayed serial test measured zero CPU
+   centiseconds over two seconds on both hosts and then woke successfully.
+   The reference guests shut down themselves. No Gaut QEMU process remained.
+5. Both native compilers ran the maintained file-copy program. On macOS,
+   copies of 0, 1 and 65536 bytes succeeded and a 65537-byte input preserved
+   the existing destination. The source-share and Git inventory both counted
+   103 Gaut files (230380 bytes) and zero Shell files. The native compilers
+   and Gaut repository programs replaced gaut-host and the 32 Shell scripts.
+
+Native host migration (2026-11-29)
+1. The resident compiler built the macOS host tool. The tool rebuilt and
+   ad-hoc signed itself. Both executables were byte-identical.
+2. All seventeen original request modes produced byte-identical frames in
+   the POSIX and Gaut tools. Nested modules, paths with spaces and ignored
+   AppleDouble files also matched.
+3. The two source-share commands agreed. A separate Git fixture verified
+   paths containing tabs and newlines, a deleted tracked file and a symlink.
+4. A controlling terminal received the ready marker, ran help and exited
+   cleanly. A missing preload and an overlong input line exited with failure.
+5. The POSIX release verifier passed its 25 regressions on this Mac as well.
+6. A clean sparse checkout of 1e94980 physically excluded all 32 .sh files.
+   On macOS 26.5.2 and QEMU 11.1.0, dist/gaut-host verify checked the three
+   SHA-256 entries, reproduced all three artifacts byte-for-byte, built the
+   same two-unit program on all four profiles and passed all 25 cases. The
+   default boot returned from both high-memory children. Immediate, stored
+   and rebooted-workspace fixed points passed inside the networkless guest.
+7. The delayed serial input test measured 0.00 CPU seconds over two seconds,
+   woke the guest, checked its transcript and exited zero. The checkout
+   remained clean and no qemu-system-aarch64 process remained after the suite.
+8. A modified guest verdict and an empty case both failed. The full checkout
+   measured 193724 Gaut bytes (68.8%) and 87724 Shell bytes (31.2%).
+   The sparse checkout counted only the physically present Gaut sources.
+
+Gaut port of host code-generation checks (2026-11-28)
+1. Both original shell entry points passed before and after the port. Gaut
+   measured the four actual ELF artifacts and reproduced the expected table.
+   Changing the constant fixture's expected used length from 188 to 189 in
+   an isolated copy made the public test fail with the measured value 188.
+2. Gaut accepted 42 pushes and 45 pops. Reaching either old limit (43 pushes
+   or 46 pops) failed the reduction check. A separate compiled fixture with
+   101 of each failed the public direct-expression test. Additional reports
+   covered a partial final instruction word and a 262144-byte image.
+3. The shared host serial writer reproduced all 17 public request modes byte
+   for byte. Release verification rebuilt both retained artifacts, confirmed
+   the guest-judged fixed points, and passed 25 tests across all three build
+   profiles. QEMU exited zero and no emulator remained.
+
+Three-cell approval and Gaut shell (2026-11-28)
+1. The preceding retained OS rejected approval and shell requests. The final
+   OS runs a requester, owner and independent approver in three EL0 arenas.
+   The counter accepted 7, rejected 11, then accepted 5 and returned 12.
+2. A wrong value, stale owner or version, or replay could not apply another
+   update. A policy replacement revoked its pending approval. An invalid
+   decision retired the approver. The next direct request was denied until a
+   new policy was installed. The old wire format also went through the policy.
+3. The shell loaded and ran a 64-byte name, accepted CRLF, ran a native
+   workspace test and recovered from invalid commands and unknown names.
+   A live terminal ran work, waited for another line, ran test once, and
+   shut down on exit while stdin was still open. Batch EOF also shut down.
+4. The guest executed 128 pending forward calls, rejected the 129th and ran
+   a following valid program. Both retained artifacts were reproduced from
+   source. The release verification passed all 25 test scripts and all three
+   build profiles, including the guest-judged immediate and stored fixed points.
+   The emulator exited zero after guest shutdown. No QEMU process remained.
+
+Cell lifetime and serial framing (2026-11-28):
+1. The previous compiler rejected the version 2 requests. Commands 9 and 10
+   now reserve the exchange record and two private state words before ordinary
+   fixed storage. An owner receiving 7 then 5 returns 7 then 12. After
+   replacement the old handle is rejected and the next 5 returns 5.
+2. Mixed-version senders and owners work in both directions. A separate
+   module can declare all 917456 remaining bytes and write both ends. One
+   extra byte rejects, followed by a passing exchange. The public counter
+   client prints 0x0000000000000001 then 0x0000000000000002 in one boot.
+3. Short complete frames diagnose and recover before a good request. Lengths
+   one byte beyond capacity and the full unsigned word diagnose and shut
+   down. A read with capacity 15 preserves the destination and the following
+   exact-size read into an unaligned byte buffer returns all 17 bytes.
+4. tools/verify-release.sh reproduced both dist artifacts byte for byte,
+   checked the same source on all three profiles and passed all 23 test
+   scripts, including the guest-judged fixed points. During the two-second
+   serial wait QEMU CPU time held at 0.05 seconds and the next request woke
+   the guest. QEMU exited zero after guest shutdown. No emulator remained.
+
+Bounded cell exchange proof (2026-11-19):
+1. the previous retained OS rejected the new serial commands; the final OS
+   compiles and installs the owner and sender from ordinary profile-3 sources
+2. tests/cell-exchange.sh runs both cells at EL0. The owner adds 7 and 5 in
+   its private memory. The sender verifies replies 7 at version 2 and 12 at
+   version 3, with an exact replay and a different stale request in between
+3. after owner replacement, the old handle with the correct initial version
+   is rejected. The first accepted update in the new generation returns 3
+4. invalid replacement source preserves the installed owner. A failed sender
+   reply check preserves its accepted update. A failing owner is retired and
+   a fresh owner returns a full-width all-ones payload successfully
+5. all 22 test scripts passed, including the immediate, stored and rebooted
+   workspace fixed-point checks. Identical native-test/success.gaut source
+   produced 4096-byte images for profiles 1 and 2 and passed in profile 3
+6. os/run.sh matched the two-child serial transcript and exited zero after
+   guest shutdown. Both retained files match dist/SHA256SUMS
 
 Self-host proof:
-1. the retained Gaut OS compiler built the nine-unit profile 2 request as the
+1. the retained Gaut OS compiler built the eleven-unit profile 2 request as the
    first following generation inside its ordinary output buffer
-2. Gaut copied that 77,824-byte generation to the fixed generation arena and
+2. Gaut copied that 106,496-byte generation to the fixed generation arena and
    transferred control to it through the existing `call_image` effect
 3. the generated compiler received the same checked source request over PL011,
    built the second following generation, and retained both image sizes and
@@ -40,11 +228,11 @@ gaut-os: ready
 6. `tests/self-host-qemu.sh` only framed the two source requests, booted QEMU,
    and observed that result; it contains no `cmp`, `shasum`, or artifact
    extraction that decides fixed-point success
-7. the retained freestanding compiler is 77,824 bytes with SHA-256:
-   bd95f3deaab94b228ed14a050df0f2db003127b007dd31aa27d3163dbb872a27
-8. the same compiler emitted the retained profile 1 static ELF at 69,632 bytes
+7. the retained freestanding compiler is 106,496 bytes with SHA-256:
+   5b05eb6ea19a75a19081c111c996e94f32f3d2e710320be8a8aac7213a15f8e3
+8. the same compiler emitted the retained profile 1 static ELF at 90,112 bytes
    with SHA-256:
-   514fc3abcdd4949a7f22c7e02c57f12e70f5a9b32e98ba22de8eaf9715151883
+   96f50752815437590ab19c023fd460f1096deb653ec6d0051f258afd0c055234
 9. this fixed-point path used QEMU and Gaut OS without a Linux guest or foreign
    compiler
 
@@ -59,7 +247,7 @@ Gaut image-comparison proof:
    function used by the compiler fixed-point path
 
 Build-profile parity proof:
-1. the identical `gaut/examples/return42.gaut` source was framed through every
+1. the identical `tests/fixtures/native-test/success.gaut` source was framed through every
    supported profile after the compiler change
 2. profiles 1 and 2 each emitted a 4,096-byte artifact from the retained Gaut
    OS compiler
@@ -107,13 +295,13 @@ gaut-os: ready
    or decide any child test result
 
 Platform module proof:
-1. the compiler effect inventory contains `call_image` and no
+1. the compiler effect inventory contains `call_image`, `enter_image`, and no
    `platform.run`, `platform.fixed_point`, or `platform.ready`
-2. profiles 1 and 2 add ordinary externally named `platform` and
+2. profiles 1 and 2 add ordinary externally named `platform`, `cell`, and
    `verification` source units; profile 3 adds none
 3. the QEMU adapter writes its ready message in Gaut with ordered PL011 memory
    operations and implements both child run and compiler handoff as Gaut
-   wrappers around `call_image`
+   wrappers around `enter_image` and `call_image`, respectively
 4. a profile 3 fixture supplied its own zero-argument `platform.run()`, printed
    `platform module ok`, received a Gaut-native passed verdict, returned to
    ready, and shut down cleanly
@@ -156,8 +344,8 @@ gaut-os: ready
 gaut-os: child 2
 gaut-os: ready
 
-6. ten fixed 32768-byte slots stayed inside supervisor-owned memory; no
-   allocator, disk image, or extra parser was introduced
+6. the final catalog keeps only bounded metadata in supervisor RAM and reloads
+   the selected source payload without an allocator or extra parser
 7. the zero terminator shut QEMU down with status zero and no residual process
 
 Gaut-native source workspace proof:
@@ -169,13 +357,14 @@ Gaut-native source workspace proof:
 3. profile 3 rebuilt both stored modules through the ordinary command 1 parser,
    observed the initial helper result as `test failed`, replaced the same
    `helper` slot, and observed `test passed` in the same boot
-4. the seven compiler units plus `platform` and `verification` were stored once;
+4. the eight compiler units plus `platform`, `cell`, and `verification` were
+   stored once;
    the following two workspace fixed-point requests were 24 bytes each and
    carried no source bytes
 5. the generated compiler reused the resident inventory after control transfer,
    built the following generation, and Gaut reported `test passed`
-6. both following freestanding generations were 77,824 bytes with SHA-256
-   `bd95f3deaab94b228ed14a050df0f2db003127b007dd31aa27d3163dbb872a27`
+6. both following freestanding generations matched inside the guest. A separate
+   rebuild of the same eleven source units reproduced the retained OS image.
 7. command 6 itself added no Gaut keyword, type, global, parser, compiler path,
    allocator, or host-side image comparison
 
@@ -183,8 +372,8 @@ Persistent workspace proof:
 1. the RED test stored `helper` and `app`, shut QEMU down, booted the same
    retained compiler again, and reached the ordinary invalid-source path because
    no workspace record survived
-2. profile `2` now maps the ten RAM slots to ten 256 KiB sectors beginning at
-   the second QEMU CFI bank address `0x04000000`
+2. profile `2` maps each physical 32768-byte record to one 256 KiB sector
+   beginning at the second QEMU CFI bank address `0x04000000`
 3. Gaut writes each exact 32768-byte slot payload and FNV-1a checksum before
    committing its versioned 4096-byte header block
 4. a following boot restored both modules and command 6 reported `test passed`;
@@ -193,29 +382,184 @@ Persistent workspace proof:
    checksum-mismatch path; separately invalidating the first physical slot
    header also caused Gaut to ignore that slot and reach the ordinary
    missing-module compiler rejection without a host storage decision
-6. the nine compiler, platform, and verification units were stored before
+6. the eleven compiler, platform, cell, and verification units were stored before
    shutdown; after reboot, two 24-byte workspace requests reached the
-   Gaut-native 77824-byte compiler fixed point without source retransmission
+   Gaut-native compiler fixed point without source retransmission
 7. `os/boot.sh` only creates and attaches the 64 MiB backing file and transports
    the serial stream; QEMU shut down with status zero and no process remained
+
+Flash-backed source catalog proof:
+1. the RED retained compiler stored ten named sources and rejected the eleventh
+   through the ordinary `gaut: invalid source` recovery path
+2. the supervisor now reserves 8192 RAM bytes for 64 fixed 112-byte catalog
+   entries instead of 327680 bytes for ten resident payloads, freeing 319488
+   bytes without dynamic allocation
+3. each entry records occupied state, name and source lengths, physical record
+   index, format version, checksum, and up to 64 name bytes; one existing output
+   region is reused as the 32768-byte transfer scratch area
+4. eleven stored modules survived shutdown and rebuilt as one ordinary command
+   1 request after reboot; Gaut OS executed it and reported `test passed`
+5. replacing the eleventh physical record produced `test failed`, restoring the
+   original record produced a following `test passed`, and the physical order
+   remained deterministic
+6. changing the eleventh record header index or one payload byte caused Gaut to
+   exclude that record at the next boot and reach the canonical missing-module
+   compiler rejection path
+7. the catalog gate preserved the then-current generated-program baselines;
+   later unreachable-function removal intentionally reduced them
+8. the following two freestanding generations were byte-identical at 86,016
+   bytes with SHA-256
+   `7cbd25a2e60cbfac3abb7ff939df6dc6607f6ef330b07f1a7c59f0d37a5f5408`;
+   the hosted compiler is 77,824 bytes with SHA-256
+   `b671c8cfbae894383d03460fa1d88cd12d4aa9eee6222b5ea7f49e322fdcab7d`
+9. every retained test passed with the final artifacts, QEMU exited with status
+   zero, and no Gaut QEMU process remained
 
 Performance and capacity baseline proof:
 1. four retained-compiler Linux builds recorded padded and used image bytes,
    AArch64 instruction words, and evaluation-stack push and pop operations
-2. the constant, binary, call, and memory fixtures emitted 198, 208, 210, and
-   218 instruction words and 41, 43, 43, and 47 total stack movements
+2. after unreachable-function removal, the constant, binary, call, and memory
+   fixtures emit 17, 27, 29, and 37 instruction words and 2, 4, 4, and 8 total
+   stack movements
 3. request framing accepted exactly 131072 bytes and 64 units, then rejected
    one more byte and a 65th unit with explicit diagnostics
-4. one QEMU boot accepted 256 functions, 512 program local slots, 917504 fixed
-   bytes, and generated code below the 262144-byte rounded-image boundary
-5. the same boot rejected 257 functions, a 513th program local slot, 917505
+4. one QEMU boot accepted 256 functions, a 512-slot active call chain, 917504
+   fixed bytes, and generated code below the 262144-byte rounded-image boundary
+5. the same boot rejected 257 functions, a 513-slot active call chain, 917505
    fixed bytes, and the 5040th retained nested-expression statement beyond the
    output boundary
 6. every guest-side rejection recovered through the existing compiler path; a
    final ordinary Gaut test passed, QEMU shut down with status zero, and no Gaut
    QEMU process remained
-7. these records added no syntax, primitive, effect, type, optimizer, foreign
-   compiler, or host timing dependency
+7. these records added no syntax, primitive, effect, type, foreign compiler, or
+   host timing dependency
+
+Unreachable-function removal proof:
+1. the RED fixture inserted one unused function between a caller and its forward
+   cross-module callee; the retained compiler produced a different Linux ELF
+2. every function is still parsed, calls are resolved, cycles are rejected, and
+   local slots are checked before reachability can change the output
+3. a bounded queue over the existing call graph marks `main` and its transitive
+   callees; a 256-function backward-defined chain reaches the exact table limit
+4. reachable function regions compact forward in source order; internal relative
+   branches move unchanged, while entry and immediate user-call branches are
+   patched from old to new function starts
+5. clean and dead-source Linux images are byte-identical for forward and
+   backward cross-module calls; the moved backward callee executes `while` and
+   `if` control flow and both directions report `test passed` under profile 3
+6. an unresolved call and a call cycle inside unreachable functions each emit
+   the canonical diagnostic, recover to ready, and allow a following pass
+7. each small Linux fixture lost exactly 724 used bytes and 181 instructions;
+   the constant fixture now uses 188 bytes and 17 instructions
+8. final programs carry no reachability data, runtime dispatch, allocator,
+   release operation, new syntax, type, primitive, effect, or alternate lowering
+9. the following two freestanding generations were byte-identical at 86,016
+   bytes with SHA-256
+   `7cbd25a2e60cbfac3abb7ff939df6dc6607f6ef330b07f1a7c59f0d37a5f5408`;
+   the hosted compiler is 77,824 bytes with SHA-256
+   `b671c8cfbae894383d03460fa1d88cd12d4aa9eee6222b5ea7f49e322fdcab7d`
+10. every retained test passed, both retained profiles rebuilt exactly, QEMU
+    exited with status zero, and no Gaut QEMU process remained
+
+Staged reachable-emission proof:
+1. the retained pre-change compiler rejected a valid 105890-byte, two-module
+   source whose two functions included a 5040-statement unreachable body
+2. the compiler runs the same parser twice: complete analysis records function
+   sizes, those sizes determine reachable layout, and the final pass writes bytes
+3. unresolved calls, arity mismatches, cycles, local capacity, and every dead
+   function body are checked before reachability can affect emission
+4. the large unreachable fixture emits a 4096-byte Linux image byte-identical
+   to the 24-byte clean `main` fixture
+5. a 105845-byte fixture with 5039 reachable statements still compiles and
+   passes, while a 105866-byte fixture with 5040 reachable statements rejects
+6. the rejection restarts the resident compiler, a following ordinary test
+   passes, the zero terminator shuts QEMU down, and no process remains
+7. the final pass must end at the exact instruction boundary calculated from
+   analysis sizes; a future phase-dependent lowering mismatch therefore rejects
+8. final local instructions include graph-assigned fixed bases known before
+   emission during the write pass; generated-program bytes and runtime cost do
+   not move
+9. the following two freestanding generations are byte-identical at 86016 bytes
+   with SHA-256
+   `b46a87c2944d520bb1727b6feb309cd68bfb3b31281989b2bd495d92bc8b7e95`
+10. the retained hosted compiler is 77824 bytes with SHA-256
+   `cf6034de0f0395d7a5352050fdd8b1339145502a22ff4fce26f46254856517ba`
+11. every retained test passed with the final compiler candidate, including
+    fixed-point, persistent workspace, catalog corruption, source replacement,
+    profile parity, build rejection, capacity, and recovery checks
+12. this gate added no syntax, type, primitive, effect, module artifact, cache,
+    second parser, hidden allocation, runtime dispatch, or host-owned verdict
+
+Uniform cell lifecycle v0a proof:
+1. the RED fixture failed before profiles supplied a `cell` module
+2. the common module uses caller-supplied fixed 32-byte records for occupied
+   state, generation, state version, and image address
+3. install, resolve, initial version, version advancement, remove, same-slot
+   reuse, 56-bit generation wrap, neighboring-slot preservation, invalid-slot
+   rejection, and stale handle rejection all passed in one generated Gaut image
+4. the QEMU `platform.run` adapter installed and resolved slot zero around the
+   existing `call_image` effect, then removed it after every child return
+5. one resident boot judged success, failure, and success again, proving the
+   production run path reused the slot without retaining occupied state
+6. the lifecycle runs only at child entry and return; generated child code and
+   all four instruction/stack baselines remained unchanged
+7. the following two freestanding generations were byte-identical at 90112
+   bytes with SHA-256
+   `e89c58a3e8d98a905cf2c1db399488e3f7a7d454c29d67aba8b7ecdee38ab75f`
+8. the hosted compiler remained 77824 bytes with SHA-256
+   `cf6034de0f0395d7a5352050fdd8b1339145502a22ff4fce26f46254856517ba`
+9. all 20 retained tests passed with the final candidate, including capacity,
+   fixed-point, persistent workspace, catalog corruption, recovery, and staged
+   emission boundaries
+10. this gate added no syntax, type, primitive, effect, parser path, allocator,
+    hidden runtime, trusted program class, or host-owned verdict
+11. deliberate cross-cell writes remain uncontained and are the next RED gate;
+    lifecycle v0a does not claim MMU or malicious-child isolation
+
+Uniform cell enforcement v0b proof:
+1. the retained lifecycle compiler accepted a deliberate cross-cell write and
+   reported test passed, establishing RED against the required failed verdict
+2. the QEMU platform now builds stage-1 tables in Gaut, supplies output bounds,
+   and installs selected data/code mappings before the enter_image CPU effect
+3. EL0 loads/stores cannot access another slot, devices, translation tables,
+   vectors, or the privileged continuation; code is read-only and data is NX
+4. fourteen access/control-flow probes each report test failed, followed by a
+   maximum-fixed-memory passing program in the same boot
+5. an EL1 Gaut harness checks that the target slot retains its exact value after
+   a fault, then runs a real compiled child in the second physical slot
+6. a separate RED showed previous-owner bytes surviving reuse; installation
+   now clears the selected arena, and compilation clears unused executable
+   bytes. The harness verifies both clear operations and the subsequent run
+7. zero-length output at the data endpoint succeeds; invalid output pointers
+   and overflowing lengths fail before any device output
+8. the protected exception stack is outside both user arenas. A child may
+   write the top of its own arena without changing the supervisor continuation
+9. all 21 test scripts pass. Existing test assertions/transcripts are unchanged;
+   one replacement fixture and three OS examples replace direct UART access
+   with host.write. Both maximum-sized child declarations are retained exactly
+10. the following two compiler generations are byte-identical at 98304 bytes;
+    Gaut independently judges the two-generation fixed point in QEMU, including
+    the stored and rebooted compiler-workspace paths
+11. the hosted compiler is 86016 bytes. Both retained checksums verify, and the
+    identical return42 source builds through profiles 1/2 and runs through 3
+12. the retained os/run.sh emits the original two-child transcript and exits
+    zero. After a protected child, CPU time stays at 0:00.04 over two idle
+    seconds; delayed invalid input recovers, a following child runs, and the
+    guest requests clean shutdown with no surviving emulator
+13. an explicit nonzero child host.exit still shuts down the guest before a
+    following queued request, preserving the existing platform contract
+14. grammar, types and primitive inventory are unchanged. One hardware effect
+    was added; MPU/software fallback and preemptive scheduling remain absent
+
+Build-adapter framing proof:
+1. the RED adapter accepted the canonical 21-byte `gaut: invalid source`
+   diagnostic between ready markers, returned success, and copied it as an ELF
+2. `os/build.sh` now accepts only a nonempty, at-most-262144-byte payload aligned
+   to the documented 4096-byte artifact frame
+3. the same invalid source returns failure and leaves no output, while a valid
+   Linux source still produces a 4096-byte ELF with the expected magic
+4. this check validates transport framing only; Gaut remains the source-validity
+   authority and the shell does not parse or reinterpret the diagnostic
 
 Direct expression lowering proof:
 1. the RED candidate retained the previous binary baseline of 43 pushes and 46
@@ -259,6 +603,31 @@ Lowercase hexadecimal literal proof:
    an 8192-byte Gaut OS image, and a Gaut-native profile 3 passing verdict
 10. every retained test passed with the final artifacts, QEMU exited with
     status zero, and no Gaut QEMU process remained
+
+Local-slot lifetime reuse proof:
+1. the RED compiler rejected three mutually non-overlapping 200-local functions
+   because their monotonically assigned total exceeded 512 slots
+2. functions now emit relative local offsets; after resolving calls, the same
+   acyclic graph rejection pass computes topological activation depths
+3. each depth owns the largest local range needed by any function at that depth;
+   same-depth functions reuse it, while every call edge moves to a disjoint range
+4. the 600-local sibling program passed using 200 physical slots, and a caller
+   retained all 256 locals across a 256-local child at the exact 512-slot boundary
+5. a child with one further active local was rejected at 513 slots, an explicit
+   call cycle remained rejected, and a following ordinary test passed in one boot
+6. generated local instructions are patched once after allocation; the four
+   instruction and evaluation-stack baselines did not move and runtime gained no
+   allocator, release, branch, call, keyword, type, primitive, or effect
+7. the previous retained compiler built a 77824-byte bridge with SHA-256
+   `ad1bb4b0eb41a02d357d64f6eb4102f4f4160ea94d8a1b2fa74cfb1fc33ab70b`;
+   that bridge applied the new allocation while compiling the following image
+8. the following two freestanding generations were byte-identical at 77824 bytes
+   with SHA-256
+   `98ae383a5c1821cad45f1185f88bed1d3f0dde0bc4f21fb41789d4ce0c2a6c3d`
+9. the retained hosted ELF is 73728 bytes with SHA-256
+   `16edf5d4af61ff900f02d00ccc4fe99d69eed801e6cf3100bc90c5a0d68fc614`
+10. every retained test passed with the final artifacts, QEMU exited with status
+    zero, and no Gaut QEMU process remained
 
 Resident execution proof:
 1. profile 2 initialized the compiler arena at 0x47f00000 and read exact
@@ -332,18 +701,26 @@ Machine:
 Boundary:
 - the guest contains no Linux, libc, dynamic loader, Python, C, Rust, LLVM,
   assembler, linker, or foreign runtime
-- the host shell only frames and streams exact requests and QEMU emulates the
-  machine
-- compiler and child ordinary Gaut memory are separated, but there is no MMU
-  or malicious-child fault containment
-- ten named source slots persist across requests, compile rejection, and clean
-  machine shutdown when `os/boot.sh` attaches the explicit workspace flash
+- the Gaut host tool frames and streams requests. QEMU emulates the machine
+- the AArch64 MMU separates EL0 child data/code from other cells and the EL1
+  supervisor; access faults return through a protected exception stack
+- up to 64 named source records persist across requests, compile rejection, and
+  clean machine shutdown while only bounded catalog metadata remains in RAM
 - the retained launcher supplies a bounded serial stream, while the resident
   host.read path can wait for delayed input without consuming a host CPU core
-- complete invalid Gaut source requests recover to ready, but malformed lengths
-  and child hardware faults do not yet recover
+- complete invalid Gaut source requests and child access faults recover to
+  ready. Short complete frames recover. Oversized headers end the session.
+  Partial in-range input waits for more bytes. An infinite loop can monopolize
+  execution, and explicit host.exit still requests machine shutdown
 - Gaut OS judges child tests, stored multi-unit workspaces, and compiler
   fixed-point equality; the workspace path stores source once and reuses the
   inventory across generated compiler handoff
-- the next verified gate reuses non-overlapping local slots without changing
-  Gaut source in docs/ROADMAP.md
+- all source is completely validated before the same parser lays out and writes
+  only functions reachable from `main`; unreachable source consumes no output
+  workspace and adds no retained artifact
+- fixed-slot install, generation invalidation, state versioning, remove, and
+  same-slot reuse are verified through the ordinary `cell` module
+- deliberate cross-cell loads/stores, writes to code or privileged metadata,
+  and execution from data are rejected; two cells exchange one word through
+  private bounded records
+- MPU/software enforcement for machines without this MMU remains unimplemented

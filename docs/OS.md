@@ -7,7 +7,7 @@
 - entry privilege: EL1 from QEMU direct-kernel boot
 - RAM: 128 MiB beginning at `0x40000000`
 - console: PL011 UART at `0x09000000`
-- build input: checked request records over the PL011 serial channel
+- build input: command lines, multiline source, and checked binary requests over PL011
 - network device: absent
 - persistent workspace: optional 64 MiB backing file on the second CFI flash
   bank beginning at `0x04000000`
@@ -18,7 +18,7 @@ QEMU is a replaceable hardware model, not part of Gaut semantics.
 ## Current compile-and-run flow
 
 `dist/gaut-os.img` is the readable Gaut compiler built with external profile
-`2`. `os/run.sh` sends consecutive profile `3` child requests through PL011
+`2`. The repository batch runner sends consecutive profile `3` child requests through PL011
 serial input and terminates the bounded session with sixteen zero bytes. Each
 request contains its profile ID, remaining payload length, command ID, and
 command payload. An immediate build payload contains the source-unit count and
@@ -28,13 +28,14 @@ low-power receiver exactly how many additional bytes to read.
 
 The resident compiler:
 
-1. clears its RAM source table and restores valid persistent slots;
+1. clears its bounded RAM catalog and scans valid persistent records into it;
 2. emits `gaut-os: ready`;
 3. receives one complete serial request into its fixed source region;
 4. reports the received request number;
 5. parses Gaut and emits a raw AArch64 child image into its output region;
 6. calls the Gaut module function `platform.run(address)`, whose QEMU adapter
-   wraps the lower `call_image(address)` operation;
+   installs and resolves one fixed cell record around the lower
+   `enter_image(address, tables)` operation, then removes it after return or fault;
 7. restores its own runtime and repeats from the ready marker; and
 8. on the zero terminator, requests
    machine shutdown through PSCI `SYSTEM_OFF`.
@@ -61,10 +62,14 @@ gaut-os: ready
 The guest path contains no Linux, libc, dynamic loader, Python, C, Rust, LLVM,
 assembler, linker, or foreign runtime.
 
-`os/build.sh` sends a profile `1` or `2` compiler request to the resident Gaut
+The repository build command sends a profile `1` or `2` compiler request to the resident Gaut
 compiler and retains the artifact framed between its two ready markers. This
 lets Gaut OS rebuild the split compiler through a byte-identical fixed point
 using QEMU without booting a Linux guest.
+The adapter accepts only a nonempty, at-most-262144-byte payload aligned to the
+compiler's 4096-byte artifact frame. A Gaut diagnostic between ready markers is
+therefore a failed build and never replaces the requested output file; the host
+does not reinterpret the diagnostic or decide source validity.
 
 A command `4` request compiles the same ordinary profile `3` Gaut source and
 observes the word returned through `platform.run`. Gaut OS itself writes
@@ -82,9 +87,10 @@ through the command `4` result protocol. The host neither extracts the two
 images nor compares or hashes them to decide success.
 
 A command `6` request contains only the normal profile, length, and command
-words. Gaut OS walks every occupied named-source slot in deterministic slot
-order and reconstructs the same unpadded command `1` record accepted by
-`compile_request`. Profile `3` executes and judges the stored workspace through
+words. Gaut OS walks every occupied named-source catalog entry in deterministic
+physical order, loads one payload at a time into a reusable scratch region, and
+reconstructs the same unpadded command `1` record accepted by `compile_request`.
+Profile `3` executes and judges the stored workspace through
 the command `4` result protocol. Profile `2` retains and judges compiler
 generations through the command `5` fixed-point path. The second profile `2`
 workspace request is 24 bytes and reuses the resident source inventory instead
@@ -99,8 +105,8 @@ after completion fails this contract.
 - the profile `2` supervisor owns `0x47f00000` through `0x47ffffff`;
 - a profile `3` child owns `0x47e00000` through `0x47efffff`;
 - a retained profile `2` generation owns `0x47d00000` through `0x47dfffff`;
-- the supervisor output image remains in the supervisor region while executing;
-- `call_image` preserves the supervisor stack, local base, evaluation stack,
+- the supervisor output is copied into the selected code arena before execution;
+- `enter_image` preserves the supervisor stack, local base, evaluation stack,
   return stack, and request cursor across the child call, and returns the
   child's `main()` word through the Gaut `platform.run` module function; and
 - one child finishes before the next image replaces the output buffer.
@@ -120,35 +126,179 @@ copy or comparison loop, stores the returned words in locals, and derives the
 metadata addresses from them. This keeps the machine layout behind the platform
 boundary without global storage, new syntax, or per-byte function calls.
 
-These arenas prevent ordinary Gaut locals and fixed memory in a child from
-overwriting compiler state. There is still no MMU, fault containment, or
-malicious-child isolation.
+Profile-3 children execute at EL0 under MMU permissions. The same virtual data
+arena maps to the selected slot's physical arena, and copied code is readable
+and executable but not writable. Other cells, supervisor memory, translation
+tables, vectors and devices are inaccessible to EL0. Data pages cannot execute.
+The EL1 exception continuation uses a separate protected stack, never the top
+of the child's arena. A fault returns the all-ones word, removes the cell record,
+and leaves the serial supervisor ready for the following request.
+
+## Uniform cell lifecycle v0a
+
+The common `cell` module uses caller-supplied fixed 32-byte records. A record
+contains occupied state, a generation, a state version, and an image address.
+Its handle packs an eight-bit slot with the generation, so removing and
+reinstalling the same slot produces a different handle and rejects the previous
+one. Installation starts state version `1`; explicit advancement increments it;
+removal clears owned state while retaining the generation for the next reuse.
+
+The QEMU adapter holds three such records. Ordinary `platform.run` uses slot 0. It installs the compiled image, resolves the handle, invokes the existing
+`enter_image` effect, and removes the record after return or fault. The table
+lookup and lifecycle occur only at install/run/return boundaries, not inside
+the child program. Lifecycle v0a used no new effect; enforcement v0b adds one
+irreducible CPU-entry effect while preserving the grammar and primitives.
+
+The QEMU adapter maps one of the three physical slots for each entry.
+
+| Region | Virtual address | Sender (slot 0) | Owner (slot 1) | Approver (slot 2) |
+| --- | --- | --- | --- | --- |
+| Code, 256 KiB | `0x47c00000` | `0x47c00000` | `0x47900000` | `0x47500000` |
+| Data/runtime, 1 MiB | `0x47e00000` | `0x47e00000` | `0x47a00000` | `0x47600000` |
+
+The platform supplies tables at `0x47800000`, vectors at `0x47805000`, output
+buffer bounds at `0x47806000`, and a protected exception stack ending at
+`0x47808000`. Three 32-byte supervisor cell records begin there. The following
+32 bytes hold the approval requirement and one outstanding decision. These
+records start zeroed at cold boot and survive compiler rejection and re-entry.
+All are privileged-only. Normal serial execution selects slot 0;
+`platform.run_slot` verifies the same path for slot 1. Compiler-generation
+handoff continues through `call_image` with the original supervisor contract.
+Installation clears the selected data arena. Compilation clears the unused
+executable tail so a new cell cannot read the previous cell's retained bytes.
+This does not initialize function-local regions on each function invocation.
+
+Profile-3 `host.write` uses a CPU exception instead of direct device access.
+The adapter checks the complete buffer against platform-supplied data bounds
+before reading any byte; subtraction avoids address/length overflow. The
+source spelling, returned byte count, and serial output stay unchanged.
+
+## Bounded cell requests
+
+In one resident boot, send a `cell-owner-v2` frame to compile and install the
+owner in slot 1. Each `cell-request-v2` frame compiles a sender into slot 0,
+runs one synchronous exchange, then removes the sender. Each cell sees the
+same virtual addresses in its private arena. The adapter copies message words
+between these arenas while the cells are stopped.
+
+| Version 2 region | Cell virtual address | Lifetime |
+| --- | --- | --- |
+| 32-byte message | `0x47e10000` | The adapter supplies input on entry. The active cell sets request or reply fields before returning. |
+| 16-byte state | `0x47e10020` | Zeroed at installation, retained across entries of this generation, invalid on removal. |
+| Ordinary fixed memory | From `0x47e10030` | Each declaration belongs to one function invocation. Up to 917456 bytes fit. |
+
+Use `exchange.state()` to access the two state words. Use `exchange.status()`,
+`target()`, `version()` and `value()` (all in the `exchange` module) to read the
+message. The sender calls `exchange.request(owner, expected, payload)`. The
+owner calls `exchange.reply(value)`. A validated replacement starts a fresh
+generation at version 1 with cleared state. A rejected replacement source
+leaves the installed owner available.
+
+| Byte offset | Sender prepares | Owner handles | Sender receives |
+| --- | --- | --- | --- |
+| 0 | 0 | 0 | 1 accepted, 2 rejected |
+| 8 | Advertised owner handle, writable as target | Validated handle | Requested handle |
+| 16 | Advertised version, writable as expected version | Validated version | Advanced version, or 0 on rejection |
+| 24 | One request word written by sender | Request word, overwritten with reply | One reply word, or 0 on rejection |
+
+The sender's first `main()` prepares the request and returns zero to deliver it.
+The adapter checks the target generation and expected version before entering
+the owner. An absent owner advertises handle and version zero. A missing or
+stale target, stale version, or exhausted version rejects delivery. Each
+successful owner return consumes exactly one version, so a replay of the
+accepted record cannot apply twice within that generation.
+
+The owner changes its own state and returns zero to accept. A nonzero return
+or access fault retires the owner, because its private state may already have
+changed. The adapter re-enters the sender with the response. That return word
+determines the serial test verdict. A failed receive leaves an accepted owner
+change committed. A failed prepare skips delivery. The existing explicit
+`host.exit` still shuts down the guest.
+
+Commands 9 and 10 select this layout and accept ordinary profile-3 source
+records. The client adapter occupies one of the 64 source-unit slots. Earlier frames (`cell-owner` / 7 and `cell-request` / 8) keep their
+original layout, where the first fixed declaration locates the message. Both
+formats exchange the same four words, so either side can upgrade first.
+`tests/cases/cell-exchange.case` runs both combinations and the public counter example.
+
+## Three-cell approval
+
+Installing `cell-approver` (command 11) in slot 2 makes approval mandatory
+for direct exchanges for the rest of the boot, including legacy senders and
+replaced owners. The approver receives a copy of the validated owner handle,
+version and proposed word in its private inbox. Its `main()` returns 1 to
+approve or 0 to deny. A denial preserves both installed cells and the owner's
+version. A different return word or a fault retires the approver and revokes
+any outstanding decision. Requests then reject until a new approver is installed.
+
+| Client request | Success receipt | Effect on the owner |
+| --- | --- | --- |
+| Direct (8 or 10) | Status 1, advanced version, owner's reply | Review and apply in one exchange when approval is required. |
+| `cell-propose` (12) | Status 3, current version, proposed word | Record one approval. A valid new proposal supersedes the previous decision. |
+| `cell-apply` (13) | Status 1, advanced version, owner's reply | Apply the exact approved owner generation, version and value once. |
+
+Rejection returns status 2 and zeroes the version and reply. An altered apply
+leaves the matching approval available. Every applied change and every
+successful owner or approver replacement clears it. A rejected replacement
+source leaves the installed service and decision available. The supervisor
+uses the original proposal even if the approver edits its own copy. Authority
+to install these cells belongs to the operator of the reference serial port.
+
+## Gaut shell
+
+The serial console accepts plain ASCII commands. Enter `store NAME`, then
+the source lines and a line containing a single dot. CR, LF and CRLF end
+lines. Backspace or DEL removes the last byte of the current line. A stored
+source fits the existing 32680-byte payload and 64-byte module name bounds.
+The operator can enter `run NAME`, `test`, `help` and `exit` directly.
+`build` compiles the stored workspace to a freestanding image and sends
+`gaut-os: image\n`, its eight-byte little-endian length, and the exact image
+bytes. `selfhost` selects the existing workspace fixed-point operation for
+a stored compiler. Use it twice to judge successive generations. The export
+is also available as binary command 15 under profile 2 with no following payload.
+
+The optional repository terminal command preloads its source arguments and
+sends text lines directly to the UART. At EOF it finishes a partial line and
+sends the session terminator. An unfinished source upload is discarded.
+Binary clients can still send a command line as profile-3 command 14, with
+the exact line bytes after the command word. A trailing CR is accepted.
+Names use the catalog's existing 1–64 byte rules. A blank command, an unknown
+command or a missing name returns to ready. `run` reuses the named-source
+operation and `test` uses the native workspace test. `exit` requests guest
+shutdown. The command interpreter, lookup, compilation and verdict run in Gaut.
 
 ## Named source storage contract
 
-The supervisor owns ten fixed 32768-byte source slots inside its existing
-1 MiB runtime arena. A slot stores one name of at most 64 bytes and one source
-of at most 32680 bytes. `store` fills the first empty slot or replaces the slot
-with the same name; `run` reconstructs one ordinary profile `3` build request
-for that slot. A workspace request reconstructs one ordinary multi-unit build
-from all occupied slots and uses the same parser and emitter as immediate
-execution. Because records are unpadded, their two length words are written as
-little-endian bytes and may begin at unaligned addresses.
+The supervisor owns an 8192-byte RAM catalog with capacity for 64 fixed
+112-byte entries. An occupied entry retains a name of at most 64 bytes, source
+length, physical record index, format version, and checksum. The corresponding
+source payload does not remain resident: one reusable 32768-byte region holds a
+record only while it is validated, stored, selected, or appended to a build.
+This replaces the previous ten simultaneously resident payloads without adding
+dynamic allocation.
 
-The table is not cleared when compile rejection returns to the resident entry,
-so another stored source remains runnable after an invalid stored source is
-rejected. Before each ready cycle completes a successful `store`, the profile
-`2` platform adapter synchronizes only the changed slot to the second QEMU CFI
-flash bank.
+`store` fills the first empty catalog entry or replaces the entry with the same
+name and synchronizes only that physical record before reporting success. `run`
+loads the selected record and reconstructs one ordinary profile `3` build
+request. A workspace request streams all occupied records into the existing
+131072-byte checked request region and uses the same parser and emitter as an
+immediate build. Because records are unpadded, their two request length words
+are written as little-endian bytes and may begin at unaligned addresses.
+The scratch transfer contract places the physical record index in the word
+immediately following its 32768-byte payload, preserving the existing
+one-argument platform load/save surface.
 
-Each RAM slot owns one 256 KiB flash sector. The first 4096 bytes contain a
-versioned header with the slot index, exact 32768-byte payload size, and FNV-1a
-checksum; the remaining payload begins at offset 4096. Gaut erases the sector,
-writes the eight payload blocks, and commits the header block last. A missing,
-partial, wrongly indexed, out-of-bounds, or checksum-mismatched slot is left
-empty at the next boot. Physical sector order is workspace order.
+Compile rejection restarts the resident entry and reconstructs the catalog by
+scanning flash, so a valid stored source remains runnable after an invalid one
+is rejected. Each catalog location owns one 256 KiB flash sector. The first
+4096 bytes contain a versioned header with the physical index, exact
+32768-byte payload size, and FNV-1a checksum; the remaining payload begins at
+offset 4096. Gaut erases the sector, writes the eight payload blocks, and
+commits the header block last. A missing, partial, wrongly indexed,
+out-of-bounds, or checksum-mismatched record is absent from the next catalog.
+Physical sector order is workspace order.
 
-`os/boot.sh` creates or attaches the exact 64 MiB backing file selected by
+The repository boot command creates or attaches the exact 64 MiB backing file selected by
 `GAUT_WORKSPACE_FLASH` and maps it as QEMU `pflash1`. The host does not parse,
 repair, select, or judge source records. There is no allocator, general disk
 format, filesystem, automatic dependency search, or second compiler path.
@@ -164,16 +314,85 @@ A delayed-input acceptance run must remain at `gaut-os: ready` with no
 measurable QEMU CPU use, then accept a request, run its child, return to ready,
 and shut down through the existing zero terminator.
 
+## Serial frame errors
+
+The receiver checks capacity before storing the header and compares the
+unsigned payload length with remaining bytes before computing the total.
+The all-zero header requests shutdown. Any other complete frame shorter than
+a command emits `gaut: invalid frame`, then `gaut-os: ready` at the next
+known boundary. A workspace command with trailing bytes uses the ordinary
+source diagnostic and recovers. A declaration exceeding the receiver capacity
+emits the frame diagnostic and ends the session through PSCI. A truncated
+in-range frame waits for its missing bytes because PL011 carries no EOF.
+`tests/cases/serial-framing.case` checks the exact transcripts, idle wait and wake-up.
+
 ## Current limitations
 
-A malformed serial length that cannot be safely framed and a child hardware
-fault do not yet recover. Persistent records are deliberately ten fixed slots,
-not a filesystem, and the current CFI adapter assumes the documented QEMU
-`virt` flash address, bank width, sector size, and buffered-write contract.
+Interrupted in-range frames need a transport reset or bounded cancellation
+policy for deployments that accept disconnected senders.
+There is no preemptive scheduling: an infinite loop can monopolize execution.
+The explicit `host.exit` effect retains its machine-shutdown contract.
+Persistent records are deliberately capped at 64,
+each source remains capped at 32680 bytes, and the selected workspace must fit
+the existing 131072-byte request region. This catalog is not a filesystem. The
+current CFI adapter assumes the documented QEMU `virt` flash address, bank
+width, sector size, and buffered-write contract.
 
-## Later kernel boundary
+## Durable settings contract
 
-After the current compiler optimization gate, Gaut OS adds explicit exception
-vectors, EL0 task isolation, an MMU-backed page allocator, timer interrupts,
-scheduling, rendering, networking, and higher-level services in that order as
-concrete programs demand them.
+A single local setting has logical target 1 and begins at version 1 with a zero
+value. An approved write commits the owner's two state words and its reply.
+A read returns that reply and the current version. The sender uses the ordinary
+48-byte version 2 exchange ABI. The reference board exposes this service when
+a writable 64 MiB backing file is attached as its second CFI flash bank.
+
+| Profile-3 command | Request and result |
+| --- | --- |
+| `settings-owner` (16) | Install the supplied owner in slot 1. Restore both state words and the committed version. |
+| `settings-write` (17) | The sender calls `exchange.request(1, id, payload)`. For a fresh ID the installed approver must return 1 and the installed owner must accept. Success returns status 1, version `id + 1` and the owner's committed reply. |
+| `settings-read` (18) | A sender addresses target 1. The supervisor returns status 1, the current version and the committed reply. |
+
+The request ID is the expected version. A client keeps the same ID and payload
+across retries. Repeating the most recent committed pair returns the same
+receipt without invoking the owner or approver. A conflicting payload, an
+older or skipped ID, and a write that would wrap the version all reject with
+status 2 and zero version and reply. Two callers using the same ID share one
+request identity. A new change needs the next ID. Reads and the most recent
+receipt remain available before the operator reinstalls the cells after a
+reboot. Fresh writes need both cells. The earlier volatile request commands
+reject writes to a settings owner. If the owner fails or the flash reports a
+write error, its installation is retired. Reinstallation recovers committed state.
+
+### Commit and recovery
+
+The source catalog occupies flash sectors 0 through 63. Settings alternate
+between sectors 64 and 65, starting with sector 64 for ID 1. Each is 256 KiB.
+The record body at byte 4096 holds the request ID, payload, first and second
+owner state words, reply and an FNV-1a checksum over the preceding 40 bytes.
+All six are little-endian 64-bit words. The commit marker `GST1` occupies four bytes
+at offset 512, in a separate backing-file sector from the body.
+
+The supervisor erases the inactive sector, writes and reads back each word,
+then verifies the body checksum. Programming the marker commits the record.
+The guest checks the marker and record before delivering the receipt. A cold
+boot reads the valid record with the highest ID whose sector matches its
+parity. An interrupted first write can recover the initial empty setting.
+During a subsequent write the preceding committed copy stays available.
+Durability covers the setting, its receipt and the two state words. Owner code
+that performs external I/O is responsible for the effects of that I/O.
+
+The reference launcher uses a write-through raw flash drive. When attaching
+it, the launcher sets the privileged board configuration word at `0x47808100`
+to 1 using QEMU's generic loader. A zero configuration word disables the
+settings service on anonymous flash. Source and application requests arrive
+over the UART. The guest selects the record and judges each request.
+
+The power-cut case boots the retained image, pauses on actual flash accesses
+using QEMU's built-in debugger, kills the paused emulator, and opens the same
+disk in a new machine. It checks the last acknowledged value during a partial
+write and the new value after commit but before the reply. An accumulating
+owner makes a second application observable. The requests case also cuts
+power after the example owner acknowledges 7 and while it is writing 9.
+Both recovery sequences finish with guest-requested shutdown. These tests
+interrupt the virtual machine while the host and its storage stay powered.
+[Power-cut case](../tests/cases/settings-power.case) · [Requests case](../tests/cases/settings-requests.case)

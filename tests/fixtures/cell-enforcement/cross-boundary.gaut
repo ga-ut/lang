@@ -1,0 +1,4 @@
+fn main() {
+  store64(99, 0x47effffc);
+  return 0;
+}

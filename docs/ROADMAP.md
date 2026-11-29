@@ -1,8 +1,15 @@
 # Gaut roadmap
 
+The next implementation is bounded service availability. A healthy client
+must continue when another cell stalls or a sender stops midway through a
+frame. The settings owner and its independent approver already recover an
+acknowledged value and reject duplicate application across power loss on
+networkless AArch64 QEMU. The [production milestones](#route-to-a-first-production-deployment)
+describe the remaining deployment gates.
+
 ## Current verified boundary
 
-- readable Gaut compiler directly emits AArch64 Linux ELF and QEMU raw images
+- readable Gaut compiler directly emits AArch64 Linux ELF, QEMU raw images and macOS Mach-O
 - one runtime `word` type and one lowering per canonical primitive
 - hosted compiler rebuilds itself to a byte-identical fixed point
 - freestanding compiler boots without Linux in a networkless AArch64 machine
@@ -25,13 +32,14 @@
 - qualified cross-module calls link without `module` or `import` syntax
 - Module v0 is byte-identical across three self-hosted compiler generations
   and runs as a returnable Gaut OS child
-- the maintained compiler is split into compiler, emitter, lexer, parser,
-  request, storage, and symbol units without changing Gaut syntax
+- the maintained resident compiler separates request supervision from the
+  compiler, emitter, lexer, parser, request, shell, storage and symbol units
 - Gaut OS rebuilds those units through a byte-identical fixed point in QEMU
   without a Linux guest
 - external command IDs store and run one named source without adding keywords
-- ten fixed source slots support deterministic replacement and survive a
-  compile rejection within the same boot
+- a 64-entry bounded RAM catalog keeps source payloads in platform storage;
+  deterministic replacement and compile-rejection recovery do not require
+  resident payload slots
 - profiles `1` and `2` supply `platform` as ordinary Gaut source instead of
   compiler-reserved `platform.run` or `platform.ready` effects
 - the QEMU adapter implements its ready message with Gaut memory operations
@@ -52,13 +60,13 @@
   and compares both sizes and every byte with ordinary Gaut memory operations
 - equal images pass, while a changed byte or changed size fails through the
   existing Gaut-native test result protocol
-- `tests/self-host-qemu.sh` supplies the source records and observes the final
+- `tests/cases/self-host-qemu.case` supplies the source records and observes the final
   verdict without using `cmp`, a hash, or host artifact extraction to decide it
-- command `6` reconstructs one ordinary multi-unit command `1` request from all
-  occupied resident source slots without receiving source bytes
+- command `6` reconstructs one ordinary multi-unit command `1` request by
+  loading occupied catalog records one at a time without receiving source bytes
 - profile `3` workspace execution distinguishes an initial failing helper from
   its same-name replacement and reports both through Gaut-native verdicts
-- the nine compiler, platform, and verification units can be stored once and
+- the twelve compiler, platform, cell, and verification units can be stored once and
   rebuilt through two following 24-byte workspace fixed-point requests
 - the retained inventory survives the generated compiler handoff, both
   following generations are byte-identical, and QEMU shuts down cleanly
@@ -67,13 +75,13 @@
 - capacity fixtures exercise the accepted and rejected sides of request,
   module, function, local, fixed-memory, and output-image limits, then recover
   to a following passing Gaut-native test in the same boot
-- profile `2` maps each 32768-byte source slot to one 256 KiB sector in the
+- profile `2` maps each 32768-byte source record to one 256 KiB sector in the
   second QEMU CFI flash bank and commits the validated slot header last
 - a workspace stored in one boot is restored and executed from a 24-byte
   command `6` request after shutdown without retransmitting source bytes
 - same-name replacement survives another reboot, while an invalid slot header
   is ignored and reaches the ordinary compiler rejection path
-- the nine-unit compiler workspace stored before shutdown reaches a Gaut-native
+- the twelve-unit compiler workspace stored before shutdown reaches a Gaut-native
   two-generation fixed point after reboot
 - the emitter retains one pending constant, local load, or computed result in
   `x0`, lets binary consumers use `x1`, and falls back to the existing
@@ -93,49 +101,205 @@
   same 77824-byte compiler image
 - maintained hardware addresses, masks, flags, ELF fields, and AArch64
   instruction words use hexadecimal notation while quantities remain decimal
+- functions emit relative local slots and the resolved acyclic call graph assigns
+  one fixed slot range per activation depth without runtime allocation
+- functions at the same activation depth reuse the largest range at that depth,
+  while every caller and reachable callee retain disjoint local storage
+- three sibling functions with 600 total locals pass using 200 physical slots;
+  a 512-slot active chain preserves caller values, while 513 slots are rejected
+- call cycles remain rejected, generated-program instruction and stack-traffic
+  baselines do not move, and the compiler reaches its Gaut-native fixed point
+- eleven sources cross the former ten-payload RAM boundary, survive reboot,
+  and rebuild as one Gaut-native workspace
+- the eleventh physical record supports deterministic same-name replacement;
+  wrong-index and checksum-corrupted copies are excluded after reboot
+- the catalog occupies 8192 bounded RAM bytes and records name, source size,
+  physical location, format version, and checksum for up to 64 sources
+- after full validation, a bounded call-graph queue retains `main` and all
+  transitive callees while unreachable function bodies are compacted away
+- dead functions inserted around forward and backward cross-module calls produce
+  the same Linux bytes as clean source; moved `while` and `if` branches execute
+  correctly under profile `3`
+- a 256-function reachable chain passes, while unresolved calls and call cycles
+  inside unreachable functions still reject through the ordinary recovery path
+- the constant Linux fixture falls from 912 to 188 used bytes and from 198 to
+  17 instructions without new syntax, runtime tables, dispatch, or allocation
+- one unchanged parser now runs twice: complete analysis records sizes, those
+  sizes lay out reachable code, and the final pass writes output bytes
+- a 105890-byte two-module, two-function source with a 5040-statement
+  unreachable body
+  emits the same 4096-byte Linux image as a clean `main`
+- the 105845-byte reachable fixture with 5039 statements still passes and the
+  105866-byte fixture with 5040 statements still rejects, followed by recovery
+- unresolved calls and cycles in unreachable source still reject before layout;
+  source validation, fixed-point identity, and runtime semantics did not change
+- the freestanding and hosted compilers remain within their 86016-byte and
+  77824-byte padding boundaries at the staged-emission gate
+- profiles `1` and `2` supply an ordinary `cell` module with caller-owned fixed
+  32-byte records; no grammar, primitive, effect, allocator, or hidden runtime
+  was added
+- one slot installs an image, resolves its packed slot/generation handle,
+  advances its state version, removes it, and rejects the stale handle after
+  same-slot reuse; the 56-bit generation field wraps to one instead of creating
+  an unresolvable zero handle
+- the QEMU `platform.run` boundary uses that lifecycle around every resident
+  child, and pass/fail/pass execution proves the record is removed between runs
+- the following two freestanding compiler generations are byte-identical at
+  90112 bytes; the hosted compiler remains 77824 bytes
 
 ## Performance and capacity discipline
 
 The current fixed limits are compiler-table and platform-memory capacities, not
 Gaut grammar. Performance work begins from the reproducible records in
 `docs/PERFORMANCE.md`. Direct expression lowering removed the first measured
-stack traffic. Local lifetime reuse, register allocation, and measured inlining
-follow only when an acceptance program justifies them. None requires new Gaut
-keywords or types.
+stack traffic, local lifetime reuse removed the global accumulation of mutually
+exclusive function slots, and unreachable-function removal deleted profile code
+that `main` cannot call. Register allocation and measured inlining follow only
+when an acceptance program justifies them. None requires new Gaut keywords or
+types.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
-weakening storage, fixed-point, ordered-effect, and recovery contracts.
+weakening storage, fixed-point, ordered-effect, and recovery contracts. Staged
+emission removed the measured temporary cost of unreachable code without
+changing any generated-program baseline.
 
-## Next: local-slot lifetime reuse
+## Completed: measured staged workspace compilation
 
-The current compiler assigns local slots monotonically across all functions in
-one program. Call-cycle rejection makes lifetimes statically bounded, but the
-backend does not yet reuse slots whose functions cannot be active together.
-The next gate should improve that measured capacity without exposing frames,
-slots, or allocation policy in Gaut source.
+The compiler first validates all source, resolves its complete call graph, and
+records function sizes. Those sizes assign final positions to reachable
+functions without reparsing. One final pass through the same parser writes
+those exact bytes. Unreachable functions remain fully checked but never consume
+output workspace.
 
-Required implementation:
+Verified acceptance:
 
-1. add a failing multi-function program that exceeds the current global
-   512-local total while keeping every individual function within 256 locals;
-2. derive reusable slot ranges from the already rejected acyclic call graph;
-3. preserve caller locals across every reachable callee and reuse slots only
-   between functions that cannot be active together;
-4. keep the existing 256-local per-function and fixed-memory boundaries unless
-   a separate acceptance program justifies changing them;
-5. rebuild through the Gaut-native fixed point and retain direct-expression,
-   persistent workspace, boot, rejection, low-power, and shutdown regressions.
+1. the old compiler rejects the valid 5040-statement unreachable fixture at its
+   temporary output boundary;
+2. the staged compiler accepts it and produces the clean 4096-byte image;
+3. 5039 reachable statements pass, 5040 reject, and a following test passes;
+4. invalid unreachable calls and cycles retain the ordinary rejection path;
+5. every retained regression, both following fixed-point generations, hosted
+   build, networkless boot, shutdown, and checksum verification pass.
 
-## Later
+Retained per-module compilation state remains a later optimization. Its owner
+and invalidation contract must follow the uniform-cell boundary instead of
+assuming one permanent supervisor-owned cache.
 
-1. malformed-frame recovery;
-2. EL0 process isolation, exception recovery, and MMU-backed physical pages;
-3. timer and scheduler;
-4. rendering and input;
-5. networking and browser runtime;
-6. CPU-oriented numerical and AI runtime.
+## Completed: uniform cell lifecycle v0a
 
-Each gate adds only behavior required by its acceptance program. Local-slot
-lifetime reuse must not add source types, keywords, aliases, implicit source
-allocation, a second parser, or a platform-specific Gaut spelling.
+Every installed program begins with one cell contract; Gaut does not divide
+common semantics into trusted and protected program classes. The first gate is
+deliberately smaller than a process, filesystem, microservice framework, or
+blockchain:
+
+1. caller-supplied fixed records give cells identity without dynamic allocation;
+2. a generation word invalidates stale references when that slot is reused;
+3. each record owns one explicit state version;
+4. install, resolve, advance, remove, and same-slot reuse pass in one bounded
+   image;
+5. actual resident child execution passes, fails, and passes again while the
+   QEMU adapter installs and removes the same slot around `call_image`.
+
+Observers, approvals, audit chains, AI providers, signatures, global schemas,
+and consensus are not lifecycle metadata. Later cells express those behaviors
+with the same ordinary request path when a concrete program requires them. The
+lifecycle gate does not yet contain a deliberate cross-cell store.
+
+## Completed: uniform cell enforcement v0b
+
+1. a two-cell fixture derives distinct fixed arenas from their slots;
+2. one cell deliberately attempts to write into the other's arena;
+3. the adapter rejects that write without changing the target bytes;
+4. a following cell still installs, runs, returns, and is removed;
+5. the AArch64 MMU implementation remains a platform adapter and does not
+   change Gaut grammar or create common-language program classes;
+6. only after these behaviors pass may one bounded request and response record
+   be justified by a two-cell acceptance program.
+
+Additional acceptance covers privileged tables/vectors/context, read-only code,
+non-executable data, checked output buffers, and cleared reused data. Existing
+test transcripts and assertions remain unchanged. The storage and default boot
+examples' UART helpers now use `host.write`, since direct device access
+intentionally violates the new cell contract. Their output and maximum-memory
+acceptance remain unchanged.
+
+The current compiler supervisor still executes at EL1; installed profile-3
+programs execute at EL0. These CPU roles implement the platform boundary and
+are not two Gaut language classes. There is no timer preemption, and explicit
+`host.exit` retains shutdown behavior. MMU-less enforcement has not been built.
+
+## Completed: one bounded cell request and response
+
+Two isolated profile-3 cells exchange one request word and one response word.
+Only the installed owner runs its state transition. Its successful return
+advances its version once. The sender receives the reply in its own arena.
+The serial acceptance program replays a request, sends another payload at an
+old version, and addresses a replaced generation. A later transition
+confirms the owner retained the exact expected value.
+
+## Completed in the reference machine
+
+- Cell state has installation lifetime. The version 2 adapter exposes the
+  incoming message and two private state words. An ordinary local declaration
+  can use the entire remaining fixed region. Tests cover reuse, replacement,
+  and mixed-version peers. Run the [counter example](../README.md#run-a-stateful-cell).
+- Bounded malformed frames recover at a known boundary. Oversized declarations
+  end the session with a diagnostic. The UART test delays input after ready,
+  measures idle CPU use, delivers the next valid request and observes shutdown.
+- A third isolated cell can approve a specific owner generation, version and
+  proposed word. Denied, altered and repeated applications leave the owner
+  available. A direct request also needs approval once the policy is installed.
+- The resident [Gaut shell](../README.md#run-the-gaut-shell) runs stored programs
+  and tests the workspace. Terminal and batch input use the same commands.
+
+## Route to a first production deployment
+
+The proposed first product is a local settings service on one selected
+AArch64 target. A client reads a setting, proposes a new value and receives a
+result. An owner holds the value and an independent cell can approve a change.
+The counter exercises communication and approval. The settings service
+retains its value and latest receipt across a cold boot.
+The following milestones describe the guarantees of the settings service.
+
+| Milestone | Implementation and acceptance |
+| --- | --- |
+| 1. Approve one change — verified in QEMU | The third cell approves or denies through the ordinary request inbox. The acceptance test rejects stale generations, intervening version changes, altered values and replay, and confirms a following approved change still succeeds. [Three-cell acceptance test](../tests/cases/cell-approval.case) |
+| 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
+| 3. Keep the service available | Exercise a slow or non-returning cell alongside a healthy client and a sender that disconnects midway through a frame. Define bounded execution and transport recovery for the selected deployment profile. Demonstrate that a failed client can be replaced and that an ordinary application cannot shut down that deployment. Use cooperative progress where it meets the measured bound. |
+| 4. Build and diagnose an application | Build a multi-module client and owner outside the compiler tree with a pinned Gaut release. A bad call in a helper must identify the failing module and source location through a documented diagnostic interface. Fix it, rebuild and run the same native test on the reference target. |
+| 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
+
+Native development runs on Apple Silicon and AArch64 Linux. Each native
+Gaut compiler opens source files, emits and runs programs, and rebuilds the
+native compilers. Gaut OS accepts readable source directly on its serial
+console. Its binary request protocol remains available.
+
+The repository checks are Gaut programs. The native compiler runs the
+root project and its `verify` command to reproduce all four retained artifacts
+and exercise the reference machine. The earlier
+macOS launcher and repository Shell scripts are preserved in Git history.
+See the [native compiler and repository command contract](HOST-TOOLS.md).
+
+Each independently built program has one `gaut.project`. Its common modules
+and target-specific adapters form an ordered compiler request. The eight
+previous platform lists point to their respective projects. The
+[project regression](../tests/cases/project.case) compares all four targets
+against independent flat lists and checks rejection of a missing selected file.
+
+The next product gate is milestone 3, bounded execution for a stalled cell
+and recovery from an interrupted transport. Module and source-location diagnostics remain
+part of milestone 4. Installing, upgrading and restoring a product on its
+selected target remain part of milestone 5.
+
+Add device input, rendering, storage and networking as cell-owned services
+as the selected application needs them. An external-provider AI observer can
+later exercise the same approval contract. Local numerical or AI execution
+needs its own measured workload and target.
+
+Each gate adds only behavior required by its acceptance program. Staged or
+retained compilation must not add source types, keywords, aliases, implicit
+source allocation, a second parser, a host-owned cache decision, or a
+platform-specific Gaut spelling. MMU, MPU, or software bounds are interchangeable
+platform enforcement candidates for the same cell contract, not Gaut program
+classes.

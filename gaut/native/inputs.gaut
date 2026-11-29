@@ -1,0 +1,208 @@
+# Resolve an input relative to the file which declares it.
+fn relative(out, index_path, path, n) {
+  let prefix = 0;
+  if eq(eq(load8(path), 47), 0) {
+    let i = 0;
+    while load8(add(index_path, i)) {
+      if eq(load8(add(index_path, i)), 47) { prefix = add(i, 1); }
+      i = add(i, 1);
+    }
+  }
+  if bitor(eq(n, 0), lt(1023, add(prefix, n))) { drop sys.message(index_path); }
+  drop sys.copy(out, index_path, prefix);
+  store8(0, sys.copy(add(out, prefix), path, n));
+  return out;
+}
+
+fn unit(frame, used, name, length, path) {
+  let count = load64(add(frame, 24));
+  let start = add(used, add(16, length));
+  if bitor(lt(63, count), lt(131072, start)) { drop sys.message(path); }
+  let record = add(frame, used);
+  store64(length, record);
+  drop sys.copy(add(record, 16), name, length);
+  let size = files.read(path, add(frame, start), sub(131072, start));
+  store64(size, add(record, 8));
+  store64(add(count, 1), add(frame, 24));
+  return add(start, size);
+}
+
+fn profile_id(name) {
+  let profile = 0;
+  if sys.word(name, 5, 0x736f63616d) { profile = 4; }
+  if sys.word(name, 5, 0x78756e696c) { profile = 1; }
+  if sys.word(name, 7, 0x736f2d74756167) { profile = 2; }
+  if sys.word(name, 5, 0x646c696863) { profile = 3; }
+  return profile;
+}
+
+fn project_name(path) {
+  let base = path;
+  let cursor = path;
+  while load8(cursor) {
+    if eq(load8(cursor), 47) { base = add(cursor, 1); }
+    cursor = add(cursor, 1);
+  }
+  let found = 0;
+  if eq(sub(cursor, base), 12) {
+    # gaut.project
+    found = bitand(eq(load64(base), 0x6f72702e74756167), eq(load32(add(base, 8)), 0x7463656a));
+  }
+  return found;
+}
+
+fn in_directory(out, path) {
+  let n = sys.length(path);
+  let slash = 1;
+  if n { slash = eq(eq(load8(add(path, sub(n, 1))), 47), 0); }
+  if lt(1023, add(add(n, slash), 12)) { drop sys.message(path); }
+  let end = sys.copy(out, path, n);
+  if slash { store8(47, end); end = add(end, 1); }
+  store64(0x6f72702e74756167, end);
+  store32(0x7463656a, add(end, 8));
+  store8(0, add(end, 12));
+  return out;
+}
+
+fn delimiter(row, byte) {
+  while bitand(lt(0, load8(row)), eq(eq(load8(row), byte), 0)) { row = add(row, 1); }
+  return row;
+}
+
+fn next_line(row) {
+  let end = delimiter(row, 10);
+  let next = end;
+  if load8(end) { store8(0, end); next = add(end, 1); }
+  if lt(row, end) { if eq(load8(sub(end, 1)), 13) { store8(0, sub(end, 1)); } }
+  return next;
+}
+
+fn whitespace(byte) { return bitor(eq(byte, 32), eq(byte, 9)); }
+
+fn trim(row) {
+  while whitespace(load8(row)) { row = add(row, 1); }
+  let tail = row;
+  let cursor = row;
+  while load8(cursor) {
+    if eq(whitespace(load8(cursor)), 0) { tail = add(cursor, 1); }
+    cursor = add(cursor, 1);
+  }
+  store8(0, tail);
+  return row;
+}
+
+# Section zero supplies common modules. The four target names are shared with build.
+fn section(row, path, line) {
+  let n = sys.length(row);
+  if eq(load8(add(row, sub(n, 1))), 93) { store8(0, add(row, sub(n, 1))); }
+  else { drop sys.message_line(path, line); }
+  let name = add(row, 1);
+  let id = 0;
+  if eq(sys.word(name, 7, 0x73656c75646f6d), 0) {
+    # targets.
+    if lt(n, 11) { drop sys.message_line(path, line); }
+    if eq(eq(load64(name), 0x2e73746567726174), 0) { drop sys.message_line(path, line); }
+    id = profile_id(add(name, 8));
+    if eq(id, 0) { drop sys.message_line(path, line); }
+  }
+  return id;
+}
+
+fn load_list(path, list) {
+  let size = files.read(path, list, 16384);
+  store8(0, add(list, size));
+  if eq(eq(sys.length(list), size), 0) { drop sys.message(path); }
+  return size;
+}
+
+# A flat list has selected=0. Project rows are appended in declaration order.
+fn entries(frame, row, path, selected, resource, resource_size) {
+  memory resolved 1024;
+  let used = 32;
+  let in_section = eq(selected, 0);
+  let active = in_section;
+  let line = 0;
+  while load8(row) {
+    line = add(line, 1);
+    let next = next_line(row);
+    if selected { row = trim(row); }
+    if bitand(lt(0, load8(row)), eq(eq(load8(row), 35), 0)) {
+      if bitand(lt(0, selected), eq(load8(row), 91)) {
+        let id = section(row, path, line);
+        in_section = 1;
+        active = bitor(eq(id, 0), eq(id, selected));
+      } else {
+        if eq(in_section, 0) { drop sys.message_line(path, line); }
+        let separator = 9;
+        if selected { separator = 61; }
+        let end = delimiter(row, separator);
+        if eq(load8(end), 0) { drop sys.message_line(path, line); }
+        store8(0, end);
+        let value = add(end, 1);
+        if selected { row = trim(row); value = trim(value); }
+        let length = sys.length(row);
+        let text = sys.word(row, 5, 0x7478657440);
+        if bitor(eq(length, 0), eq(load8(value), 0)) { drop sys.message_line(path, line); }
+        if selected {
+          if eq(bitor(text, symbols.module_name_valid(row, length)), 0) { drop sys.message_line(path, line); }
+        }
+        if active {
+          let file = relative(resolved, path, value, sys.length(value));
+          if text {
+            let native = bitor(eq(load64(frame), 1), eq(load64(frame), 4));
+            if bitor(lt(0, load64(resource_size)), eq(native, 0)) { drop sys.message_line(path, line); }
+            used = resources.unit(frame, used, file, resource, resource_size);
+          } else { used = unit(frame, used, row, length, file); }
+        }
+      }
+    }
+    row = next;
+  }
+  return used;
+}
+
+fn manifest(frame, path, selected, resource, resource_size) {
+  memory list 16385;
+  memory referred 1024;
+  let size = load_list(path, list);
+  # Historical list paths pin their original source selection independently
+  # of the output profile. A forwarder occupies one complete .units file.
+  if bitand(eq(selected, 0), lt(8, size)) {
+    if bitand(eq(load64(list), 0x7463656a6f727040), eq(load8(add(list, 8)), 9)) {
+      let next = next_line(list);
+      if load8(next) { drop sys.message(path); }
+      let name = add(list, 9);
+      let tab = delimiter(name, 9);
+      if eq(load8(tab), 0) { drop sys.message(path); }
+      store8(0, tab);
+      selected = profile_id(name);
+      let file = add(tab, 1);
+      if bitor(eq(selected, 0), eq(project_name(file), 0)) { drop sys.message(path); }
+      path = relative(referred, path, file, sys.length(file));
+      drop load_list(path, list);
+    }
+  }
+  return entries(frame, list, path, selected, resource, resource_size);
+}
+
+fn request(frame, profile, path, resource, resource_size) {
+  memory name 8;
+  memory resolved 1024;
+  store32(0x707061, name);
+  store64(profile, frame);
+  store64(1, add(frame, 16));
+  store64(0, add(frame, 24));
+  store64(0, resource_size);
+  if platform.directory(path) { path = in_directory(resolved, path); }
+  let n = sys.length(path);
+  let flat = 0;
+  if lt(5, n) { flat = sys.word(add(path, sub(n, 6)), 6, 0x7374696e752e); }
+  let used = 0;
+  if project_name(path) { used = manifest(frame, path, profile, resource, resource_size); }
+  else {
+    if flat { used = manifest(frame, path, 0, resource, resource_size); }
+    else { used = unit(frame, 32, name, 3, path); }
+  }
+  store64(sub(used, 16), add(frame, 8));
+  return used;
+}
