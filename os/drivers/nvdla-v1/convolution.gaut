@@ -1,0 +1,87 @@
+# nvdlav1 direct INT8, one 4x4 feature plane, one 3x3 filter, unit stride.
+# The driver owns these register groups from reset. Unused modes retain reset.
+fn select_group(base, group) {
+  store32(group, add(base, 0x5004));
+  store32(group, add(base, 0x6004));
+  store32(group, add(base, 0x7004));
+  store32(group, add(base, 0x8004));
+  store32(group, add(base, 0x9004));
+  store32(group, add(base, 0xb004));
+  return 0;
+}
+
+fn configure_fetch(cdma) {
+  let input_shape = 0x00030003;          # height and width minus one
+  store32(0, add(cdma, 0x14));           # direct INT8 input and processing
+  store32(input_shape, add(cdma, 0x1c));
+  store32(input_shape, add(cdma, 0x24));
+  store32(board.features(), add(cdma, 0x34));
+  store32(128, add(cdma, 0x40));         # 4 feature atoms per line
+  store32(512, add(cdma, 0x48));
+  store32(0x00010001, add(cdma, 0x4c));  # packed lines and surfaces
+  store32(8, add(cdma, 0x6c));           # nine weight bytes per kernel
+  store32(board.weights(), add(cdma, 0x7c));
+  store32(128, add(cdma, 0x80));         # padded weight transfer size
+  return 0;
+}
+
+fn configure_sequencer(csc) {
+  store32(0, add(csc, 0x0c));           # direct INT8
+  store32(0x00030003, add(csc, 0x14));  # 4x4 input
+  store32(0x00020002, add(csc, 0x2c));  # 3x3 kernel
+  store32(128, add(csc, 0x34));
+  store32(0x00010001, add(csc, 0x3c));  # 2x2 output
+  store32(3, add(csc, 0x44));           # four output atoms
+  store32(3, add(csc, 0x48));           # release all four input rows
+  return 0;
+}
+
+fn configure_accumulator(cacc) {
+  store32(0, add(cacc, 0x0c));          # INT8 partial sums
+  store32(0x00010001, add(cacc, 0x10));
+  store32(board.output(), add(cacc, 0x18));
+  store32(64, add(cacc, 0x20));
+  store32(128, add(cacc, 0x24));
+  return 0;
+}
+
+fn configure_output(sdp, bias) {
+  # Expand the request's signed byte into the SDP's 16-bit bias operand.
+  let operand = bitand(bias, 0xff);
+  if bitand(operand, 0x80) { operand = bitor(operand, 0xff00); }
+  store32(1, add(sdp, 0x3c));           # width minus one
+  store32(1, add(sdp, 0x40));           # height minus one
+  store32(board.output(), add(sdp, 0x48));
+  store32(64, add(sdp, 0x50));
+  store32(128, add(sdp, 0x54));
+  store32(0x18, add(sdp, 0x58));        # add bias, bypass multiply, apply ReLU
+  store32(operand, add(sdp, 0x60));
+  store32(1, add(sdp, 0x6c));           # bypass batch normalization
+  store32(1, add(sdp, 0x80));           # bypass element-wise stage
+  store32(1, add(sdp, 0xb0));           # stream from CACC to memory
+  store32(1, add(sdp, 0xb4));           # write via MC
+  store32(1, add(sdp, 0xc4));           # unit output scale, signed INT8
+  return 0;
+}
+
+fn arm(base, group, bias) {
+  drop select_group(base, group);
+  drop configure_fetch(add(base, 0x5000));
+  drop configure_sequencer(add(base, 0x6000));
+  drop configure_accumulator(add(base, 0x9000));
+  drop configure_output(add(base, 0xb000), bias);
+  store32(0, add(base, 0x700c));        # INT8 in both MAC halves
+  store32(0, add(base, 0x800c));
+  # Enable consumers first. CDMA is the final producer doorbell.
+  store32(1, add(base, 0xb038));
+  store32(1, add(base, 0x9008));
+  store32(1, add(base, 0x7008));
+  store32(1, add(base, 0x8008));
+  store32(1, add(base, 0x6008));
+  return 0;
+}
+
+fn start_fetch() {
+  store32(1, add(board.csb(), 0x5010));
+  return 0;
+}

@@ -1,0 +1,127 @@
+# One supervisor owns the device. The eight-byte state holds a phase and
+# the active register group. Buffers stay owned until that group's last write.
+fn idle() { return 0; }
+fn copying() { return 1; }
+fn armed() { return 2; }
+fn running() { return 3; }
+
+fn initialize(state) {
+  let base = board.csb();
+  let ready = eq(load32(base), 0x00303031);
+  ready = bitand(ready, eq(bitand(load32(add(base, 0x4040)), 0x700), 0x100));
+  ready = bitand(ready, eq(load32(add(base, 0x5000)), 0));
+  ready = bitand(ready, eq(load32(add(base, 0x6000)), 0));
+  ready = bitand(ready, eq(load32(add(base, 0x7000)), 0));
+  ready = bitand(ready, eq(load32(add(base, 0x8000)), 0));
+  ready = bitand(ready, eq(load32(add(base, 0x9000)), 0));
+  ready = bitand(ready, eq(load32(add(base, 0xb000)), 0));
+  if ready { store64(0, state); }
+  return ready;
+}
+
+fn done_mask(state) {
+  # CDMA data, CDMA weights, CACC and the final SDP writeback.
+  return shl(0x150001, load32(add(state, 4)));
+}
+
+fn wait_for(mask, start, seconds) {
+  let status = add(board.csb(), 12);
+  let done = 0;
+  while bitand(eq(done, 0), eq(board.expired(start, seconds), 0)) {
+    done = eq(bitand(load32(status), mask), mask);
+  }
+  return bitand(done, eq(board.expired(start, seconds), 0));
+}
+
+fn acknowledge(mask) {
+  store32(mask, add(board.csb(), 12));  # GLB write-one-to-clear
+  return 0;
+}
+
+fn launch(state) {
+  if eq(load32(state), armed()) {
+    store32(running(), state);
+    drop layer.start_fetch();
+  }
+  return 0;
+}
+
+fn drain(state, start, seconds) {
+  let phase = load32(state);
+  let released = eq(phase, idle());
+  if eq(phase, copying()) {
+    if wait_for(0x40, start, seconds) {
+      drop acknowledge(0x40);
+      released = 1;
+    }
+  }
+  let pipeline = bitor(eq(phase, armed()), eq(phase, running()));
+  if bitand(pipeline, eq(board.expired(start, seconds), 0)) {
+    # Finish any outstanding handoff before reusing either DMA buffer.
+    # An already launched producer is never launched a second time.
+    drop launch(state);
+    let mask = done_mask(state);
+    if wait_for(mask, start, seconds) {
+      drop acknowledge(mask);
+      released = 1;
+    }
+  }
+  if released { store32(idle(), state); }
+  return released;
+}
+
+fn prepare(state, input, weights, bias, start, seconds) {
+  let ready = 0;
+  let available = drain(state, start, seconds);
+  if available {
+    let started = 0;
+    while bitand(eq(started, 0), eq(board.expired(start, seconds), 0)) {
+      started = bdma.start(input, weights);
+    }
+    if started {
+      store32(copying(), state);
+      if wait_for(0x40, start, seconds) {
+        drop acknowledge(0x40);
+        let base = board.csb();
+        let group = bitand(shr(load32(add(base, 0xb004)), 16), 1);
+        store32(group, add(state, 4));
+        drop acknowledge(done_mask(state));
+        drop layer.arm(base, group, bias);
+        store32(armed(), state);
+        ready = 1;
+      }
+    }
+  }
+  return ready;
+}
+
+fn finish(state, result, start, seconds) {
+  let phase = load32(state);
+  let done = 0;
+  if bitor(eq(phase, running()), eq(phase, armed())) {
+    let mask = done_mask(state);
+    if wait_for(mask, start, seconds) {
+      let index = 0;
+      while lt(index, 4) {
+        store8(load8(add(board.output(), mul(index, 32))), add(result, index));
+        index = add(index, 1);
+      }
+      drop acknowledge(mask);
+      store32(idle(), state);
+      done = 1;
+    }
+  }
+  return done;
+}
+
+# Synchronous entry point. On timeout the caller's result remains untouched.
+# A subsequent invocation first drains and discards the previous operation.
+fn run(state, input, weights, bias, result, seconds) {
+  let start = board.now();
+  let done = 0;
+  if prepare(state, input, weights, bias, start, seconds) {
+    drop launch(state);
+    done = finish(state, result, start, seconds);
+  }
+  return done;
+}

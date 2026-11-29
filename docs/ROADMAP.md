@@ -310,14 +310,19 @@ limits. A 1,101-function external application runs on all three systems.
 An edit to the last module reuses the other three and produces the same bytes
 as an independent full build on each system. [Function workspace regression](../tests/cases/function-workspace.case)
 
+The NVDLA board milestone runs an INT8 convolution on NVIDIA's virtual
+platform. Gaut submits two DMA transfers, compares four device output bytes
+with the CPU reference and recovers from a stalled producer and a late
+completion in one boot. [Board service and acceptance](NVDLA.md)
+
 The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can
-later exercise the same approval contract. Local numerical or AI execution
-needs its own measured workload and target.
+later exercise the same approval contract. New accelerator workloads and
+physical boards need their own numerical and device acceptance tests.
 
 Each gate adds only behavior required by its acceptance program. Staged or
 retained compilation must not add source types, keywords, aliases, implicit

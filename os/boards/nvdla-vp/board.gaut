@@ -1,0 +1,13 @@
+# NVIDIA QBox virt board, nvdlav1. Single privileged owner, MMU/caches off.
+# Both accelerator memory ports reach this window, separate from Gaut RAM.
+fn csb() { return 0x10200000; }
+fn staging() { return 0xc0000000; }
+fn features() { return 0xc0001000; }
+fn weights() { return 0xc0001200; }
+fn output() { return 0xc0001300; }
+
+# PL031 has a 32-bit seconds counter. Subtraction also handles wraparound.
+fn now() { return load32(0x09010000); }
+fn expired(start, seconds) {
+  return eq(lt(bitand(sub(now(), start), 0xffffffff), seconds), 0);
+}

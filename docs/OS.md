@@ -15,6 +15,10 @@
 
 QEMU is a replaceable hardware model, not part of Gaut semantics.
 
+The [NVDLA board project and acceptance](NVDLA.md) select a second
+freestanding image for NVIDIA's virtual platform. Its privileged driver owns
+the accelerator and serves one INT8 convolution layer over a private UART.
+
 ## Current compile-and-run flow
 
 `dist/gaut-os.img` is the readable Gaut compiler built with external profile

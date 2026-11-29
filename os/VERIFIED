@@ -1,6 +1,49 @@
 Gaut verification
 2026-11-30
 
+NVDLA nvdlav1 virtual platform (2026-11-30)
+
+The macOS, AArch64 Linux and resident Gaut OS compilers each produced the
+same two freestanding images, verified with byte comparisons.
+
+  Privileged serial service     8192 bytes  8f6f09e013ba4e76c94383e36747de5aefc1129bccd93ef42c82758ffbc3a755
+  Device acceptance            16384 bytes  8b3daaa2aeb513488525775652ea43fce416b837c4201251346a98e0b78ceeda
+
+NVIDIA QBox booted the images with Cortex-A57, CSB at 0x10200000, and a
+16 MiB DMA window at 0xc0000000. The target read device version 0x303031.
+BDMA transferred 512 bytes of aligned features and 128 bytes of weights
+to separate destinations. The guest checked both destinations, then compared
+the hardware output against the original Gaut CPU source (SHA-256
+645a2466f2d852491b7c58cfd5f0c72d89954a57fcb58069c8aed4e1af45518b).
+Seven normal requests passed, including a signed negative bias that stayed
+within the output range. The normal serial service also returned the exact
+13-byte reply stream 524f12111614544f0019340051.
+
+The same acceptance boot held CDMA after SDP became active and both BDMA
+copies completed. A one-tick PL031 deadline expired with the caller's four
+0xd3 bytes intact. A zero-budget retry retained ownership. The next request
+drained the abandoned group and returned 00 19 34 00. A second case submitted
+all engines, observed the old completion and delayed collection past its
+deadline. The next request returned 7f 7f 7f 7f. The complete 166-byte UART
+transcript in tests/fixtures/nvdla-v1/expected.txt ended in Q.
+
+32 additional requests passed in another boot with an independent scalar
+oracle. Python Random seed 0x4e56444c supplied sixteen samples, then nine
+weights per request. Zero-based cases divisible by four drew from -128..127,
+the others from -6..6, and all biases from -28..28, using inclusive randint.
+Deliberately directing weight DMA to the adjacent buffer produced a first
+output of 7f 00 00 00 and a failed guest verdict. A second control that
+accepted a late completion overwrote the caller's sentinel and also failed.
+
+An Apple Silicon user-mode translation run of the 32 extra requests emitted
+the correct bytes but failed during simulator exit and was excluded. In a
+full x86-64 Linux guest the same NVIDIA binaries, board images and inputs
+passed. All seven VP invocations there exited zero, including the two
+expected rejection controls. The outer Linux guest powered down with status
+zero. The standard four-profile qualification passed all 36 cases including
+the two-generation resident fixed point, and the four retained checksums
+matched. The run used the virtual device. See docs/NVDLA.md for reproduction.
+
 Function workspace (2026-11-30)
 
 The 2bfc850 macOS compiler accepted a 256-function control returning 42
