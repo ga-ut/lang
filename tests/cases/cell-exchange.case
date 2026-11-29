@@ -1,4 +1,11 @@
 # Replay, stale versions, owner replacement and legacy peers share one live counter.
+# The default virt board leaves the optional NVDLA target unclaimed.
+begin	cell-request-v2
+file	app	tests/fixtures/cell-exchange/sender.gaut
+source	scenario
+receipt	0x414c44564e	1	48	2	0	0
+end-source
+emit
 begin	cell-request-v2
 file	app	tests/fixtures/cell-exchange/sender.gaut
 source	scenario
@@ -194,6 +201,7 @@ request	cell-request-v2	os/examples/counter/increment.gaut
 request	cell-request-v2	os/examples/counter/increment.gaut
 shutdown
 expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n

@@ -385,7 +385,11 @@ fn exchange_owner(address, command) {
     result = enter_cell(handle);
     if eq(result, 0) {
       if durable { drop route_setting(sender, owner, command, latest); }
-      else { drop route_request(sender, owner, command); }
+      else {
+        let handled = 0;
+        if eq(command, 10) { handled = devices.request(sender); }
+        if eq(handled, 0) { drop route_request(sender, owner, command); }
+      }
       result = enter_cell(handle);
     }
     drop retire_cell(handle);
@@ -394,7 +398,7 @@ fn exchange_owner(address, command) {
 }
 
 fn request_owner(address) {
-  return exchange_owner(address, 10);
+  return exchange_owner(address, 8);
 }
 
 fn retained_compiler_base() {

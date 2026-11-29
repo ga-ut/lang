@@ -10,6 +10,7 @@ request	store	gaut/compiler/shell.gaut
 request	store	gaut/compiler/storage.gaut
 request	store	gaut/compiler/symbols.gaut
 request	store	gaut/adapters/gaut-os/platform.gaut
+request	store	gaut/adapters/gaut-os/devices.gaut
 request	store	gaut/adapters/common/cell.gaut
 request	store	gaut/adapters/common/verification.gaut
 request	workspace-fixed-point	-
@@ -27,6 +28,7 @@ expect	gaut-os: stored shell\ngaut-os: ready\n
 expect	gaut-os: stored storage\ngaut-os: ready\n
 expect	gaut-os: stored symbols\ngaut-os: ready\n
 expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored devices\ngaut-os: ready\n
 expect	gaut-os: stored cell\ngaut-os: ready\n
 expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: ready\n

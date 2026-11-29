@@ -1,0 +1,49 @@
+# Apply a center-tap 3x3 filter to samples 0..15 with bias -3.
+fn digit(value) {
+  let ascii = add(48, value);
+  if lt(9, value) { ascii = add(87, value); }
+  return ascii;
+}
+
+fn print_output(value) {
+  memory line 12;
+  let index = 0;
+  while lt(index, 4) {
+    let byte = bitand(shr(value, mul(index, 8)), 255);
+    let out = add(line, mul(index, 3));
+    store8(digit(shr(byte, 4)), out);
+    store8(digit(bitand(byte, 15)), add(out, 1));
+    store8(32, add(out, 2));
+    index = add(index, 1);
+  }
+  store8(10, add(line, 11));
+  return host.write(1, line, 12);
+}
+
+fn main() {
+  memory packet 27;
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    store8(8, packet);
+    let index = 0;
+    while lt(index, 16) {
+      store8(index, add(add(packet, 1), index));
+      index = add(index, 1);
+    }
+    index = 0;
+    while lt(index, 9) {
+      store8(eq(index, 4), add(add(packet, 17), index));
+      index = add(index, 1);
+    }
+    store8(0xfd, add(packet, 26));
+    drop nvdla.submit(packet);
+  } else {
+    failed = 1;
+    if eq(exchange.status(), 1) {
+      let output = exchange.value();
+      drop print_output(output);
+      failed = bitxor(output, 0x07060302);
+    }
+  }
+  return failed;
+}

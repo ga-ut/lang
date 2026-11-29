@@ -333,6 +333,9 @@ Commands `9` and `10` select the version 2 owner and sender ABI. Commands
 value. All five carry the same profile-3 source-unit payload. Both compiler
 passes start ordinary fixed storage after a 48-byte platform prefix. The
 framer supplies the ordinary Gaut module `exchange` for these builds.
+The profile-2 board can bind a supervisor handler to a command-10 target.
+The NVDLA board supplies its interface version and packet layout through
+ordinary Gaut modules. [Resident device interface](NVDLA.md#resident-application-interface)
 Profile-3 command `14` carries one command line for the resident shell.
 Command `15` compiles stored sources for the requested profile and writes
 `gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.

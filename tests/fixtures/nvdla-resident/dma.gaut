@@ -1,0 +1,5 @@
+# The accelerator's DMA window is outside an ordinary cell's mappings.
+fn main() {
+  drop load8(0xc0000000);
+  return 0;
+}

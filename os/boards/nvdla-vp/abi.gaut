@@ -1,0 +1,6 @@
+# The low byte of the NVDLA service ID is outside the installed cell slots.
+fn target() { return 0x414c44564e; }
+fn version() { return 1; }
+fn packet_bytes() { return 27; }
+fn maximum_seconds() { return 8; }
+fn timed_out() { return 4; }

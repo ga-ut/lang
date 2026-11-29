@@ -1,0 +1,32 @@
+gaut-os: ready
+gaut-os: received 1
+gaut: invalid source
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+02 03 06 07
+gaut-os: test passed
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+02 03 06 07
+gaut-os: test passed
+gaut-os: ready
+gaut-os: received 1
+gaut-os: test failed
+gaut-os: ready
+gaut-os: received 2
+gaut-os: test failed
+gaut-os: ready
+0x0000000000000001
+gaut-os: test passed
+gaut-os: ready
+02 03 06 07
+gaut-os: test passed
+gaut-os: ready

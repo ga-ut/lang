@@ -1,0 +1,36 @@
+# The 27-byte packet ends at the last byte of v2 fixed storage.
+fn main() {
+  memory arena 917456;
+  let packet = add(arena, sub(917456, protocol.packet_bytes()));
+  let samples = add(packet, 1);
+  let weights = add(packet, 17);
+  let failed = 0;
+  let i = 0;
+  if eq(exchange.status(), 0) {
+    store8(8, packet);
+    while lt(i, 16) {
+      store8(sub(i, 8), add(samples, i));
+      i = add(i, 1);
+    }
+    i = 0;
+    while lt(i, 9) {
+      store8(0, add(weights, i));
+      i = add(i, 1);
+    }
+    store8(0xff, weights);
+    store8(2, add(weights, 8));
+    store8(1, add(packet, 26));
+    drop nvdla.submit(packet);
+  } else {
+    failed = bitor(bitxor(exchange.status(), 1), bitxor(exchange.version(), 1));
+    let output = exchange.value();
+    while lt(i, 4) {
+      let start = add(samples, add(mul(shr(i, 1), 4), bitand(i, 1)));
+      let expected = reference.at(start, 4, weights, 1);
+      let actual = bitand(shr(output, mul(i, 8)), 255);
+      failed = bitor(failed, bitxor(actual, expected));
+      i = add(i, 1);
+    }
+  }
+  return failed;
+}

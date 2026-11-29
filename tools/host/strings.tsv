@@ -23,10 +23,12 @@ unknown_mode	unknown build profile
 suffix	.gaut
 linux_adapter	gaut/adapters/linux/platform.gaut
 os_adapter	gaut/adapters/gaut-os/platform.gaut
+devices_adapter	gaut/adapters/gaut-os/devices.gaut
 cell_adapter	gaut/adapters/common/cell.gaut
 verify_adapter	gaut/adapters/common/verification.gaut
 exchange_adapter	gaut/adapters/gaut-os/exchange.gaut
 platform	platform
+devices	devices
 cell	cell
 verification	verification
 exchange	exchange
@@ -92,7 +94,7 @@ case_cmd	case
 idle_error	serial wait exceeded its CPU or shutdown bound
 idle_record	Idle QEMU CPU in centiseconds over two seconds: 	Significant space
 compiler_dir	gaut/compiler
-compiler_layout	compiler\nemitter\nincremental\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ncell\nverification\n
+compiler_layout	compiler\nemitter\nincremental\nlexer\nparser\nrequest\nresident\nshell\nstorage\nsymbols\nplatform\ndevices\ncell\nverification\n
 work_test	workspace-test
 work_fixed	workspace-fixed-point
 unit_path	app.gaut

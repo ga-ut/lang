@@ -14,6 +14,7 @@ expect	gaut-os: stored shell\ngaut-os: ready\n
 expect	gaut-os: stored storage\ngaut-os: ready\n
 expect	gaut-os: stored symbols\ngaut-os: ready\n
 expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored devices\ngaut-os: ready\n
 expect	gaut-os: stored cell\ngaut-os: ready\n
 expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: ready\n
@@ -28,6 +29,7 @@ expect	gaut-os: stored shell\ngaut-os: ready\n
 expect	gaut-os: stored storage\ngaut-os: ready\n
 expect	gaut-os: stored symbols\ngaut-os: ready\n
 expect	gaut-os: stored platform\ngaut-os: ready\n
+expect	gaut-os: stored devices\ngaut-os: ready\n
 expect	gaut-os: stored cell\ngaut-os: ready\n
 expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n

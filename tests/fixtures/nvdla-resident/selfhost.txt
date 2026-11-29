@@ -1,0 +1,45 @@
+gaut-os: ready
+gaut-os: stored compiler
+gaut-os: ready
+gaut-os: stored emitter
+gaut-os: ready
+gaut-os: stored incremental
+gaut-os: ready
+gaut-os: stored lexer
+gaut-os: ready
+gaut-os: stored parser
+gaut-os: ready
+gaut-os: stored request
+gaut-os: ready
+gaut-os: stored resident
+gaut-os: ready
+gaut-os: stored shell
+gaut-os: ready
+gaut-os: stored storage
+gaut-os: ready
+gaut-os: stored symbols
+gaut-os: ready
+gaut-os: stored platform
+gaut-os: ready
+gaut-os: stored devices
+gaut-os: ready
+gaut-os: stored cell
+gaut-os: ready
+gaut-os: stored verification
+gaut-os: ready
+gaut-os: stored board
+gaut-os: ready
+gaut-os: stored nvdla
+gaut-os: ready
+gaut-os: stored bdma
+gaut-os: ready
+gaut-os: stored layer
+gaut-os: ready
+gaut-os: stored driver
+gaut-os: ready
+gaut-os: ready
+gaut-os: test passed
+gaut-os: ready
+02 03 06 07
+gaut-os: test passed
+gaut-os: ready
