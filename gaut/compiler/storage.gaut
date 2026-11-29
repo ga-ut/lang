@@ -33,15 +33,7 @@ fn source_record_size() {
 }
 
 fn record_checksum(record) {
-  let offset = 0;
-  let checksum = 0xcbf29ce484222325;
-
-  while lt(offset, source_record_size()) {
-    checksum = mul(bitxor(checksum, load8(add(record, offset))), 0x100000001b3);
-    offset = add(offset, 1);
-  }
-
-  return checksum;
+  return request.checksum(record, source_record_size());
 }
 
 fn catalog_entry(catalog, index) {
@@ -174,24 +166,26 @@ fn record_matches_entry(record, entry) {
   return matches;
 }
 
-fn load_catalog(catalog, scratch) {
+fn load_catalog(catalog) {
   let index = 0;
-  let name_length = 0;
-
   while lt(index, catalog_capacity()) {
-    store64(index, add(scratch, source_record_size()));
-    if platform.workspace_load(scratch) {
-      if record_valid(scratch) {
-        name_length = load64(add(scratch, 8));
-        if eq(catalog_find(catalog, add(scratch, 24), name_length), 0) {
-          drop catalog_set(catalog, index, scratch);
-        }
+    let record = platform.workspace_record(index);
+    if record {
+      if record_valid(record) {
+        let length = load64(add(record, 8));
+        if eq(catalog_find(catalog, add(record, 24), length), 0) { drop catalog_set(catalog, index, record); }
       }
     }
     index = add(index, 1);
   }
-
   return 0;
+}
+
+fn checked_record(entry, state) {
+  let record = platform.workspace_record(catalog_index(entry));
+  if eq(record, 0) { drop compiler.fail(state); }
+  if eq(record_matches_entry(record, entry), 0) { drop compiler.fail(state); }
+  return record;
 }
 
 fn store_request(source, input_size, scratch, catalog, state) {
@@ -266,112 +260,57 @@ fn store_request(source, input_size, scratch, catalog, state) {
   return 0;
 }
 
-fn restore_request(source, input_size, scratch, catalog, state) {
-  let name_length = 0;
-  let name = 0;
-  let entry = 0;
-  let index = 0;
-  let source_length = 0;
-  let restored_size = 0;
-
-  if lt(input_size, 33) {
-    drop compiler.fail(state);
-  }
-  if eq(eq(input_size, add(load64(add(source, 8)), 16)), 0) {
-    drop compiler.fail(state);
-  }
-  if eq(eq(load64(source), 3), 0) {
-    drop compiler.fail(state);
-  }
-  if eq(eq(load64(add(source, 16)), 3), 0) {
-    drop compiler.fail(state);
-  }
-
-  name_length = request.request_u64(add(source, 24));
-  if bitand(lt(0, name_length), lt(name_length, 65)) {
-  } else {
-    drop compiler.fail(state);
-  }
-  if eq(eq(input_size, add(32, name_length)), 0) {
-    drop compiler.fail(state);
-  }
-
-  name = add(source, 32);
-  if eq(symbols.module_name_valid(name, name_length), 0) {
-    drop compiler.fail(state);
-  }
-  entry = catalog_find(catalog, name, name_length);
-  if eq(entry, 0) {
-    drop compiler.fail(state);
-  }
-  index = catalog_index(entry);
-  store64(index, add(scratch, source_record_size()));
-  if eq(platform.workspace_load(scratch), 0) {
-    drop compiler.fail(state);
-  }
-  if eq(record_matches_entry(scratch, entry), 0) {
-    drop compiler.fail(state);
-  }
-
-  source_length = load64(add(entry, 16));
-  restored_size = add(add(48, name_length), source_length);
-  store64(3, source);
-  store64(sub(restored_size, 16), add(source, 8));
-  store64(1, add(source, 16));
-  store64(1, add(source, 24));
-  store64(name_length, add(source, 32));
-  store64(source_length, add(source, 40));
-  drop copy_bytes(add(scratch, 24), add(source, 48), name_length);
-  drop copy_bytes(add(scratch, 88), add(add(source, 48), name_length), source_length);
-  return restored_size;
+fn named(project, frame, size, catalog, state) {
+  if lt(size, 33) { drop compiler.fail(state); }
+  let length = request.request_u64(add(frame, 24));
+  if bitor(lt(64, length), eq(eq(size, add(32, length)), 0)) { drop compiler.fail(state); }
+  if eq(eq(load64(frame), 3), 0) { drop compiler.fail(state); }
+  let name = add(frame, 32);
+  let entry = catalog_find(catalog, name, length);
+  if eq(entry, 0) { drop compiler.fail(state); }
+  let record = checked_record(entry, state);
+  store64(3, project);
+  store64(0, add(project, 24));
+  return request.add_unit(project, name, length, add(record, 88), load64(add(record, 16)), 0, 0);
 }
 
-fn append_workspace_unit(source, request_size, record, state) {
-  let name_length = load64(add(record, 8));
-  let source_length = load64(add(record, 16));
-  let record_size = add(add(16, name_length), source_length);
-  let cursor = 0;
-
-  if lt(131072, add(request_size, record_size)) {
-    drop compiler.fail(state);
+fn workspace(project, frame, size, catalog, state) {
+  let selected = lt(24, size);
+  let count = catalog_capacity();
+  store64(load64(frame), project);
+  store64(0, add(project, 24));
+  if selected {
+    drop request.decode(project, frame, size, 6, state);
+    count = load64(add(project, 24));
   }
-
-  cursor = add(source, request_size);
-  drop write_u64(cursor, name_length);
-  drop write_u64(add(cursor, 8), source_length);
-  drop copy_bytes(add(record, 24), add(cursor, 16), name_length);
-  drop copy_bytes(add(record, 88), add(add(cursor, 16), name_length), source_length);
-  return add(request_size, record_size);
-}
-
-fn restore_workspace_request(source, scratch, catalog, state) {
   let index = 0;
-  let entry = 0;
-  let unit_count = 0;
-  let request_size = 32;
-
-  while lt(index, catalog_capacity()) {
-    entry = catalog_entry(catalog, index);
+  while lt(index, count) {
+    let entry = catalog_entry(catalog, index);
+    let unit = request.entry(project, index);
+    if selected {
+      let length = load64(add(unit, 8));
+      let origin_size = load64(add(unit, 24));
+      if bitor(lt(64, length), bitor(lt(origin_size, 9), lt(1031, origin_size))) { drop compiler.fail(state); }
+      entry = catalog_find(catalog, load64(unit), length);
+      if eq(entry, 0) { drop compiler.fail(state); }
+    }
     if load64(entry) {
-      store64(index, add(scratch, source_record_size()));
-      if eq(platform.workspace_load(scratch), 0) {
-        drop compiler.fail(state);
+      let record = checked_record(entry, state);
+      if selected {
+        let origin = load64(add(unit, 16));
+        let wanted = request.request_u64(origin);
+        if eq(eq(wanted, request.checksum(add(record, 88), load64(add(record, 16)))), 0) { drop compiler.fail(state); }
+        store64(add(origin, 8), add(unit, 32));
+        store64(sub(load64(add(unit, 24)), 8), add(unit, 40));
+        store64(add(record, 88), add(unit, 16));
+        store64(load64(add(record, 16)), add(unit, 24));
+      } else {
+        drop request.add_unit(project, add(record, 24), load64(add(record, 8)),
+                              add(record, 88), load64(add(record, 16)), 0, 0);
       }
-      if eq(record_matches_entry(scratch, entry), 0) {
-        drop compiler.fail(state);
-      }
-      request_size = append_workspace_unit(source, request_size, scratch, state);
-      unit_count = add(unit_count, 1);
     }
     index = add(index, 1);
   }
-
-  if eq(unit_count, 0) {
-    drop compiler.fail(state);
-  }
-
-  store64(sub(request_size, 16), add(source, 8));
-  store64(1, add(source, 16));
-  store64(unit_count, add(source, 24));
-  return request_size;
+  if eq(load64(add(project, 24)), 0) { drop compiler.fail(state); }
+  return 0;
 }

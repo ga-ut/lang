@@ -118,13 +118,18 @@ added. A fixed-point request retains one generated compiler, transfers control
 to it, and lets that compiler compare the size and every byte of its following
 generation before reporting through the same Gaut-native verdict.
 
-The workspace commands carry no source bytes. Gaut OS scans up to 64 named
-records from the QEMU `virt` second CFI flash bank into an 8192-byte metadata
-catalog, reads one selected payload at a time, reconstructs the same unpadded
-multi-unit command `1` request in memory, and uses the existing parser and
-compiler path. Profile `3` executes and judges the workspace; profile `2`
-performs the same native fixed-point check. Replacement keeps physical order
-across shutdown without adding project, file-system, or import syntax.
+Gaut OS compiles selected modules directly from validated CFI flash records.
+The short workspace commands reuse all stored sources. To run an external
+project of more than 128 KiB, the launcher sends its modules individually
+and then selects their names in manifest order.
+
+```text
+./dist/gaut run . boot --requests /tmp/application.flash workspace /path/to/application
+```
+
+Each stored module can hold 32680 source bytes, with up to 64 modules per
+workspace. Native builds accept 128 KiB per module. [Build limits and usage](docs/HOST-TOOLS.md)
+
 
 ## Run inside Gaut OS
 

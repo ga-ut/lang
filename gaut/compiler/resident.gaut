@@ -39,6 +39,7 @@ fn main() {
   memory output 262144;
   memory state 65536;
   memory catalog_memory 8192;
+  memory project 3104;
   memory transport 8;
   let input_size = 0;
   let received = 49;
@@ -58,7 +59,7 @@ fn main() {
 
   store64(0, transport);
   drop storage.clear(catalog_memory);
-  drop storage.load_catalog(catalog_memory, source);
+  drop storage.load_catalog(catalog_memory);
   input_size = next_request(source, 131072, catalog_memory, state, transport);
   while input_size {
     command = load64(add(source, 16));
@@ -78,13 +79,10 @@ fn main() {
     exporting = eq(command, 15);
     if exporting {
       if bitor(eq(eq(input_size, 24), 0), eq(eq(load64(source), 2), 0)) { drop compiler.fail(state); }
-      input_size = storage.restore_workspace_request(source, output, catalog_memory, state);
+      drop storage.workspace(project, source, input_size, catalog_memory, state);
     }
 
     if workspace_mode {
-      if eq(eq(input_size, 24), 0) {
-        drop compiler.fail(state);
-      }
       if eq(load64(source), 3) {
         test_mode = 1;
       } else {
@@ -94,7 +92,7 @@ fn main() {
           drop compiler.fail(state);
         }
       }
-      input_size = storage.restore_workspace_request(source, output, catalog_memory, state);
+      drop storage.workspace(project, source, input_size, catalog_memory, state);
     }
 
     if test_mode {
@@ -115,7 +113,7 @@ fn main() {
       drop storage.store_request(source, input_size, output, catalog_memory, state);
     } else {
       if eq(command, 3) {
-        input_size = storage.restore_request(source, input_size, output, catalog_memory, state);
+        drop storage.named(project, source, input_size, catalog_memory, state);
         named_run = 1;
       }
 
@@ -130,7 +128,8 @@ fn main() {
         received = add(received, 1);
       }
 
-      result = request.compile_with_prefix(source, input_size, output, state,
+      if eq(bitor(named_run, bitor(workspace_mode, exporting)), 0) { drop request.decode(project, source, input_size, 1, state); }
+      result = request.compile_project(project, output, state,
         bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix);
       if exporting {
         memory header 24;

@@ -1,0 +1,130 @@
+# Build and run an external project from a checksum-pinned release. Five
+# physical source files each contribute 400 reachable arithmetic statements.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/large-project/gaut.project	-	gaut.project
+stage	tests/fixtures/large-project/main.gaut	-	main.gaut
+stage	tests/fixtures/large-project/route.gaut	-	route.gaut
+stage	tests/fixtures/large-project/route.gaut	-	good.gaut
+stage	gaut/examples/invalid.gaut	-	unlisted.gaut
+begin	test
+source	fixture
+line	fn initial() { return 2; }
+end-source
+save-source	seed.gaut
+begin	test
+source	fixture
+line	fn initial() { return 7; }
+end-source
+save-source	change.gaut
+begin	test
+source	fixture
+line	fn result() {
+line	  let value = alpha.step(0);
+line	  return seed.initial(value);
+line	}
+end-source
+save-source	bad.gaut
+begin	test
+source	fixture
+line	fn step(initial) {
+line	  let accumulated_module_value = initial;
+repeat	400	  accumulated_module_value = bitxor(accumulated_module_value, 1);\n
+line	  return add(accumulated_module_value, 8);
+line	}
+end-source	26506
+save-source	first.gaut
+save-source	second.gaut
+save-source	third.gaut
+save-source	fourth.gaut
+save-source	fifth.gaut
+enter-release
+flash	project.flash
+expect	42\n
+run-source	gaut.project
+compile	child	gaut.project	app.img
+# A stored module outside the selected manifest must never enter this build.
+request	store	unlisted.gaut
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored unlisted\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored alpha\ngaut-os: ready\n
+expect	gaut-os: stored beta\ngaut-os: ready\n
+expect	gaut-os: stored gamma\ngaut-os: ready\n
+expect	gaut-os: stored delta\ngaut-os: ready\n
+expect	gaut-os: stored epsilon\ngaut-os: ready\n
+expect	gaut-os: stored pipeline\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: received 1\n42\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A delayed selection with a mismatching source fingerprint is rejected before execution.
+begin	workspace-test
+source	seed
+line	stale-idseed.gaut
+end-source
+emit
+shutdown
+expect	gaut-os: ready\ngaut: invalid source\ngaut-os: ready\n
+boot
+
+# Replace just the leaf, then compile the same sources again.
+stage	change.gaut	-	seed.gaut
+expect	47\n
+run-source	gaut.project
+compile	child	gaut.project	app.img
+stage	app.img	-	changed.img
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored alpha\ngaut-os: ready\n
+expect	gaut-os: stored beta\ngaut-os: ready\n
+expect	gaut-os: stored gamma\ngaut-os: ready\n
+expect	gaut-os: stored delta\ngaut-os: ready\n
+expect	gaut-os: stored epsilon\ngaut-os: ready\n
+expect	gaut-os: stored pipeline\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: received 1\n47\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# The failed build preserves its published image. The same bad forward call
+# is diagnosed inside the guest before the repaired request runs in that boot.
+stage	bad.gaut	-	route.gaut
+expect	route.gaut:3:10: module pipeline: wrong argument count for seed.initial (expected 0, got 1)\n
+compile	child	gaut.project	app.img
+same	app.img	changed.img
+request	workspace	gaut.project
+stage	good.gaut	-	route.gaut
+compile	child	gaut.project	app.img
+same	app.img	changed.img
+expect	47\n
+run-source	gaut.project
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored alpha\ngaut-os: ready\n
+expect	gaut-os: stored beta\ngaut-os: ready\n
+expect	gaut-os: stored gamma\ngaut-os: ready\n
+expect	gaut-os: stored delta\ngaut-os: ready\n
+expect	gaut-os: stored epsilon\ngaut-os: ready\n
+expect	gaut-os: stored pipeline\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: received 1\nroute.gaut:3:10: module pipeline: wrong argument count for seed.initial (expected 0, got 1)\ngaut-os: ready\n
+expect	gaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored alpha\ngaut-os: ready\n
+expect	gaut-os: stored beta\ngaut-os: ready\n
+expect	gaut-os: stored gamma\ngaut-os: ready\n
+expect	gaut-os: stored delta\ngaut-os: ready\n
+expect	gaut-os: stored epsilon\ngaut-os: ready\n
+expect	gaut-os: stored pipeline\ngaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: received 1\n47\ngaut-os: test passed\ngaut-os: ready\n
+boot

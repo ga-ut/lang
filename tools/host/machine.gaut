@@ -119,7 +119,7 @@ fn build(kernel, profile, source, output, frame, serial) {
       bitor(io.equal(profile, text.linux()), io.equal(profile, text.os()))), 0) {
     drop io.fatal(text.unknown_mode(), profile);
   }
-  let size = requests.encode(frame, profile, source);
+  let size = requests.encode(frame, profile, source, 0);
   let bytes = artifact(kernel, frame, size, serial);
   if eq(bytes, 0) { drop io.fatal(text.artifact_error(), source); }
   let executable = io.equal(profile, text.macos());

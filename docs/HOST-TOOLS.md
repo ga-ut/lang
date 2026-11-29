@@ -58,11 +58,31 @@ platform = ../../adapters/linux/native.gaut
   Mach-O uses its header-page data area. Linux ELF appends a 15360-byte bank
   to its loadable segment.
 
-The project file is a build input outside the source language. It is limited
-to 16 KiB. The compiler accepts up to 64 selected units in its existing
-131072-byte request. The native compiler can emit a Gaut OS image or a child
-image from a project directory. The resident console and serial interface
-accept named source units.
+The project file is limited to 16 KiB. Native `build` and `run` open each
+selected source once and keep its bytes and origin in a separate process-owned
+mapping. A build accepts 1–64 modules of up to 131072 source bytes each. Both
+compiler passes and deferred call diagnostics use this snapshot. A subsequent
+build opens the selected files again. The function, fixed-memory and generated
+image limits still apply.
+
+To run a multi-frame project on Gaut OS, use the repository launcher from its
+checkout. The application can live anywhere. On Linux use `./dist/gaut-linux`
+as the executable in these examples.
+
+```text
+./dist/gaut run /path/to/application
+./dist/gaut run . boot --requests /tmp/application.flash workspace /path/to/application
+```
+
+The native `workspace PROJECT` command writes one bounded store request per
+selected child module followed by a command `6` selection. The launcher appends
+the shutdown request. Each stored source can contain up to 32680 bytes and
+each module name up to 64 bytes. Opening the same flash replaces matching names.
+The final selection checks source fingerprints and compiles only the names in
+this project's manifest order. A mismatching or missing record rejects the
+selection. The guest reports the original path, line and byte column for a bad
+call. `gaut request PROJECT` continues to emit one inline child frame with a
+131072-byte limit. [External project regression](../tests/cases/large-project.case)
 
 ```text
 ./dist/gaut build gaut/native /tmp/gaut-macos macos
@@ -139,9 +159,9 @@ repository command below.
 | --- | --- |
 | `run [SOURCE ...]` | Compile and run up to nine children in one Gaut OS boot. The default runs the two high-memory acceptance programs. |
 | `run --shell [SOURCE ...]` | Preload sources and relay terminal or batch input to the guest. Direct serial-console operation is documented in [the OS contract](OS.md#gaut-shell). |
-| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or workspace operation. |
+| `request MODE INPUT OUTPUT` | Write one binary request for a source, directory, stored name, terminal line or whole-catalog operation. |
 | `boot STREAM` | Boot the reference machine with a binary stream. A dash selects standard input. |
-| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
+| `boot --requests FLASH MODE INPUT [MODE INPUT ...]` | Encode the pairs, expand `workspace PROJECT` into module stores and a selection, append shutdown and boot once with the specified flash file. A following command can reopen the same disk. |
 | `boot --service FLASH [MODE INPUT ...]` | Start the bounded settings deployment. With pairs, encode the requests and append operator shutdown. Without pairs, relay binary standard input directly to the UART. |
 | `build IMAGE PROFILE SOURCE OUTPUT` | Exercise a particular resident compiler through QEMU and validate its reply before publishing an artifact. |
 | `test [NAME]` | Run a named case or the complete case inventory. |

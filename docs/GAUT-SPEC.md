@@ -309,7 +309,7 @@ offset  size  meaning
 Command `2` is valid only for profile `3` and stores exactly one source-unit
 record without compiling it. Command `3` is valid only for profile `3` and is
 followed by an eight-byte module-name length and the exact name bytes. It finds
-that stored source, reconstructs one command `1` request, and runs it. Command
+the stored source, validates the record and runs the module. Command
 `4` is valid only for profile `3` and carries the same source-unit payload as
 command `1`. The supervisor compiles and runs it through the same path, treats
 the returned `main()` word as a test result, and emits one result record: zero
@@ -317,12 +317,15 @@ passes and every nonzero word fails. Command `5` is valid only for profile `2`
 and also carries the command `1` source-unit payload. It retains the generated
 compiler, transfers control to it, and has that compiler build and compare the
 following generation before emitting the same test result record. Command `6`
-carries no source-unit payload. It walks every occupied source-catalog entry in
-physical storage order, reads each selected payload into one reusable scratch
-region, and reconstructs one ordinary unpadded command `1` request. Under
-profile `3` the result is executed and judged like command `4`; under profile
-`2` it is retained and judged like command `5`. Other profiles reject command
-`6`. Profile-3 commands `7` (install or replace an owner) and `8` (run a
+selects stored modules. A 24-byte request selects the entire catalog in physical
+order. A longer request carries a little-endian count (1–64) followed by one
+unpadded record for each selected module in project order. Each record contains
+a u64 name length, a u64 origin length, the name, a little-endian u64 FNV-1a
+fingerprint of the exact source bytes, and the original path bytes. The origin
+length includes the eight fingerprint bytes and 1–1023 path bytes. The receiver
+checks each named source against its fingerprint before parsing. Profile `3`
+runs the result as a test. Profile `2` builds and compares compiler generations.
+Other profiles reject command `6`. Profile-3 commands `7` (install or replace an owner) and `8` (run a
 requesting cell) carry the command `1` source-unit payload. The resident
 supervisor uses the four-word exchange record documented in `docs/OS.md`.
 Commands `9` and `10` select the version 2 owner and sender ABI. Commands
@@ -356,9 +359,10 @@ Storing an existing name replaces the same physical record; a new name takes
 the first empty catalog entry. No allocator or implicit growth exists. Under
 profile `2`, ordinary platform functions read or write one exact 32768-byte
 record through the board adapter; persistence remains platform behavior rather
-than Gaut syntax. Workspace reconstruction reuses the existing output region as
-its one-record scratch buffer and writes each unaligned request length bytewise,
-matching the ordinary request reader instead of requiring padding.
+than Gaut syntax. The compiler's two passes use an ordered table of
+module names, stable source spans and optional diagnostic paths. Inline requests
+point into the checked frame. A stored project points into the validated flash
+records. Source size across modules can therefore exceed one serial frame.
 
 The resident Gaut OS input channel may place multiple requests consecutively.
 Serial requests have no padding because `host.read` consumes the exact declared
@@ -417,7 +421,7 @@ lowerings may differ only where the selected machine boundary requires it:
   to the overwritten generation. Other profiles currently reject this effect.
 
 `platform.run(address)`, `platform.fixed_point(address, size)`,
-`platform.workspace_load(record)`, `platform.workspace_save(record)`, and
+`platform.workspace_record(index)`, `platform.workspace_save(record)`, and
 `platform.ready()` are not effects. They are ordinary functions in the
 profile-supplied `platform` module. The profile `2` module implements `run` by
 installing the image in one fixed `cell` record, resolving its generation
@@ -426,11 +430,9 @@ return or fault. Translation policy is built in ordinary Gaut platform code. It
 stages a fixed-point generation with ordinary loads and stores before the same
 control transfer, and owns the retained-image and CFI workspace layout behind
 ordinary Gaut functions. Workspace functions
-use the same ordered memory primitives as other RAM and device access. Layout
-values are called outside byte-copy loops and reused as locals. For one-record
-transfers, the 32768-byte record is followed by one explicit physical-index
-word in the reusable scratch region; this adapter contract is not Gaut syntax
-or an implicit allocation. `ready` is
+use the same ordered memory primitives as other RAM and device access. A read returns the address of the validated flash record or zero.
+A save receives one 32768-byte scratch record followed by its physical-index
+word. `ready` is
 implemented in Gaut with ordered PL011 `load32` and `store32` operations. The
 profile `1` module supplies hosted no-op or rejection implementations. A
 profile `3` request receives no implicit `platform`, `cell`, or `verification`
@@ -462,7 +464,7 @@ bytes.
   width, and unmatched parentheses are compile errors.
 - The whole source is validated before an artifact is written.
 - Failure emits zero artifact bytes and returns a nonzero status.
-- Diagnostic labels use ASCII on a separate error channel. Native builds
+- Diagnostic labels use ASCII on a separate error channel. Native builds and path-bearing workspace selections
   include the original path bytes and the source location for an unknown
   callee or a wrong argument count. [Native diagnostic format](HOST-TOOLS.md#build-and-diagnose-an-external-application)
 

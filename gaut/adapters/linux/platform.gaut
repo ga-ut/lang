@@ -1,5 +1,3 @@
-fn call_error(state, name, length, expected, actual) { return 0; }
-
 fn run(address) {
   return 0;
 }
@@ -8,9 +6,7 @@ fn fixed_point(address, size) {
   return 1;
 }
 
-fn workspace_load(storage_memory) {
-  return 0;
-}
+fn workspace_record(index) { return 0; }
 
 fn workspace_save(storage_memory) {
   return 0;

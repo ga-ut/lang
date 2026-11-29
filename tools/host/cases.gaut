@@ -215,8 +215,7 @@ fn check(case_path, dir, frame, serial) {
       let a = load64(add(vector, 8));
       let b = load64(add(vector, 16));
       if eq(op, 1) { # request using the public encoder
-        used = requests.encode(frame, a, b);
-        drop io.write(stream, frame, used);
+        drop requests.encode(frame, a, b, stream);
       }
       if eq(op, 2) { # begin a request with explicitly named test units
         let info = requests.mode(a);
@@ -388,19 +387,31 @@ fn check(case_path, dir, frame, serial) {
         drop release.manifest(serial);
         drop io.join(kernel, 1024, text.image(), text.empty());
       }
-      if eq(op, 40) {
+      if eq(op, 41) {
+        if bitor(source_header, eq(source_start, 0)) { drop io.fatal(text.case_error(), case_path); }
+        drop machine.save(in_dir(path, dir, a), add(frame, source_start), sub(used, source_start), 0);
+      }
+      if bitor(eq(op, 40), eq(op, 42)) {
         memory args 48;
         drop release.native_args(args, a, b, load64(add(vector, 24)));
+        let running = eq(op, 42);
+        if running {
+          drop process.put(args, 1, text.run());
+          drop process.put(args, 2, a);
+        }
         let stdout = process.spool();
         let stderr = process.spool();
         let status = process.wait(process.spawn_fds(args, 0, stdout, stderr));
         let wanted = 0;
-        if expected_size { wanted = 2; }
+        if bitand(eq(running, 0), lt(0, expected_size)) { wanted = 2; }
+        if eq(eq(status, wanted), 0) { drop io.fatal(text.case_error(), case_path); }
         drop io.seek(stdout, 0);
-        if bitor(eq(eq(status, wanted), 0), io.read(stdout, serial, 1)) { drop io.fatal(text.case_error(), b); }
+        let stdout_size = 0;
+        if running { stdout_size = expected_size; expected_size = 0; }
+        drop match(serial, io.read(stdout, serial, 8193), expected, stdout_size, case_path);
         drop io.close(stdout);
         drop io.seek(stderr, 0);
-        drop match(serial, io.read(stderr, serial, 8193), expected, expected_size, b);
+        drop match(serial, io.read(stderr, serial, 8193), expected, expected_size, case_path);
         drop io.close(stderr);
         expected_size = 0;
         assertions = add(assertions, 1);

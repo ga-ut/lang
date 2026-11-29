@@ -20,8 +20,97 @@ fn fail(state) {
   return 0;
 }
 
-fn fail_call(state, name, length, expected, actual) {
-  drop platform.call_error(state, name, length, expected, actual);
+fn diagnostic_write(data, size) {
+  let failed = 0;
+  while bitand(lt(0, size), eq(failed, 0)) {
+    let bytes = host.write(2, data, size);
+    if eq(bytes, sub(0, 4)) {} else {
+      if bitor(eq(bytes, 0), lt(size, bytes)) { failed = 1; }
+      else { data = add(data, bytes); size = sub(size, bytes); }
+    }
+  }
+  return failed;
+}
+
+fn decimal(value) {
+  memory digits 24;
+  let end = add(digits, 24);
+  let cursor = end;
+  let more = 1;
+  while more {
+    let quotient = 0;
+    while lt(9, value) { value = sub(value, 10); quotient = add(quotient, 1); }
+    cursor = sub(cursor, 1);
+    store8(add(48, value), cursor);
+    value = quotient;
+    more = lt(0, value);
+  }
+  return diagnostic_write(cursor, sub(end, cursor));
+}
+
+# Match the original call token against the build request. A forward call may
+# be resolved after the parser has left the source file that contains it.
+fn fail_call(state, token, size, expected, actual) {
+  memory text 32;
+  let project = state_get(state, 240);
+  let index = 0;
+  while lt(index, load64(add(project, 24))) {
+    let unit = request.entry(project, index);
+    let name = load64(unit);
+    let name_size = load64(add(unit, 8));
+    let source = load64(add(unit, 16));
+    let end = add(source, load64(add(unit, 24)));
+    if bitand(lt(0, load64(add(unit, 32))), bitand(eq(lt(token, source), 0), lt(token, end))) {
+      let line = 1;
+      let column = 1;
+      while lt(source, token) {
+        if eq(load8(source), 10) { line = add(line, 1); column = 1; }
+        else { column = add(column, 1); }
+        source = add(source, 1);
+      }
+      drop diagnostic_write(load64(add(unit, 32)), load64(add(unit, 40)));
+      store8(58, text);
+      drop diagnostic_write(text, 1);
+      drop decimal(line);
+      drop diagnostic_write(text, 1);
+      drop decimal(column);
+      # ": module "
+      store64(0x656c75646f6d203a, text);
+      store64(0x20, add(text, 8));
+      drop diagnostic_write(text, 9);
+      drop diagnostic_write(name, name_size);
+      if eq(expected, 0xffffffffffffffff) {
+        # ": unknown function "
+        store64(0x776f6e6b6e75203a, text);
+        store64(0x6974636e7566206e, add(text, 8));
+        store64(0x206e6f, add(text, 16));
+        drop diagnostic_write(text, 19);
+        drop diagnostic_write(token, size);
+      } else {
+        # ": wrong argument count for "
+        store64(0x20676e6f7277203a, text);
+        store64(0x746e656d75677261, add(text, 8));
+        store64(0x6620746e756f6320, add(text, 16));
+        store64(0x20726f, add(text, 24));
+        drop diagnostic_write(text, 27);
+        drop diagnostic_write(token, size);
+        # " (expected " and ", got "
+        store64(0x7463657078652820, text);
+        store64(0x206465, add(text, 8));
+        drop diagnostic_write(text, 11);
+        drop decimal(expected);
+        store64(0x20746f67202c, text);
+        drop diagnostic_write(text, 6);
+        drop decimal(actual);
+        store8(41, text);
+        drop diagnostic_write(text, 1);
+      }
+      store8(10, text);
+      drop diagnostic_write(text, 1);
+      host.exit(2);
+    }
+    index = add(index, 1);
+  }
   return fail(state);
 }
 

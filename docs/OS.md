@@ -86,15 +86,13 @@ output buffer, calls `verification.images_differ`, and reports zero or nonzero
 through the command `4` result protocol. The host neither extracts the two
 images nor compares or hashes them to decide success.
 
-A command `6` request contains only the normal profile, length, and command
-words. Gaut OS walks every occupied named-source catalog entry in deterministic
-physical order, loads one payload at a time into a reusable scratch region, and
-reconstructs the same unpadded command `1` record accepted by `compile_request`.
-Profile `3` executes and judges the stored workspace through
-the command `4` result protocol. Profile `2` retains and judges compiler
-generations through the command `5` fixed-point path. The second profile `2`
-workspace request is 24 bytes and reuses the resident source inventory instead
-of receiving the source records again.
+A 24-byte command `6` selects every occupied source record in physical order.
+The longer form selects named records in manifest order, checks their source
+fingerprints, and supplies their original diagnostic paths. Both forms use the
+same parser and forward-call resolver. Profile `3` executes and judges the
+workspace. Profile `2` retains the compiler and compares its following
+generation. Two 24-byte requests can reuse the same flash records across the
+generated compiler handoff. [Selection wire format](GAUT-SPEC.md)
 
 The QEMU process must exit by itself with status zero after the ready marker.
 Manual interruption, a surviving emulator process, or measurable idle CPU use
@@ -271,22 +269,16 @@ shutdown. The command interpreter, lookup, compilation and verdict run in Gaut.
 
 The supervisor owns an 8192-byte RAM catalog with capacity for 64 fixed
 112-byte entries. An occupied entry retains a name of at most 64 bytes, source
-length, physical record index, format version, and checksum. The corresponding
-source payload does not remain resident: one reusable 32768-byte region holds a
-record only while it is validated, stored, selected, or appended to a build.
-This replaces the previous ten simultaneously resident payloads without adding
-dynamic allocation.
+length, physical record index, format version, and checksum. A store uses
+one reusable 32768-byte scratch record. Its trailing word identifies the destination slot. The adapter writes that record to the
+matching name's existing sector or the first empty catalog slot.
 
-`store` fills the first empty catalog entry or replaces the entry with the same
-name and synchronizes only that physical record before reporting success. `run`
-loads the selected record and reconstructs one ordinary profile `3` build
-request. A workspace request streams all occupied records into the existing
-131072-byte checked request region and uses the same parser and emitter as an
-immediate build. Because records are unpadded, their two request length words
-are written as little-endian bytes and may begin at unaligned addresses.
-The scratch transfer contract places the physical record index in the word
-immediately following its 32768-byte payload, preserving the existing
-one-argument platform load/save surface.
+For a named run or workspace build, the board adapter checks the sector header
+and payload checksum and exposes a stable, read-only source span to the
+compiler. The synchronous supervisor completes both parser passes and forward
+call resolution before receiving another store. The compiler keeps one 48-byte
+descriptor per selected module and reads its bytes directly from flash. An
+inline build uses the same descriptors pointing into its serial frame.
 
 Compile rejection restarts the resident entry and reconstructs the catalog by
 scanning flash, so a valid stored source remains runnable after an invalid one
@@ -296,7 +288,7 @@ is rejected. Each catalog location owns one 256 KiB flash sector. The first
 offset 4096. Gaut erases the sector, writes the eight payload blocks, and
 commits the header block last. A missing, partial, wrongly indexed,
 out-of-bounds, or checksum-mismatched record is absent from the next catalog.
-Physical sector order is workspace order.
+Physical sector order determines the order of a whole-catalog build.
 
 The repository boot command creates or attaches the exact 64 MiB backing file selected by
 `GAUT_WORKSPACE_FLASH` and maps it as QEMU `pflash1`. The host does not parse,
@@ -370,10 +362,8 @@ The interactive development console waits for unfinished input and gives a
 child an unlimited execution budget. The service serializes requests and
 retires stalled cells. Interleaved writers require arbitration by the port
 owner. The operator retains control over installation and shutdown.
-Persistent records are deliberately capped at 64,
-each source remains capped at 32680 bytes, and the selected workspace must fit
-the existing 131072-byte request region. This catalog is not a filesystem. The
-current CFI adapter assumes the documented QEMU `virt` flash address, bank
+The catalog holds up to 64 records of 32680 source bytes each. Individual
+serial frames have a 131072-byte limit. The current CFI adapter assumes the documented QEMU `virt` flash address, bank
 width, sector size, and buffered-write contract.
 
 ## Durable settings contract

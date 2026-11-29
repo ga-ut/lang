@@ -13,6 +13,7 @@ fixed-point-comparison.case
 flash-source-catalog.case
 gaut-shell.case
 hex-literals.case
+large-project.case
 local-slot-reuse.case
 loop-registers.case
 native-test.case

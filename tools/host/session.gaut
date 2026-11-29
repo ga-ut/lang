@@ -1,7 +1,7 @@
 fn preload(fd, frame, mode, first, count) {
   let i = first;
   while lt(i, count) {
-    let n = requests.encode(frame, mode, io.arg(i));
+    let n = requests.encode(frame, mode, io.arg(i), 0);
     drop io.write(fd, frame, n);
     i = add(i, 1);
   }
@@ -94,9 +94,9 @@ fn run(frame, argc) {
     let fd = process.spool();
     if count { drop preload(fd, frame, text.child(), 2, argc); } else {
       count = 2;
-      let n = requests.encode(frame, text.child(), text.child_one());
+      let n = requests.encode(frame, text.child(), text.child_one(), 0);
       drop io.write(fd, frame, n);
-      n = requests.encode(frame, text.child(), text.child_two());
+      n = requests.encode(frame, text.child(), text.child_two(), 0);
       drop io.write(fd, frame, n);
     }
     drop machine.shutdown(fd);

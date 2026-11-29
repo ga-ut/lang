@@ -1,0 +1,6 @@
+fn result() {
+  let value = seed.initial();
+  value = alpha.step(value);
+  value = beta.step(value);
+  return epsilon.step(delta.step(gamma.step(value)));
+}

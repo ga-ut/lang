@@ -16,7 +16,7 @@ fn main() {
   }
   if io.equal(command, text.request()) {
     drop require(argc, 5);
-    let size = requests.encode(frame, io.arg(2), io.arg(3));
+    let size = requests.encode(frame, io.arg(2), io.arg(3), 0);
     drop machine.save(io.arg(4), frame, size, 0);
     ok = 1;
   }
@@ -42,8 +42,7 @@ fn main() {
         input = process.spool();
         let i = 4;
         while lt(i, argc) {
-          let n = requests.encode(frame, io.arg(i), io.arg(add(i, 1)));
-          drop io.write(input, frame, n);
+          drop requests.encode(frame, io.arg(i), io.arg(add(i, 1)), input);
           i = add(i, 2);
         }
         drop machine.shutdown(input);

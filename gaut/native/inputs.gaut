@@ -14,17 +14,19 @@ fn relative(out, index_path, path, n) {
   return out;
 }
 
-fn unit(frame, used, name, length, path) {
-  let count = load64(add(frame, 24));
-  let start = add(used, add(16, length));
-  if bitor(lt(63, count), lt(131072, start)) { drop sys.message(path); }
-  let record = add(frame, used);
-  store64(length, record);
-  drop sys.copy(add(record, 16), name, length);
-  let size = files.read(path, add(frame, start), sub(131072, start));
-  store64(size, add(record, 8));
-  store64(add(count, 1), add(frame, 24));
-  return add(start, size);
+# The process owns one anonymous mapping per selected module. Fill its source
+# once, close the file, and retain its name and resolved path beside the body.
+fn unit(project, name, length, file, blob, blob_size, text) {
+  let path_size = sys.length(file);
+  let source = platform.source_memory(add(131072, add(length, path_size)));
+  if sys.error(source) { drop sys.message(file); }
+  let size = 0;
+  if text { size = resources.unit(source, file, blob, blob_size, load64(project)); }
+  else { size = files.read(file, source, 131072); }
+  let saved_name = add(source, 131072);
+  let saved_path = sys.copy(saved_name, name, length);
+  drop sys.copy(saved_path, file, path_size);
+  return request.add_unit(project, saved_name, length, source, size, saved_path, path_size);
 }
 
 fn profile_id(name) {
@@ -116,9 +118,8 @@ fn load_list(path, list) {
 }
 
 # A flat list has selected=0. Project rows are appended in declaration order.
-fn entries(frame, row, path, selected, resource, resource_size, paths) {
+fn entries(project, row, path, selected, resource, resource_size) {
   memory resolved 1024;
-  let used = 32;
   let in_section = eq(selected, 0);
   let active = in_section;
   let line = 0;
@@ -147,29 +148,26 @@ fn entries(frame, row, path, selected, resource, resource_size, paths) {
           if eq(bitor(text, symbols.module_name_valid(row, length)), 0) { drop sys.message_line(path, line); }
         }
         if active {
-          let index = load64(add(frame, 24));
+          let index = load64(add(project, 24));
           if lt(63, index) { drop sys.message_line(path, line); }
           let path_size = sys.length(value);
           let file = relative(resolved, path, value, path_size);
-          let directory = load64(paths);
-          if bitand(eq(load8(directory), 0), eq(eq(load8(value), 47), 0)) {
-            store8(0, sys.copy(directory, file, sub(sys.length(file), path_size)));
-          }
-          store64(value, add(add(paths, 8), mul(index, 8)));
           if text {
-            let native = bitor(eq(load64(frame), 1), eq(load64(frame), 4));
+            let native = bitor(eq(load64(project), 1), eq(load64(project), 4));
             if bitor(lt(0, load64(resource_size)), eq(native, 0)) { drop sys.message_line(path, line); }
-            used = resources.unit(frame, used, file, resource, resource_size);
-          } else { used = unit(frame, used, row, length, file); }
+            row = add(row, 1);
+            length = 4;
+          }
+          drop unit(project, row, length, file, resource, resource_size, text);
         }
       }
     }
     row = next;
   }
-  return used;
+  return 0;
 }
 
-fn manifest(frame, path, selected, resource, resource_size, paths, list) {
+fn manifest(project, path, selected, resource, resource_size, list) {
   memory referred 1024;
   let size = load_list(path, list);
   # Historical list paths pin their original source selection independently
@@ -189,27 +187,94 @@ fn manifest(frame, path, selected, resource, resource_size, paths, list) {
       drop load_list(path, list);
     }
   }
-  return entries(frame, list, path, selected, resource, resource_size, paths);
+  return entries(project, list, path, selected, resource, resource_size);
 }
 
-fn request(frame, profile, path, resource, resource_size, paths, list) {
+fn read_project(project, profile, path, resource, resource_size, list) {
   memory name 8;
   memory resolved 1024;
   store32(0x707061, name);
-  store64(profile, frame);
-  store64(1, add(frame, 16));
-  store64(0, add(frame, 24));
+  store64(profile, project);
+  store64(0, add(project, 24));
   store64(0, resource_size);
   if platform.directory(path) { path = in_directory(resolved, path); }
   let n = sys.length(path);
   let flat = 0;
   if lt(5, n) { flat = sys.word(add(path, sub(n, 6)), 6, 0x7374696e752e); }
-  let used = 0;
-  if project_name(path) { used = manifest(frame, path, profile, resource, resource_size, paths, list); }
+  if project_name(path) { drop manifest(project, path, profile, resource, resource_size, list); }
   else {
-    if flat { used = manifest(frame, path, 0, resource, resource_size, paths, list); }
-    else { store64(path, add(paths, 8)); used = unit(frame, 32, name, 3, path); }
+    if flat { drop manifest(project, path, 0, resource, resource_size, list); }
+    else { drop unit(project, name, 3, path, resource, resource_size, 0); }
   }
-  store64(sub(used, 16), add(frame, 8));
-  return used;
+  return 0;
+}
+
+# Serialize either the bounded inline request or one store per module followed
+# by an ordered selection. The latter also carries the original source paths.
+fn send(project, workspace, path, frame) {
+  let count = load64(add(project, 24));
+  let total = 32;
+  let i = 0;
+  let item = 0;
+  let length = 0;
+  let size = 0;
+  if eq(count, 0) { drop sys.message(path); }
+  while lt(i, count) {
+    item = request.entry(project, i);
+    length = load64(add(item, 8));
+    size = load64(add(item, 24));
+    if workspace {
+      if bitor(lt(64, length), bitor(eq(size, 0), lt(32680, size))) { drop sys.message(path); }
+      if eq(symbols.module_name_valid(load64(item), length), 0) { drop sys.message(path); }
+      let prior = 0;
+      while lt(prior, i) {
+        let other = request.entry(project, prior);
+        if symbols.span_equal(load64(item), length, load64(other), load64(add(other, 8))) { drop sys.message(path); }
+        prior = add(prior, 1);
+      }
+      size = load64(add(item, 40));
+      if bitor(eq(size, 0), lt(1023, size)) { drop sys.message(path); }
+      size = add(8, size);
+    }
+    total = add(total, add(16, add(length, size)));
+    i = add(i, 1);
+  }
+  if lt(131072, total) { drop sys.message(path); }
+  store64(3, frame);
+  let cursor = add(frame, 32);
+  i = 0;
+  while lt(i, count) {
+    item = request.entry(project, i);
+    let name = load64(item);
+    length = load64(add(item, 8));
+    let source = load64(add(item, 16));
+    size = load64(add(item, 24));
+    let checksum = 0;
+    if workspace {
+      checksum = request.checksum(source, size);
+      store64(add(32, add(length, size)), add(frame, 8));
+      store64(2, add(frame, 16));
+      store64(1, add(frame, 24));
+      memory lengths 16;
+      store64(length, lengths);
+      store64(size, add(lengths, 8));
+      if sys.write(1, frame, 32) { host.exit(1); }
+      if sys.write(1, lengths, 16) { host.exit(1); }
+      if sys.write(1, name, length) { host.exit(1); }
+      if sys.write(1, source, size) { host.exit(1); }
+      source = load64(add(item, 32));
+      size = load64(add(item, 40));
+    }
+    store64(length, cursor);
+    store64(add(size, mul(workspace, 8)), add(cursor, 8));
+    cursor = sys.copy(add(cursor, 16), name, length);
+    if workspace { store64(checksum, cursor); cursor = add(cursor, 8); }
+    cursor = sys.copy(cursor, source, size);
+    i = add(i, 1);
+  }
+  store64(sub(total, 16), add(frame, 8));
+  store64(1, add(frame, 16));
+  if workspace { store64(6, add(frame, 16)); }
+  store64(count, add(frame, 24));
+  return sys.write(1, frame, total);
 }

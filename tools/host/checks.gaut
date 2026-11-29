@@ -184,7 +184,7 @@ fn terminal(dir, input, source, name, serial, expected, expected_size) {
 }
 
 fn layout(frame) {
-  let size = requests.encode(frame, text.os(), text.compiler_dir());
+  let size = requests.encode(frame, text.os(), text.compiler_dir(), 0);
   let names = text.compiler_layout();
   let used = 32;
   let i = 0;
@@ -198,9 +198,9 @@ fn layout(frame) {
     i = add(i, 1);
   }
   if eq(bitand(eq(i, load64(add(frame, 24))), eq(used, size)), 0) { drop io.fatal(text.case_error(), text.compiler_dir()); }
-  size = requests.encode(frame, text.work_test(), text.dash());
+  size = requests.encode(frame, text.work_test(), text.dash(), 0);
   if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_test()); }
-  size = requests.encode(frame, text.work_fixed(), text.dash());
+  size = requests.encode(frame, text.work_fixed(), text.dash(), 0);
   if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_fixed()); }
   return 0;
 }
@@ -234,7 +234,7 @@ fn capacity(dir, frame, scratch) {
   let used = io.copy(scratch, text.tiny_source(), io.length(text.tiny_source()));
   while lt(used, add(scratch, 131022)) { store8(32, used); used = add(used, 1); }
   drop machine.save(source, scratch, 131021, 0);
-  if eq(eq(requests.encode(frame, text.child(), source), 131072), 0) { drop io.fatal(text.case_error(), source); }
+  if eq(eq(requests.encode(frame, text.child(), source, 0), 131072), 0) { drop io.fatal(text.case_error(), source); }
   drop machine.save(source, scratch, 131022, 0);
   drop process.put(args, 0, io.arg(0));
   drop process.put(args, 1, text.request());
@@ -251,7 +251,7 @@ fn capacity(dir, frame, scratch) {
     drop cases.in_dir(source, folder, name);
     drop machine.save(source, text.tiny_source(), io.length(text.tiny_source()), 0);
     if eq(i, 63) {
-      drop requests.encode(frame, text.child(), folder);
+      drop requests.encode(frame, text.child(), folder, 0);
       if eq(eq(load64(add(frame, 24)), 64), 0) { drop io.fatal(text.case_error(), folder); }
     }
     i = add(i, 1);

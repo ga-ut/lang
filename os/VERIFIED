@@ -1,5 +1,42 @@
 Gaut verification
-2026-11-29
+2026-11-30
+
+Module-at-a-time project input (2026-11-30)
+
+1. An external eight-module application contained 133016 bytes of selected
+   Gaut source. Five 26506-byte files contributed 2000 reachable arithmetic
+   statements. The ef7e59c native compiler rejected the fifth arithmetic
+   file. Its resident image also rejected the complete stored workspace.
+2. The retained native compilers ran the project on Apple M4 macOS 26.5.2
+   and AArch64 Linux 6.12.115. The Gaut OS resident compiler received named
+   modules over PL011 and ran the child. All three printed 42, then 47 after
+   the same one-file edit. The build also ignored a stored, unlisted invalid
+   module and rejected a selection with a stale source fingerprint.
+3. A bad forward call after 128 KiB reported route.gaut:3:10, module
+   pipeline, seed.initial, expected 0, got 1. The native rejection preserved
+   the published child. Repairing just route.gaut reproduced all 36864 child
+   bytes on both hosts. SHA-256 of the repaired child was
+   9a64e3c99cbf03f66d010fc6cb7b0dddcdc0aa248addf61eb21df7b273d3efa8.
+   The guest diagnosed the same call and ran the repair in the same boot.
+4. The previously retained resident image built the new compiler over serial.
+   Two following QEMU generations matched every byte. A separate 133470-byte
+   compiler workspace used 13 flash records. Its guest fixed-point check
+   passed after reboot. Independently exporting the first image, booting it
+   to export its successor, and repeating with that successor reproduced the
+   retained 102400 bytes in all three exports. SHA-256 of each image was
+   6333f3bb86d25593a4ad655acb81264d619bc440273f64561032aa2ca1b5eef6.
+5. Native and resident builds matched for the freestanding compiler and
+   framed Linux ELF. The same external application built in all four profiles.
+   Its freestanding image booted and printed 47 before guest shutdown.
+   Each native host passed all 34 release cases and reproduced the four
+   retained artifacts. The Linux compiler and nested reference-machine tests
+   ran inside an AArch64 Linux VM. Both machines used QEMU without a network
+   device. The Linux guest powered down, QEMU exited zero and no reference
+   emulator process remained. All four dist/SHA256SUMS entries verified.
+
+Reproduce the external project with `dist/gaut run . test large-project`.
+The persistent guest check is `dist/gaut run . test persistent-self-host-workspace-qemu`.
+On AArch64 Linux, select `dist/gaut-linux` for both commands.
 
 Expression operands in registers (2026-11-29)
 

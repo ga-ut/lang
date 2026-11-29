@@ -1,5 +1,3 @@
-fn call_error(state, name, length, expected, actual) { return 0; }
-
 fn cell_records() {
   # Three boot-lifetime records in privileged RAM above the exception stack.
   return 0x47808000;
@@ -634,26 +632,6 @@ fn flash_slot_equal(slot, sector, slot_index) {
   return equal;
 }
 
-fn flash_load_slot(slot, sector, slot_index) {
-  let offset = 0;
-  let data = add(sector, 4096);
-  let valid = flash_slot_header_valid(sector, slot_index);
-  let size = workspace_slot_size();
-
-  if valid {
-    while lt(offset, size) {
-      store32(load32(add(data, offset)), add(slot, offset));
-      offset = add(offset, 4);
-    }
-    if eq(checksum_bytes(slot, workspace_slot_size()), flash_read_u64(add(sector, 32))) {
-    } else {
-      valid = 0;
-    }
-  }
-
-  return valid;
-}
-
 fn flash_save_slot(slot, sector, slot_index) {
   let block = 0;
   let data = add(sector, 4096);
@@ -671,17 +649,18 @@ fn flash_save_slot(slot, sector, slot_index) {
   return 0;
 }
 
-fn workspace_load(destination) {
-  let index = load64(add(destination, workspace_slot_size()));
-  let result = 0;
-  let flash = workspace_flash_base();
-  let sector_size = workspace_sector_size();
-
+# The workspace is synchronous. A validated CFI record remains read-only
+# for both compiler passes and until every forward call has been resolved.
+fn workspace_record(index) {
+  let record = 0;
   if lt(index, 64) {
-    result = flash_load_slot(destination, add(flash, mul(index, sector_size)), index);
+    let sector = add(workspace_flash_base(), mul(index, workspace_sector_size()));
+    if flash_slot_header_valid(sector, index) {
+      let data = add(sector, 4096);
+      if eq(checksum_bytes(data, workspace_slot_size()), flash_read_u64(add(sector, 32))) { record = data; }
+    }
   }
-
-  return result;
+  return record;
 }
 
 fn workspace_save(source) {

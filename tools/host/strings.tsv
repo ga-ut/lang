@@ -14,7 +14,7 @@ slash	/
 dot	.
 dash	-
 git	git
-modes	linux\t1 1 s L\ngaut-os\t2 1 s G\ngaut-child\t3 1 s -\ntest\t3 4 s -\ncell-owner\t3 7 s -\ncell-request\t3 8 s -\ncell-owner-v2\t3 9 s E\ncell-request-v2\t3 10 s E\ncell-approver\t3 11 s E\ncell-propose\t3 12 s E\ncell-apply\t3 13 s E\nsettings-owner\t3 16 s E\nsettings-write\t3 17 s E\nsettings-read\t3 18 s E\nshell\t3 14 l -\nfixed-point\t2 5 s G\nstore\t3 2 s -\nrun\t3 3 n -\nworkspace-test\t3 6 z -\nworkspace-fixed-point\t2 6 z -\nmacos\t4 1 s -\n
+modes	linux\t1 1 s L\ngaut-os\t2 1 s G\ngaut-child\t3 1 s -\ntest\t3 4 s -\ncell-owner\t3 7 s -\ncell-request\t3 8 s -\ncell-owner-v2\t3 9 s E\ncell-request-v2\t3 10 s E\ncell-approver\t3 11 s E\ncell-propose\t3 12 s E\ncell-apply\t3 13 s E\nsettings-owner\t3 16 s E\nsettings-write\t3 17 s E\nsettings-read\t3 18 s E\nshell\t3 14 l -\nfixed-point\t2 5 s G\nstore\t3 2 s -\nrun\t3 3 n -\nworkspace\t3 6 p -\nworkspace-test\t3 6 z -\nworkspace-fixed-point\t2 6 z -\nmacos\t4 1 s -\n
 request_max	request exceeds the 131072-byte limit
 units_max	a request needs between 1 and 64 source units
 store_file	a stored source must be one file
@@ -79,7 +79,7 @@ children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
 usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\nsave-source\nrun-source\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
@@ -108,7 +108,7 @@ default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-case_arities	3232235211212224333722141411212244342414
+case_arities	323223521121222433372214141121224434241422
 help	--help
 sums	dist/SHA256SUMS
 dist_prefix	dist/

@@ -61,8 +61,8 @@ new value committed by its successor.
   existing Gaut-native test result protocol
 - `tests/cases/self-host-qemu.case` supplies the source records and observes the final
   verdict without using `cmp`, a hash, or host artifact extraction to decide it
-- command `6` reconstructs one ordinary multi-unit command `1` request by
-  loading occupied catalog records one at a time without receiving source bytes
+- command `6` validates each selected flash record and passes its source span
+  to the compiler in catalog or manifest order
 - profile `3` workspace execution distinguishes an initial failing helper from
   its same-name replacement and reports both through Gaut-native verdicts
 - the twelve compiler, platform, cell, and verification units can be stored once and
@@ -289,8 +289,15 @@ previous platform lists point to their respective projects. The
 [project regression](../tests/cases/project.case) compares all four targets
 against independent flat lists and checks rejection of a missing selected file.
 
-The current resident compiler uses 129121 of the 131072 bytes available in one
-source request. The qualified deployment uses a private local UART and QEMU
+The module-input milestone is verified on Apple Silicon macOS, AArch64 Linux
+and Gaut OS. One external eight-module project contains 133016 source bytes,
+including 2000 reachable arithmetic statements. Changing a leaf changes the
+printed result from 42 to 47. A bad forward call after the first 128 KiB identifies
+its source location. Repair restores the previous image. The resident compiler
+also rebuilds from a stored workspace larger than one serial frame.
+[External project acceptance](../tests/cases/large-project.case) · [Guest fixed point](../tests/cases/persistent-self-host-workspace-qemu.case)
+
+The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.
 

@@ -1,0 +1,11 @@
+fn main() {
+  memory digits 3;
+  let value = pipeline.result();
+  let tens = 0;
+  while lt(9, value) { value = sub(value, 10); tens = add(tens, 1); }
+  store8(add(48, tens), digits);
+  store8(add(48, value), add(digits, 1));
+  store8(10, add(digits, 2));
+  drop host.write(1, digits, 3);
+  return 0;
+}

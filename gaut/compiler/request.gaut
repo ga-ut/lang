@@ -10,47 +10,68 @@ fn request_u64(address) {
   return value;
 }
 
-fn parse_units(source, input_size, state, unit_count) {
-  let info = 0;
+fn checksum(bytes, size) {
+  let end = add(bytes, size);
+  let value = 0xcbf29ce484222325;
+  while lt(bytes, end) {
+    value = mul(bitxor(value, load8(bytes)), 0x100000001b3);
+    bytes = add(bytes, 1);
+  }
+  return value;
+}
+
+# An entry holds three byte spans: module name, immutable source and optional
+# diagnostic path. Both parser passes and forward calls use the same spans.
+fn entry(project, index) { return add(add(project, 32), mul(index, 48)); }
+
+fn add_unit(project, name, length, source, size, path, path_size) {
+  let count = load64(add(project, 24));
+  let unit = entry(project, count);
+  store64(name, unit);
+  store64(length, add(unit, 8));
+  store64(source, add(unit, 16));
+  store64(size, add(unit, 24));
+  store64(path, add(unit, 32));
+  store64(path_size, add(unit, 40));
+  store64(add(count, 1), add(project, 24));
+  return 0;
+}
+
+fn decode(project, frame, size, command, state) {
+  if bitor(lt(size, 32), lt(131072, size)) { drop compiler.fail(state); }
+  if eq(eq(load64(add(frame, 8)), sub(size, 16)), 0) { drop compiler.fail(state); }
+  if eq(eq(load64(add(frame, 16)), command), 0) { drop compiler.fail(state); }
+  let count = load64(add(frame, 24));
+  if lt(64, count) { drop compiler.fail(state); }
+  store64(load64(frame), project);
+  store64(0, add(project, 24));
+  let cursor = add(frame, 32);
+  let end = add(frame, size);
+  while count {
+    if lt(sub(end, cursor), 16) { drop compiler.fail(state); }
+    let length = request_u64(cursor);
+    let bytes = request_u64(add(cursor, 8));
+    let name = add(cursor, 16);
+    if lt(sub(end, name), length) { drop compiler.fail(state); }
+    let source = add(name, length);
+    if lt(sub(end, source), bytes) { drop compiler.fail(state); }
+    drop add_unit(project, name, length, source, bytes, 0, 0);
+    cursor = add(source, bytes);
+    count = sub(count, 1);
+  }
+  if eq(eq(cursor, end), 0) { drop compiler.fail(state); }
+  return 0;
+}
+
+fn parse_units(project, state) {
   let unit_index = 0;
-  let request_cursor = add(source, 32);
-  let request_end = add(source, input_size);
-  let name_address = 0;
-  let name_length = 0;
-  let unit_source = 0;
-  let unit_source_size = 0;
-  let module_index = 0;
-  let unit_functions = 0;
-
-  while lt(unit_index, unit_count) {
-    if lt(request_end, request_cursor) {
-      drop compiler.fail(state);
-    }
-    if lt(sub(request_end, request_cursor), 16) {
-      drop compiler.fail(state);
-    }
-
-    name_length = request_u64(request_cursor);
-    unit_source_size = request_u64(add(request_cursor, 8));
-    request_cursor = add(request_cursor, 16);
-    if eq(name_length, 0) {
-      drop compiler.fail(state);
-    }
-    if eq(unit_source_size, 0) {
-      drop compiler.fail(state);
-    }
-    if lt(sub(request_end, request_cursor), name_length) {
-      drop compiler.fail(state);
-    }
-
-    name_address = request_cursor;
-    request_cursor = add(request_cursor, name_length);
-    if lt(sub(request_end, request_cursor), unit_source_size) {
-      drop compiler.fail(state);
-    }
-
-    unit_source = request_cursor;
-    request_cursor = add(request_cursor, unit_source_size);
+  while lt(unit_index, load64(add(project, 24))) {
+    let unit = entry(project, unit_index);
+    let name_address = load64(unit);
+    let name_length = load64(add(unit, 8));
+    let unit_source = load64(add(unit, 16));
+    let unit_source_size = load64(add(unit, 24));
+    let module_index = 0;
     if eq(compiler.state_get(state, 216), 1) {
       module_index = symbols.module_add(state, name_address, name_length);
     } else {
@@ -64,14 +85,14 @@ fn parse_units(source, input_size, state, unit_count) {
     drop compiler.state_set(state, 0, unit_source);
     drop compiler.state_set(state, 8, add(unit_source, unit_source_size));
     drop lexer.next_token(state);
-    unit_functions = 0;
+    let unit_functions = 0;
 
     while eq(eq(compiler.state_get(state, 32), 0), 0) {
       if eq(eq(compiler.state_get(state, 32), 1), 0) {
         drop compiler.fail(state);
       }
 
-      info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
+      let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
       if eq(bitand(info, 255), 1) {
         drop parser.parse_function(state);
         unit_functions = add(unit_functions, 1);
@@ -86,95 +107,30 @@ fn parse_units(source, input_size, state, unit_count) {
     unit_index = add(unit_index, 1);
   }
 
-  if eq(eq(request_cursor, request_end), 0) {
-    drop compiler.fail(state);
-  }
   return 0;
 }
 
-# A source-supplied host module owns its qualified names, in any unit order.
-# Inspect only bounded record headers here. parse_units validates every body.
-fn supplies_host(source, size, count) {
-  let cursor = add(source, 32);
-  let end = add(source, size);
-  let found = 0;
-  while bitand(lt(0, count), eq(found, 0)) {
-    count = sub(count, 1);
-    if lt(sub(end, cursor), 16) { count = 0; } else {
-      let name = request_u64(cursor);
-      let body = request_u64(add(cursor, 8));
-      cursor = add(cursor, 16);
-      if lt(sub(end, cursor), name) { count = 0; } else {
-        if eq(name, 4) {
-          found = bitand(bitand(eq(load8(cursor), 104), eq(load8(add(cursor, 1)), 111)),
-                         bitand(eq(load8(add(cursor, 2)), 115), eq(load8(add(cursor, 3)), 116)));
-        }
-        cursor = add(cursor, name);
-        if lt(sub(end, cursor), body) { count = 0; } else { cursor = add(cursor, body); }
-      }
-    }
-  }
-  return found;
-}
-
-fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_prefix) {
+fn compile_project(project, output, state, retain_output, fixed_prefix) {
   let entry_call = 0;
   let file_size = 0;
   let cursor = 0;
-  let profile = 0;
-  let payload_size = 0;
-  let unit_count = 0;
+  let profile = load64(project);
+  let count = load64(add(project, 24));
   let clear_index = 0;
   let result = 0;
-
-
-  if lt(917504, fixed_prefix) {
-    drop compiler.fail(state);
-  }
-  if lt(input_size, 32) {
-    drop compiler.fail(state);
-  }
-  if lt(131072, input_size) {
-    drop compiler.fail(state);
-  }
-  profile = load64(source);
-  payload_size = load64(add(source, 8));
-  if eq(eq(input_size, add(payload_size, 16)), 0) {
-    drop compiler.fail(state);
-  }
-  if eq(eq(load64(add(source, 16)), 1), 0) {
-    drop compiler.fail(state);
-  }
-  unit_count = load64(add(source, 24));
-  if eq(unit_count, 0) {
-    drop compiler.fail(state);
-  }
-  if lt(64, unit_count) {
-    drop compiler.fail(state);
-  }
-
+  if bitor(lt(917504, fixed_prefix), bitor(eq(count, 0), lt(64, count))) { drop compiler.fail(state); }
+  if bitor(eq(profile, 0), lt(4, profile)) { drop compiler.fail(state); }
+  store64(project, add(state, 240));
   drop compiler.state_set(state, 24, output);
-  drop compiler.state_set(state, 64, 0);
-  drop compiler.state_set(state, 72, 0);
-  drop compiler.state_set(state, 80, 0);
+  let offset = 64;
+  while lt(offset, 240) {
+    store64(0, add(state, offset));
+    offset = add(offset, 8);
+  }
   drop compiler.state_set(state, 88, fixed_prefix);
-  drop compiler.state_set(state, 96, 0);
-  drop compiler.state_set(state, 104, 0);
-  drop compiler.state_set(state, 112, 0);
-  drop compiler.state_set(state, 120, 0);
   drop compiler.state_set(state, 128, add(output, 262144));
-  drop compiler.state_set(state, 136, 0);
-  drop compiler.state_set(state, 144, 0);
-  drop compiler.state_set(state, 152, 0);
-  drop compiler.state_set(state, 160, 0);
-  drop compiler.state_set(state, 168, 0);
-  drop compiler.state_set(state, 176, 0);
-  drop compiler.state_set(state, 184, 0);
-  drop compiler.state_set(state, 192, 0);
+  drop compiler.state_set(state, 160, sub(profile, 1));
   drop compiler.state_set(state, 216, 1);
-  drop compiler.state_set(state, 224, 0);
-  drop compiler.state_set(state, 232, 0);
-  drop compiler.state_set(state, 200, 0);
   while lt(clear_index, 256) {
     # Function local counts, activation depths, and per-depth slot ranges.
     store64(0, add(add(state, 38912), mul(clear_index, 8)));
@@ -189,30 +145,21 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
     clear_index = add(clear_index, 1);
   }
 
-  if eq(profile, 1) {
-    drop compiler.state_set(state, 160, 0);
-  } else {
-    if eq(profile, 2) {
-      drop compiler.state_set(state, 160, 1);
-    } else {
-      if eq(profile, 3) {
-        drop compiler.state_set(state, 160, 2);
-      } else {
-        if eq(profile, 4) {
-          drop compiler.state_set(state, 160, 3);
-        } else {
-          drop compiler.fail(state);
-        }
-      }
-    }
-  }
-
   drop symbols.init_canonical(state);
   if bitor(eq(profile, 1), eq(profile, 4)) {
-    if eq(supplies_host(source, input_size, unit_count), 0) { drop symbols.bind_host_entry(state); }
+    memory host_name 8;
+    store32(0x74736f68, host_name);
+    let found = 0;
+    let index = 0;
+    while bitand(eq(found, 0), lt(index, count)) {
+      let unit = entry(project, index);
+      found = symbols.span_equal(load64(unit), load64(add(unit, 8)), host_name, 4);
+      index = add(index, 1);
+    }
+    if eq(found, 0) { drop symbols.bind_host_entry(state); }
   }
   drop emitter.emit_entry(state, compiler.state_get(state, 160));
-  drop parse_units(source, input_size, state, unit_count);
+  drop parse_units(project, state);
 
   if eq(compiler.state_get(state, 104), 0) {
     drop compiler.fail(state);
@@ -238,7 +185,7 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   drop compiler.state_set(state, 224, 0);
   drop compiler.state_set(state, 200, 0);
   entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
-  drop parse_units(source, input_size, state, unit_count);
+  drop parse_units(project, state);
   if eq(compiler.state_get(state, 104), 0) {
     drop compiler.fail(state);
   }
@@ -290,6 +237,8 @@ fn compile_with_prefix(source, input_size, output, state, retain_output, fixed_p
   return result;
 }
 
-fn compile_request(source, input_size, output, state, retain_output) {
-  return compile_with_prefix(source, input_size, output, state, retain_output, 0);
+fn compile_request(source, size, output, state, retain_output) {
+  memory project 3104;
+  drop decode(project, source, size, 1, state);
+  return compile_project(project, output, state, retain_output, 0);
 }

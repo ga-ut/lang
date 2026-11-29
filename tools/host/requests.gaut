@@ -184,7 +184,7 @@ fn project_frame(frame, source) {
   return size;
 }
 
-fn encode(frame, profile_name, source) {
+fn encode(frame, profile_name, source, stream) {
   let row = mode(profile_name);
   let profile = number(row);
   let command = number(add(row, 2));
@@ -212,5 +212,16 @@ fn encode(frame, profile_name, source) {
     used = end;
   }
   store64(sub(used, 16), add(frame, 8));
+  if eq(kind, 112) {
+    if eq(stream, 0) { drop io.fatal(text.args_error(), profile_name); }
+    memory args 32;
+    let compiler = text.macos_compiler();
+    if eq(os.native_profile(), 1) { compiler = text.linux_compiler(); }
+    drop process.put(args, 0, compiler);
+    drop process.put(args, 1, profile_name);
+    drop process.put(args, 2, source);
+    drop process.run(args, 0, stream);
+    used = 0;
+  } else { if stream { drop io.write(stream, frame, used); } }
   return used;
 }
