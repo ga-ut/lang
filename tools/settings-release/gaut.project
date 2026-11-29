@@ -1,0 +1,20 @@
+[modules]
+@text = strings.tsv
+
+[targets.macos]
+os = ../host/darwin.gaut
+disk = darwin.gaut
+
+[targets.linux]
+os = ../host/linux.gaut
+disk = linux.gaut
+
+[modules]
+io = ../host/io.gaut
+process = ../host/process.gaut
+tree = ../host/tree.gaut
+sha256 = ../../gaut/native/sha256.gaut
+bundle = bundle.gaut
+target = target.gaut
+checks = checks.gaut
+main = main.gaut

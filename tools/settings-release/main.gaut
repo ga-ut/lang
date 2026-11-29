@@ -1,0 +1,35 @@
+fn main() {
+  memory data 262145;
+  memory pin 66;
+  memory directory 1024;
+  let count = load64(host.startup());
+  let action = io.arg(1);
+  let root = io.arg(2);
+  let status = 0;
+  if bitand(eq(count, 2), io.equal(action, text.help())) { drop io.print(1, text.usage()); host.exit(0); }
+  if bitand(eq(count, 7), io.equal(action, text.pack())) { host.exit(bundle.pack(root, data)); }
+  if bitand(eq(count, 7), io.equal(action, text.check())) { host.exit(checks.run(data)); }
+  if bitand(eq(count, 3), io.equal(action, text.init())) { host.exit(target.init(root)); }
+  let install = bitand(eq(count, 5), io.equal(action, text.install()));
+  let select = bitand(eq(count, 4), io.equal(action, text.use()));
+  let active = io.equal(action, text.active());
+  let apply = io.equal(action, text.apply());
+  let operate = bitand(eq(count, 3), bitor(active, bitor(apply, bitor(io.equal(action, text.read()), io.equal(action, text.serve())))));
+  operate = bitor(operate, bitand(eq(count, 4), apply));
+  if eq(bitor(install, bitor(select, operate)), 0) { drop io.print(2, text.usage()); host.exit(2); }
+  let lock = target.acquire(root);
+  if install { drop target.install(root, io.arg(3), io.arg(4), data); }
+  else {
+    let id = pin;
+    if select { id = io.arg(3); } else { drop target.active(root, pin); }
+    drop target.slot(directory, root, id);
+    drop bundle.verify(directory, id, 0, data);
+    if select { drop target.select(root, id); }
+    else {
+      if active { drop io.print(1, id); drop io.print(1, text.newline()); }
+      else { status = target.boot(directory, action, io.arg(3), data); }
+    }
+  }
+  drop io.close(lock);
+  return status;
+}

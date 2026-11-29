@@ -228,6 +228,11 @@ column. Run `./dist/gaut run . test external-application` to exercise the broken
 build, repair the helper and read the approved value on the reference machine.
 [Build and diagnose the external application](docs/HOST-TOOLS.md#build-and-diagnose-an-external-application)
 
+The native `gaut-settings` operator installs a verified release and keeps its
+flash across upgrades and rollbacks. On the selected QEMU target both the
+upgrade and the restored release read value 7 at version 2 on their first boot.
+[Installation, release hashes and recovery](docs/SETTINGS-RELEASE.md)
+
 For a long-lived service, `./dist/gaut run . boot --service /tmp/gaut-settings.flash`
 reads binary frames from standard input. Each cell entry gets one second.
 If a writer disconnects after starting a frame, the guest discards it within

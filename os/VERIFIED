@@ -1,6 +1,42 @@
 Gaut verification
 2026-11-29
 
+Installed settings release and rollback (2026-11-29)
+
+1. Clean checkouts of 5749572 and 2a46fbd ran the full reference verifier
+   on Apple Silicon macOS 26.5.2. All 30 previous and 31 upgrade cases
+   passed, including two following byte-identical resident compiler
+   generations. Each checkout reproduced all four retained artifacts.
+   The freestanding kernels were independently rebuilt for the two
+   packages and matched their respective dist/gaut-os.img. The owner
+   and client each built as a 4096-byte child on both revisions.
+2. Two independent macOS builds of each package reproduced its manifest.
+   A Gaut operator installed the previous package outside the compiler
+   checkout, booted the bounded service and ran the supplied client.
+   New flash read 0 at version 1. The approved write returned 7 at
+   version 2. Switching to the upgrade, replaying ID 1 and restoring
+   the previous release all returned 7 at version 2 on that same disk.
+   The entire flash kept SHA-256
+   d5cb0b69d801e84145cc4ecd2460e86e2f96f13ae76236905874427e3fbade25.
+3. On a separate target the upgrade wrote 9 at version 3. The previous
+   release read it before reinstalling the cells and replayed the same
+   receipt at version 3. A networkless AArch64 Linux 6.12.115 guest
+   independently packaged both releases with its native driver and
+   passed the same public install, upgrade and rollback check with
+   QEMU 10.0.0. The Linux guest powered down and the outer QEMU exited zero.
+4. A damaged input package, reinitialization of a populated target, and
+   a switch during a live serial session were rejected on macOS. Retrying
+   a partial staged install succeeded. A missing or short flash prevented
+   boot or activation. Selecting a known good release after damage to
+   the active pointer recovered the original value from the original flash.
+5. In 20 measured cold boots per release on macOS QEMU 11.1.0, the maxima
+   across both releases were 50.71 ms to read, 60.12 ms for an approved
+   write, 29.77 ms to retry and 103.64 ms to start and read recovered
+   state. Peak emulator RSS was 48.00 MiB with 128 MiB configured guest
+   RAM. All 40 guests requested shutdown and exited zero. The manifests
+   are in releases/settings and the procedure, limits and per-release
+   observations are in docs/SETTINGS-RELEASE.md.
+
 External settings application (2026-11-29)
 
 1. A directory outside the checkout used copied release binaries, their

@@ -334,6 +334,7 @@ requests in order. A complete frame can queue while a cell is running.
 After a writer disconnects mid-frame, its replacement waits for the next
 `gaut-os: ready` before sending. Possession of the serial port grants operator
 access, including installation and the sixteen-byte shutdown request.
+[Installed releases, operator access and rollback](SETTINGS-RELEASE.md)
 
 Once the first byte arrives, the guest gives the entire header and payload
 two board-clock seconds to arrive. It discards a partial frame, reports

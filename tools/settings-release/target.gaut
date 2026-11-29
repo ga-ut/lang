@@ -1,0 +1,166 @@
+fn init(root) {
+  memory stage 1024;
+  memory file 1024;
+  if io.mode(root, 0) { drop io.fatal(text.exists(), root); }
+  drop bundle.staging(stage, root);
+  drop io.checked(os.mkdir(bundle.path(file, stage, text.releases())), file);
+  drop bundle.path(file, stage, text.flash());
+  let fd = io.checked(io.open(file, 0xa02), file);
+  drop io.checked(os.truncate(fd, 67108864), file);
+  drop io.checked(disk.sync(fd), file);
+  drop io.close(fd);
+  drop bundle.sync_dir(stage);
+  return io.checked(os.rename(stage, root), root);
+}
+
+# The controller holds the directory lock through the guest's shutdown.
+# Only init can create the target's state disk.
+fn acquire(root) {
+  memory file 1024;
+  if eq(eq(io.mode(root, 0), 0x4000), 0) { drop io.fatal(text.file_error(), root); }
+  let fd = io.checked(io.open(root, 0), root);
+  if io.error(disk.lock(fd)) { drop io.fatal(text.busy(), root); }
+  drop bundle.path(file, root, text.flash());
+  if eq(eq(io.mode(file, 0), 0x8000), 0) { drop io.fatal(text.bad_flash(), file); }
+  if eq(eq(io.file_size(file), 67108864), 0) { drop io.fatal(text.bad_flash(), file); }
+  return fd;
+}
+
+fn slot(out, root, pin) {
+  drop bundle.path(out, root, text.releases());
+  return bundle.path(out, out, bundle.pin(pin));
+}
+
+fn active(root, pin) {
+  memory file 1024;
+  let size = io.file(bundle.path(file, root, text.current()), pin, 66);
+  if bitor(eq(eq(size, 65), 0), eq(eq(load8(add(pin, 64)), 10), 0)) { drop io.fatal(text.invalid(), file); }
+  store8(0, add(pin, 64));
+  return bundle.pin(pin);
+}
+
+fn select(root, pin) {
+  memory pending 1024;
+  memory file 1024;
+  memory line 65;
+  store8(10, io.copy(line, pin, 64));
+  drop bundle.put(bundle.path(pending, root, text.pending()), line, 65, 384);
+  drop bundle.path(file, root, text.current());
+  drop io.checked(os.rename(pending, file), file);
+  return bundle.sync_dir(root);
+}
+
+fn install(root, source, pin, data) {
+  memory release 1024;
+  memory stage 1024;
+  memory file 1024;
+  drop slot(release, root, pin);
+  drop bundle.verify(source, pin, 0, data);
+  if eq(io.mode(release, 0), 0) {
+    drop bundle.path(stage, root, text.releases());
+    drop bundle.path(stage, stage, text.incoming());
+    if eq(io.mode(stage, 0), 0) { drop io.checked(os.mkdir(stage), stage); }
+    if eq(eq(io.mode(stage, 0), 0x4000), 0) { drop io.fatal(text.invalid(), stage); }
+    drop bundle.path(file, stage, text.dist());
+    if eq(io.mode(file, 0), 0) { drop io.checked(os.mkdir(file), file); }
+    if eq(eq(io.mode(file, 0), 0x4000), 0) { drop io.fatal(text.invalid(), file); }
+    drop bundle.verify(source, pin, stage, data);
+    drop bundle.sync_dir(file);
+    drop bundle.sync_dir(stage);
+    drop io.checked(os.rename(stage, release), release);
+    drop bundle.sync_dir(bundle.path(file, root, text.releases()));
+  }
+  drop bundle.verify(release, pin, 0, data);
+  return select(root, pin);
+}
+
+fn frame(fd, directory, name, command, data) {
+  memory file 1024;
+  let n = bundle.member(bundle.path(file, directory, name), data, command);
+  return io.write(fd, data, n);
+}
+
+# The public release driver honors GAUT_OS_IMAGE. Bind it to this verified
+# slot even if the operator's shell had selected a development image.
+fn bind_kernel() {
+  let entry = load64(add(host.startup(), 16));
+  let n = io.length(text.image_key());
+  while load64(entry) {
+    let value = load64(entry);
+    if eq(lt(io.length(value), n), 0) {
+      if io.same(value, text.image_key(), n) { store64(text.pinned_image(), entry); }
+    }
+    entry = add(entry, 8);
+  }
+  return 0;
+}
+
+fn receipt(data, size, writing) {
+  let line = text.ready();
+  let ready = io.length(line);
+  let pass = io.length(text.passed());
+  let before = add(ready, mul(mul(writing, 3), pass));
+  let good = eq(size, add(add(before, 52), pass));
+  if good {
+    good = io.same(data, line, ready);
+    let i = ready;
+    while lt(i, before) {
+      good = bitand(good, io.same(add(data, i), text.passed(), pass));
+      i = add(i, pass);
+    }
+    let row = add(data, before);
+    good = bitand(good, io.same(row, text.version(), 10));
+    good = bitand(good, io.same(add(row, 26), text.value(), 9));
+    i = 0;
+    while lt(i, 16) {
+      good = bitand(good, bundle.hex(load8(add(row, add(10, i)))));
+      good = bitand(good, bundle.hex(load8(add(row, add(35, i)))));
+      i = add(i, 1);
+    }
+    good = bitand(good, eq(load8(add(row, 51)), 10));
+    good = bitand(good, io.same(add(row, 52), text.passed(), pass));
+  }
+  return good;
+}
+
+fn boot(directory, action, request, data) {
+  memory args 40;
+  memory end 16;
+  let interactive = io.equal(action, text.serve());
+  let writing = io.equal(action, text.apply());
+  let input = 0;
+  let output = 1;
+  if eq(interactive, 0) {
+    input = process.spool();
+    output = process.spool();
+    if writing {
+      drop frame(input, directory, text.owner_file(), 16, data);
+      drop frame(input, directory, text.approver_file(), 11, data);
+      if load8(request) {
+        let n = bundle.member(request, data, 17);
+        drop io.write(input, data, n);
+      } else { drop frame(input, directory, text.write_file(), 17, data); }
+    }
+    drop frame(input, directory, text.read_file(), 18, data);
+    store64(0, end);
+    store64(0, add(end, 8));
+    drop io.write(input, end, 16);
+    drop io.seek(input, 0);
+  }
+  drop bind_kernel();
+  drop io.checked(os.chdir(directory), directory);
+  drop process.put(args, 0, text.local_driver());
+  drop process.put(args, 1, text.boot());
+  drop process.put(args, 2, text.service());
+  drop process.put(args, 3, text.board_flash());
+  let status = process.wait(process.spawn(args, input, output));
+  if eq(interactive, 0) {
+    drop io.close(input);
+    drop io.seek(output, 0);
+    let size = io.read(output, data, 8193);
+    drop io.close(output);
+    drop io.write(1, data, size);
+    if eq(receipt(data, size, writing), 0) { drop io.fatal(text.verdict(), directory); }
+  }
+  return status;
+}

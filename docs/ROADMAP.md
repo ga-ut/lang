@@ -1,10 +1,10 @@
 # Gaut roadmap
 
-The next milestone is to install and operate one settings release on the
-selected target. An external Gaut project now builds the client and owner,
-locates a bad call in the client's helper, and runs the repaired application
-on the reference machine.
-[Production milestones](#route-to-a-first-production-deployment)
+All five milestones for the local settings service have passed on the selected
+single-core AArch64 QEMU machine. Two installed releases read the same approved
+setting after upgrade and rollback. The preceding release also recovered a
+new value committed by its successor.
+[Deployment and operating limits](SETTINGS-RELEASE.md) · [Production milestones](#route-to-a-first-production-deployment)
 
 ## Current verified boundary
 
@@ -254,7 +254,7 @@ confirms the owner retained the exact expected value.
 
 ## Route to a first production deployment
 
-The proposed first product is a local settings service on one selected
+The first deployment is a local settings service on the selected
 AArch64 target. A client reads a setting, proposes a new value and receives a
 result. An owner holds the value and an independent cell can approve a change.
 The counter exercises communication and approval. The settings service
@@ -267,7 +267,7 @@ The following milestones describe the guarantees of the settings service.
 | 2. Preserve an acknowledged value — verified in QEMU | Five forced power cuts exercise the first write, reuse of an old sector, the commit boundary and a lost reply. Rebooting recovers the previous or new value as appropriate. Replaying the last ID returns its receipt without advancing state. [Crash recovery](../tests/cases/settings-power.case) · [Setting and retry checks](../tests/cases/settings-requests.case) |
 | 3. Keep the service available — verified in QEMU | The selected settings deployment bounds each cell entry to one second and each started frame to two. Independent writers disconnect during a header and payload. A replacement reads the committed value, retries once and makes a new write in the same boot. Stalled owners and approvers are retired, and application exit leaves the machine available. [Service acceptance test](../tests/cases/service-availability.case) |
 | 4. Build and diagnose an application — verified outside the checkout and in QEMU | A checksum-pinned native compiler builds the external client and owner. A bad call identifies its module, file, line and byte column. Repairing only that helper restores the original child image. The same settings test passes on the reference target and reads back 7 at version 2. [Diagnostic interface](HOST-TOOLS.md#build-and-diagnose-an-external-application) · [Acceptance test](../tests/cases/external-application.case) |
-| 5. Package and operate one release | From a clean checkout, build the application and retained compiler, run the reference verification, install on the selected target and run the client end to end. Document who can install code on its control interface. Upgrade with existing state, restore the previous supported release and read back the value. Record the artifact hashes, supported protocol versions, recovery procedure and measured latency, memory and restart time against the product's stated limits. |
+| 5. Package and operate one release — verified on the selected QEMU target | Clean checkouts reproduced the application and compiler. Installing `5749572`, upgrading to `2a46fbd` and restoring `5749572` preserved value 7 at version 2 on one flash. The previous release also read and replayed a new value written after upgrade. Forty cold boots met the latency, restart and memory limits. [Release pins, operator access, protocol and recovery](SETTINGS-RELEASE.md) |
 
 Native development runs on Apple Silicon and AArch64 Linux. Each native
 Gaut compiler opens source files, emits and runs programs, and rebuilds the
@@ -287,8 +287,9 @@ previous platform lists point to their respective projects. The
 against independent flat lists and checks rejection of a missing selected file.
 
 The current resident compiler uses 130808 of the 131072 bytes available in one
-source request. Milestone 5 covers installation, state-preserving upgrade and
-restore on the selected target, and measurement against its product limits.
+source request. The qualified deployment uses a private local UART and QEMU
+CFI flash. A physical board or a network-facing service needs its own target
+and acceptance measurements.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can

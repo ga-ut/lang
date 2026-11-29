@@ -1,0 +1,73 @@
+# Run the public operator commands in separate processes. A read before each
+# reinstall proves that the boot image recovered the value independently.
+fn invoke(root, action, first, second, expected, reject) {
+  memory args 48;
+  memory output 8193;
+  drop process.put(args, 0, io.arg(0));
+  drop process.put(args, 1, action);
+  drop process.put(args, 2, root);
+  if first { drop process.put(args, 3, first); }
+  if second { drop process.put(args, 4, second); }
+  let fd = process.spool();
+  let errors = 2;
+  if reject { errors = fd; }
+  let status = process.wait(process.spawn_fds(args, 0, fd, errors));
+  drop io.seek(fd, 0);
+  let size = io.read(fd, output, 8193);
+  drop io.close(fd);
+  let ok = eq(status, 0);
+  if reject { ok = lt(0, status); }
+  else {
+    if expected {
+      if io.equal(action, text.active()) {
+        ok = bitand(ok, bitand(eq(size, 65), bitand(io.same(output, expected, 64), eq(load8(add(output, 64)), 10))));
+      } else {
+        let writing = io.equal(action, text.apply());
+        ok = bitand(ok, target.receipt(output, size, writing));
+        let offset = add(io.length(text.ready()), mul(mul(writing, 3), io.length(text.passed())));
+        ok = bitand(ok, io.same(add(output, offset), expected, io.length(expected)));
+      }
+    } else { ok = bitand(ok, eq(size, 0)); }
+  }
+  if eq(ok, 0) { drop io.write(2, output, size); drop io.fatal(text.verdict(), action); }
+  return 0;
+}
+
+fn run(data) {
+  memory scratch 1024;
+  memory root 1024;
+  memory file 1024;
+  memory old_hash 65;
+  memory new_hash 65;
+  let old = bundle.pin(io.arg(3));
+  let candidate = bundle.pin(io.arg(5));
+  let size = bundle.member(bundle.path(file, io.arg(2), text.kernel()), data, 0);
+  drop bundle.digest(old_hash, data, size);
+  size = bundle.member(bundle.path(file, io.arg(4), text.kernel()), data, 0);
+  drop bundle.digest(new_hash, data, size);
+  if io.equal(old_hash, new_hash) { drop io.fatal(text.invalid(), file); }
+  drop process.temp(scratch, 1);
+  drop bundle.path(root, scratch, text.test_target());
+  drop invoke(root, text.init(), 0, 0, 0, 0);
+  drop invoke(root, text.install(), io.arg(2), old, 0, 0);
+  drop invoke(root, text.active(), 0, 0, old, 0);
+  drop invoke(root, text.read(), 0, 0, text.empty_setting(), 0);
+  drop invoke(root, text.apply(), 0, 0, text.seven(), 0);
+  drop invoke(root, text.init(), 0, 0, 0, 1);
+  drop invoke(root, text.install(), io.arg(4), old, 0, 1);
+  drop invoke(root, text.active(), 0, 0, old, 0);
+  drop invoke(root, text.install(), io.arg(4), candidate, 0, 0);
+  drop invoke(root, text.active(), 0, 0, candidate, 0);
+  drop invoke(root, text.read(), 0, 0, text.seven(), 0);
+  drop invoke(root, text.apply(), 0, 0, text.seven(), 0);
+  drop invoke(root, text.use(), old, 0, 0, 0);
+  drop invoke(root, text.active(), 0, 0, old, 0);
+  drop invoke(root, text.read(), 0, 0, text.seven(), 0);
+  drop invoke(root, text.use(), candidate, 0, 0, 0);
+  drop invoke(root, text.apply(), io.arg(6), 0, text.nine(), 0);
+  drop invoke(root, text.use(), old, 0, 0, 0);
+  drop invoke(root, text.read(), 0, 0, text.nine(), 0);
+  drop invoke(root, text.apply(), io.arg(6), 0, text.nine(), 0);
+  drop tree.walk(scratch, text.empty(), 0, 1);
+  return io.print(1, text.upgrade_ok());
+}

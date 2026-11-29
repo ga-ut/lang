@@ -1,0 +1,10 @@
+# A fresh ID on the upgraded service. Its receipt must survive rollback.
+fn main() {
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    drop exchange.request(exchange.target(), 2, 9);
+  } else {
+    failed = bitor(bitxor(exchange.status(), 1), bitor(bitxor(exchange.version(), 3), bitxor(exchange.value(), 9)));
+  }
+  return failed;
+}

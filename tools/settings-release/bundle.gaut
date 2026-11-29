@@ -1,0 +1,185 @@
+# A release is an ordinary directory and a canonical SHA256SUMS for six files.
+fn path(out, root, name) {
+  drop io.join(out, 1024, root, text.slash());
+  return io.join(out, 1024, out, name);
+}
+
+fn sync_dir(directory) {
+  let fd = io.checked(io.open(directory, 0), directory);
+  drop io.checked(disk.sync(fd), directory);
+  return io.close(fd);
+}
+
+fn put(file, data, size, mode) {
+  let fd = io.checked(io.open(file, 0x601), file);
+  drop io.write(fd, data, size);
+  drop io.checked(os.chmod(fd, mode), file);
+  drop io.checked(disk.sync(fd), file);
+  return io.close(fd);
+}
+
+# Use a sibling directory so publishing the completed tree takes one rename.
+fn staging(out, destination) {
+  memory digits 24;
+  memory prefix 1024;
+  drop io.join(prefix, 1024, destination, text.stage_suffix());
+  drop io.join(prefix, 1024, prefix, io.decimal(digits, os.pid()));
+  drop io.join(prefix, 1024, prefix, text.dash());
+  let status = sub(0, 17);
+  let attempt = 0;
+  while eq(status, sub(0, 17)) {
+    drop io.join(out, 1024, prefix, io.decimal(digits, attempt));
+    status = os.mkdir(out);
+    attempt = add(attempt, 1);
+  }
+  return io.checked(status, out);
+}
+
+fn digest(out, data, size) {
+  memory raw 32;
+  drop sha256.digest(data, size, raw);
+  let i = 0;
+  while lt(i, 64) {
+    let byte = load8(add(raw, shr(i, 1)));
+    let nibble = bitand(byte, 15);
+    if eq(bitand(i, 1), 0) { nibble = shr(byte, 4); }
+    if lt(9, nibble) { nibble = add(nibble, 39); }
+    store8(add(48, nibble), add(out, i));
+    i = add(i, 1);
+  }
+  store8(0, add(out, 64));
+  return out;
+}
+
+fn hex(byte) {
+  return bitor(bitand(lt(47, byte), lt(byte, 58)), bitand(lt(96, byte), lt(byte, 103)));
+}
+
+fn pin(value) {
+  if eq(eq(io.length(value), 64), 0) { drop io.fatal(text.invalid(), value); }
+  let i = 0;
+  while lt(i, 64) {
+    if eq(hex(load8(add(value, i))), 0) { drop io.fatal(text.invalid(), value); }
+    i = add(i, 1);
+  }
+  return value;
+}
+
+fn member(file, data, command) {
+  if eq(eq(io.mode(file, 0), 0x8000), 0) { drop io.fatal(text.invalid(), file); }
+  let limit = 262144;
+  if command { limit = 131072; }
+  let size = io.file(file, data, add(limit, 1));
+  if bitor(eq(size, 0), lt(limit, size)) { drop io.fatal(text.invalid(), file); }
+  if command {
+    if lt(size, 32) { drop io.fatal(text.invalid(), file); }
+    let good = bitand(eq(load64(data), 3), eq(load64(add(data, 8)), sub(size, 16)));
+    if eq(bitand(good, eq(load64(add(data, 16)), command)), 0) { drop io.fatal(text.invalid(), file); }
+  }
+  return size;
+}
+
+# Copy and hash the same opened bytes. Only a complete, verified staging
+# directory may become an installed release.
+fn inventory(root, copy_to, manifest, data) {
+  memory file 1024;
+  memory name 32;
+  memory commands 8;
+  store64(0, commands);
+  store8(16, add(commands, 2));
+  store8(11, add(commands, 3));
+  store8(17, add(commands, 4));
+  store8(18, add(commands, 5));
+  let names = text.members();
+  let cursor = manifest;
+  let index = 0;
+  while load8(names) {
+    let n = 0;
+    while eq(eq(load8(add(names, n)), 10), 0) { n = add(n, 1); }
+    store8(0, io.copy(name, names, n));
+    let size = member(path(file, root, name), data, load8(add(commands, index)));
+    drop digest(cursor, data, size);
+    store8(32, add(cursor, 64));
+    store8(32, add(cursor, 65));
+    cursor = io.copy(add(cursor, 66), name, n);
+    store8(10, cursor);
+    cursor = add(cursor, 1);
+    if copy_to {
+      let mode = 384;
+      if eq(index, 0) { mode = 448; }
+      drop put(path(file, copy_to, name), data, size, mode);
+    }
+    index = add(index, 1);
+    names = add(names, add(n, 1));
+  }
+  return sub(cursor, manifest);
+}
+
+fn verify(root, wanted, copy_to, data) {
+  memory manifest 1024;
+  memory file 1024;
+  memory hash 65;
+  let size = inventory(root, copy_to, manifest, data);
+  drop path(file, root, text.sums());
+  let actual = io.file(file, data, 1025);
+  if eq(eq(actual, size), 0) { drop io.fatal(text.invalid(), file); }
+  if eq(bitand(io.same(manifest, data, size), io.equal(digest(hash, data, size), wanted)), 0) {
+    drop io.fatal(text.invalid(), root);
+  }
+  if copy_to { drop put(path(file, copy_to, text.sums()), manifest, size, 384); }
+  return 0;
+}
+
+fn pack(destination, data) {
+  memory stage 1024;
+  memory file 1024;
+  memory driver 1024;
+  memory args 48;
+  memory manifest 1024;
+  memory hash 65;
+  if io.mode(destination, 0) { drop io.fatal(text.exists(), destination); }
+  drop staging(stage, destination);
+  drop io.checked(os.mkdir(path(file, stage, text.dist())), file);
+  let compiler = text.mac_compiler();
+  if eq(os.native_profile(), 1) { compiler = text.linux_compiler(); }
+  drop process.put(args, 0, compiler);
+  drop process.put(args, 1, text.build());
+  drop process.put(args, 2, text.project());
+  drop process.put(args, 3, path(file, stage, text.kernel()));
+  drop process.put(args, 4, text.profile());
+  drop process.run(args, 0, 1);
+  memory retained 65;
+  let image_size = member(text.kernel(), data, 0);
+  drop digest(retained, data, image_size);
+  image_size = member(file, data, 0);
+  drop digest(hash, data, image_size);
+  if eq(io.equal(retained, hash), 0) { drop io.fatal(text.invalid(), file); }
+  drop process.put(args, 2, text.dot());
+  drop process.put(args, 3, path(driver, stage, text.driver()));
+  drop process.run(args, 0, 1);
+  memory modes 32;
+  memory files 32;
+  store64(text.owner(), modes);
+  store64(text.approver(), add(modes, 8));
+  store64(text.writer(), add(modes, 16));
+  store64(text.reader(), add(modes, 24));
+  store64(text.owner_file(), files);
+  store64(text.approver_file(), add(files, 8));
+  store64(text.write_file(), add(files, 16));
+  store64(text.read_file(), add(files, 24));
+  drop process.put(args, 0, driver);
+  drop process.put(args, 1, text.request());
+  let i = 0;
+  while lt(i, 4) {
+    drop process.put(args, 2, load64(add(modes, mul(i, 8))));
+    drop process.put(args, 3, io.arg(add(i, 3)));
+    drop process.put(args, 4, path(file, stage, load64(add(files, mul(i, 8)))));
+    drop process.run(args, 0, 1);
+    i = add(i, 1);
+  }
+  let size = inventory(stage, 0, manifest, data);
+  drop put(path(file, stage, text.sums()), manifest, size, 384);
+  drop io.checked(os.rename(stage, destination), destination);
+  drop io.print(1, digest(hash, manifest, size));
+  return io.print(1, text.newline());
+}

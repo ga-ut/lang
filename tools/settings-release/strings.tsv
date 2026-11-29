@@ -1,0 +1,70 @@
+empty		Empty value
+space	 	Significant space
+newline	\n
+failed	gaut-settings: 	Significant space
+file_error	file operation failed
+path_error	invalid path
+missing_tool	executable not found
+process_error	child process failed
+temp_prefix	/tmp/gaut-tools-
+path_env	PATH
+dash	-
+dot	.
+slash	/
+qemu	qemu-system-aarch64
+usage	usage: gaut-settings pack OUT OWNER APPROVER WRITER READER\n       gaut-settings init TARGET\n       gaut-settings install TARGET PACKAGE PIN\n       gaut-settings use TARGET PIN\n       gaut-settings active|read|serve TARGET\n       gaut-settings apply TARGET [WRITE-REQUEST]\n       gaut-settings check OLD-PACKAGE OLD-PIN NEW-PACKAGE NEW-PIN NEXT-WRITE\n
+help	--help
+pack	pack
+init	init
+install	install
+use	use
+active	active
+read	read
+apply	apply
+serve	serve
+dist	dist
+driver	gaut-tools
+local_driver	./gaut-tools
+kernel	dist/gaut-os.img
+mac_compiler	./dist/gaut
+linux_compiler	./dist/gaut-linux
+build	build
+project	gaut
+profile	gaut-os
+request	request
+owner	settings-owner
+approver	cell-approver
+writer	settings-write
+reader	settings-read
+owner_file	owner.req
+approver_file	approver.req
+write_file	write.req
+read_file	read.req
+members	gaut-tools\ndist/gaut-os.img\nowner.req\napprover.req\nwrite.req\nread.req\n
+sums	SHA256SUMS
+stage_suffix	.stage-
+incoming	.incoming
+releases	releases
+current	current
+pending	.current-pending
+flash	settings.flash
+board_flash	../../settings.flash
+boot	boot
+service	--service
+image_key	GAUT_OS_IMAGE=
+pinned_image	GAUT_OS_IMAGE=dist/gaut-os.img
+invalid	invalid release or checksum
+bad_flash	missing or invalid target flash
+busy	target is in use
+exists	destination already exists
+verdict	unexpected guest response
+ready	gaut-os: ready\n
+passed	gaut-os: test passed\ngaut-os: ready\n
+version	version=0x
+value	 value=0x
+check	check
+test_target	target
+empty_setting	version=0x0000000000000001 value=0x0000000000000000\n
+seven	version=0x0000000000000002 value=0x0000000000000007\n
+nine	version=0x0000000000000003 value=0x0000000000000009\n
+upgrade_ok	Settings upgrade and rollback passed.\n
