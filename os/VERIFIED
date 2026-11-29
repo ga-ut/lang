@@ -36,6 +36,10 @@ Installed settings release and rollback (2026-11-29)
    RAM. All 40 guests requested shutdown and exited zero. The manifests
    are in releases/settings and the procedure, limits and per-release
    observations are in docs/SETTINGS-RELEASE.md.
+6. A clean checkout of the operator implementation at 702eb18 reproduced
+   both native operator binaries byte for byte, passed all 31 reference
+   cases and passed the cross-release check again. The installed macOS
+   operator matched that build. No AArch64 QEMU process remained.
 
 External settings application (2026-11-29)
 

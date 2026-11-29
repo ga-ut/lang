@@ -44,10 +44,13 @@ read. Logical setting 1 and its latest receipt occupy alternating sectors
 
 ## Reproduce the packages
 
-Build the operator once from this checkout. On AArch64 Linux use
+Build the operator from this checkout at revision `702eb18` or the same
+operator sources. On AArch64 Linux use
 `./dist/gaut-linux` in each compiler command. The operator itself is a
 native Gaut executable. Set up `qemu-system-aarch64` on the operator's
-executable search path for verification and service boots.
+executable search path for verification and service boots. Verify the
+operator binary against the hash for its host when copying it to the target.
+[Qualified operator hashes](../releases/settings/operator.sha256)
 
 ```text
 ./dist/gaut build tools/settings-release /tmp/gaut-settings
