@@ -160,6 +160,13 @@ memory counts and the PL011 ordering regression are recorded in
 [the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
 Measured inlining remains a candidate.
 
+The AArch64 instruction-selection refactor reproduced all four compiler
+artifacts from the `20398c7` source. Seven unchanged programs produced
+byte-identical output on each of the four profiles compared with that
+release. In networkless QEMU, the previous resident compiler built the
+revised source and its successor built it again. Both 114688-byte images
+matched the retained `gaut-os.img` in [the checksum manifest](../dist/SHA256SUMS).
+
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
 weakening storage, fixed-point, ordered-effect, and recovery contracts. Staged
