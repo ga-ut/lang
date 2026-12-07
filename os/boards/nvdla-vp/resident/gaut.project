@@ -1,0 +1,20 @@
+[targets.gaut-os]
+compiler = ../../../../gaut/compiler/compiler.gaut
+emitter = ../../../../gaut/compiler/emitter.gaut
+incremental = ../../../../gaut/compiler/incremental.gaut
+lexer = ../../../../gaut/compiler/lexer.gaut
+parser = ../../../../gaut/compiler/parser.gaut
+request = ../../../../gaut/compiler/request.gaut
+resident = ../../../../gaut/compiler/resident.gaut
+shell = ../../../../gaut/compiler/shell.gaut
+storage = ../../../../gaut/compiler/storage.gaut
+symbols = ../../../../gaut/compiler/symbols.gaut
+platform = ../../../../gaut/adapters/gaut-os/platform.gaut
+devices = devices.gaut
+cell = ../../../../gaut/adapters/common/cell.gaut
+verification = ../../../../gaut/adapters/common/verification.gaut
+board = ../board.gaut
+nvdla = ../abi.gaut
+bdma = ../../../drivers/nvdla-v1/bdma.gaut
+layer = ../../../drivers/nvdla-v1/convolution.gaut
+driver = ../../../drivers/nvdla-v1/driver.gaut

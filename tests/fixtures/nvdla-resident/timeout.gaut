@@ -1,0 +1,12 @@
+fn main() {
+  memory packet 27;
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    store8(0, packet);
+    drop exchange.request(0x414c44564e, 1, sub(packet, exchange.record()));
+  } else {
+    failed = bitor(bitxor(exchange.status(), 4), exchange.value());
+    failed = bitor(failed, bitxor(exchange.version(), 1));
+  }
+  return failed;
+}

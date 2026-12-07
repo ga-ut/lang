@@ -194,6 +194,10 @@ to attach or create a 64 MiB backing file as the second QEMU CFI flash bank.
 The file is host transport. Gaut validates slot headers, lengths, exact bytes,
 and checksums and decides whether the restored workspace is usable.
 
+The NVIDIA QBox board also boots the resident Gaut OS compiler. An isolated
+Gaut app can submit a 4×4 INT8 input and a 3×3 filter to NVDLA and read the
+four output bytes from its own exchange record. [Build and boot the NVDLA image](docs/NVDLA.md#reproduce-the-resident-os-boots) · [Example app](os/examples/nvdla-cell/app.gaut)
+
 ## Run a stateful cell
 
 The counter regression installs the owner and sends requests from the client

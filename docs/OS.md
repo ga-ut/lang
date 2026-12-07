@@ -15,6 +15,12 @@
 
 QEMU is a replaceable hardware model, not part of Gaut semantics.
 
+On NVIDIA's QBox virtual platform the Cortex-A57 boots the resident compiler
+and runs isolated Gaut applications. The board's EL1 driver owns the NVDLA
+registers and DMA buffers. An app can submit one INT8 convolution and receive
+four output bytes through its cell exchange. A separate compact firmware
+image serves the same layer directly over UART. [Board images and acceptance](NVDLA.md)
+
 ## Current compile-and-run flow
 
 `dist/gaut-os.img` is the readable Gaut compiler built with external profile
@@ -218,6 +224,16 @@ records. The client adapter occupies one of the 64 source-unit slots. Earlier fr
 original layout, where the first fixed declaration locates the message. Both
 formats exchange the same four words, so either side can upgrade first.
 `tests/cases/cell-exchange.case` runs both combinations and the public counter example.
+
+For command 10, the supervisor first asks the board-supplied
+`devices.request(sender)` to handle its target. A zero return continues the
+ordinary owner route above. On the NVDLA board the accelerator target takes a
+cell-relative input span and returns a packed four-byte value or a status.
+The OS calls the handler after the sender has returned to EL1 and before
+re-entering it with the reply. Custom resident manifests using this
+platform can select the default adapter with
+`devices = .../gaut/adapters/gaut-os/devices.gaut` or supply their own
+module. [NVDLA application interface](NVDLA.md#resident-application-interface)
 
 ## Three-cell approval
 

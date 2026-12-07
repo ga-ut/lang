@@ -1,6 +1,87 @@
 Gaut verification
 2026-11-30
 
+Resident Gaut OS on NVIDIA QBox (2026-11-30)
+
+The macOS compiler, AArch64 Linux compiler and retained Gaut OS compiler
+built the same 19-module freestanding board image, 122880 bytes.
+SHA-256 d2705545e945acfaccdb1f31033b05b2d3eb9d4188b743a0eb746fb7874deaf1.
+NVIDIA's nvdlav1 platform booted that image on its Cortex-A57. A separate
+plain-text UART boot stored a supplied Gaut program, printed OK on both
+run and test, reported a passing result and shut down on exit.
+
+The resident integration session matched all 562 bytes of
+tests/fixtures/nvdla-resident/expected.txt. The guest recovered from a
+compile rejection. Three accelerator calls returned 02 03 06 07. A
+second signed filter placed at the end of cell storage matched the Gaut
+CPU reference in each of the four byte positions. A one-byte overrun and
+an all-ones offset were rejected. A zero-tick deadline returned status 4
+and the next inference succeeded. Two EL0 reads, one at the NVDLA version
+register and one at the DMA window, faulted. The regular cell owner then
+returned counter value 1 and another inference succeeded.
+
+A separate 207-byte transcript checked the reserved prefix, a nine-tick
+request, an unsupported interface version and the legacy sender route.
+The low-level device acceptance also reproduced its 166-byte transcript,
+including a stalled producer and a late completion followed by fresh work.
+
+In a fresh VP boot, the resident compiler stored its 19 modules over
+PL011, retained the first generated image, then accepted a second
+workspace selection. Gaut OS compared sizes and every byte of the following
+two generations. The generated compiler then built and ran the cell that
+printed 02 03 06 07. The 849 UART bytes matched
+tests/fixtures/nvdla-resident/selfhost.txt. The guests requested PSCI
+power-off and QBox exited zero. The simulator ran in a networkless
+x86-64 Linux host VM.
+
+The default virt release passed all 36 cases on macOS and AArch64 Linux,
+including the four-profile build and both resident workspace fixed-point
+tests. All four dist checksums matched. See docs/NVDLA.md for the two
+bootable board projects and the reproduction commands.
+
+NVDLA nvdlav1 virtual platform (2026-11-30)
+
+The macOS, AArch64 Linux and resident Gaut OS compilers each produced the
+same two freestanding images, verified with byte comparisons.
+
+  Privileged serial service     8192 bytes  8f6f09e013ba4e76c94383e36747de5aefc1129bccd93ef42c82758ffbc3a755
+  Device acceptance            16384 bytes  8b3daaa2aeb513488525775652ea43fce416b837c4201251346a98e0b78ceeda
+
+NVIDIA QBox booted the images with Cortex-A57, CSB at 0x10200000, and a
+16 MiB DMA window at 0xc0000000. The target read device version 0x303031.
+BDMA transferred 512 bytes of aligned features and 128 bytes of weights
+to separate destinations. The guest checked both destinations, then compared
+the hardware output against the original Gaut CPU source (SHA-256
+645a2466f2d852491b7c58cfd5f0c72d89954a57fcb58069c8aed4e1af45518b).
+Seven normal requests passed, including a signed negative bias that stayed
+within the output range. The normal serial service also returned the exact
+13-byte reply stream 524f12111614544f0019340051.
+
+The same acceptance boot held CDMA after SDP became active and both BDMA
+copies completed. A one-tick PL031 deadline expired with the caller's four
+0xd3 bytes intact. A zero-budget retry retained ownership. The next request
+drained the abandoned group and returned 00 19 34 00. A second case submitted
+all engines, observed the old completion and delayed collection past its
+deadline. The next request returned 7f 7f 7f 7f. The complete 166-byte UART
+transcript in tests/fixtures/nvdla-v1/expected.txt ended in Q.
+
+32 additional requests passed in another boot with an independent scalar
+oracle. Python Random seed 0x4e56444c supplied sixteen samples, then nine
+weights per request. Zero-based cases divisible by four drew from -128..127,
+the others from -6..6, and all biases from -28..28, using inclusive randint.
+Deliberately directing weight DMA to the adjacent buffer produced a first
+output of 7f 00 00 00 and a failed guest verdict. A second control that
+accepted a late completion overwrote the caller's sentinel and also failed.
+
+An Apple Silicon user-mode translation run of the 32 extra requests emitted
+the correct bytes but failed during simulator exit and was excluded. In a
+full x86-64 Linux guest the same NVIDIA binaries, board images and inputs
+passed. All seven VP invocations there exited zero, including the two
+expected rejection controls. The outer Linux guest powered down with status
+zero. The standard four-profile qualification passed all 36 cases including
+the two-generation resident fixed point, and the four retained checksums
+matched. The run used the virtual device. See docs/NVDLA.md for reproduction.
+
 Function workspace (2026-11-30)
 
 The 2bfc850 macOS compiler accepted a 256-function control returning 42

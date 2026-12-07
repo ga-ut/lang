@@ -158,7 +158,7 @@ fn main() {
         result = platform.install_owner(output);
       }
       if request_owner {
-        result = platform.request_owner(output);
+        result = platform.exchange_owner(output, command);
       }
       if settings_command {
         if eq(command, 16) { result = platform.install_settings_owner(output); }

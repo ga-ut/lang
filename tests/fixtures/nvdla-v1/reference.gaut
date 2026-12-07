@@ -1,0 +1,30 @@
+# Int8 inputs/weights, zero points 0, unit scales. Accumulate before clamping.
+fn signed_byte(address) {
+  let value = load8(address);
+  if bitand(value, 128) { value = sub(value, 256); }
+  return value;
+}
+
+fn activation(value) {
+  let result = value;
+  if shr(value, 63) { result = 0; }
+  else { if lt(127, value) { result = 127; } }
+  return result;
+}
+
+# One 3x3 filter, unit stride, no padding.
+fn at(top_left, row_stride, weights, bias) {
+  let sum = bias;
+  let row = 0;
+  while lt(row, 3) {
+    let column = 0;
+    while lt(column, 3) {
+      let sample = signed_byte(add(top_left, add(mul(row, row_stride), column)));
+      let weight = signed_byte(add(weights, add(mul(row, 3), column)));
+      sum = add(sum, mul(sample, weight));
+      column = add(column, 1);
+    }
+    row = add(row, 1);
+  }
+  return activation(sum);
+}

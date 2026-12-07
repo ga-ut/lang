@@ -15,6 +15,7 @@ platform = adapters/linux/platform.gaut
 
 [targets.gaut-os]
 platform = adapters/gaut-os/platform.gaut
+devices = adapters/gaut-os/devices.gaut
 
 [modules]
 cell = adapters/common/cell.gaut

@@ -1,0 +1,6 @@
+[targets.child]
+exchange = ../../../../gaut/adapters/gaut-os/exchange.gaut
+protocol = ../../../../os/boards/nvdla-vp/abi.gaut
+nvdla = ../../../../os/boards/nvdla-vp/client.gaut
+reference = ../../nvdla-v1/reference.gaut
+app = app.gaut

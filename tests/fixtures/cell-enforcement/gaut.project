@@ -8,5 +8,6 @@ parser = ../../../gaut/compiler/parser.gaut
 request = ../../../gaut/compiler/request.gaut
 symbols = ../../../gaut/compiler/symbols.gaut
 platform = ../../../gaut/adapters/gaut-os/platform.gaut
+devices = ../../../gaut/adapters/gaut-os/devices.gaut
 cell = ../../../gaut/adapters/common/cell.gaut
 verification = ../../../gaut/adapters/common/verification.gaut

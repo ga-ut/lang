@@ -120,6 +120,9 @@ fn adapters(frame, used, adapter, stream) {
     let platform_file = text.os_adapter();
     if eq(adapter, 76) { platform_file = text.linux_adapter(); }
     used = append_unit(frame, used, text.platform(), platform_file, stream);
+    if eq(adapter, 71) {
+      used = append_unit(frame, used, text.devices(), text.devices_adapter(), stream);
+    }
     used = append_unit(frame, used, text.cell(), text.cell_adapter(), stream);
     used = append_unit(frame, used, text.verification(), text.verify_adapter(), stream);
   }

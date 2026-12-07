@@ -1,0 +1,72 @@
+# Fill only idle device buffers with values outside the positive output range.
+fn poison() {
+  let index = 0;
+  while lt(index, 512) {
+    store32(0xa5a5a5a5, add(board.features(), index));
+    index = add(index, 4);
+  }
+  index = 0;
+  while lt(index, 128) {
+    store32(0xa5a5a5a5, add(board.weights(), index));
+    store32(0xa5a5a5a5, add(board.output(), index));
+    index = add(index, 4);
+  }
+  return 0;
+}
+
+# Compare both actual BDMA destinations against the original packed request.
+# This does not consult the driver's staging copies.
+fn transferred(packet) {
+  let index = 0;
+  let valid = 1;
+  let expected = 0;
+  while lt(index, 512) {
+    expected = 0;
+    if eq(bitand(index, 31), 0) { expected = load8(add(packet, shr(index, 5))); }
+    valid = bitand(valid, eq(load8(add(board.features(), index)), expected));
+    index = add(index, 1);
+  }
+  index = 0;
+  while lt(index, 128) {
+    expected = 0;
+    if lt(index, 9) { expected = load8(add(packet, add(16, index))); }
+    valid = bitand(valid, eq(load8(add(board.weights(), index)), expected));
+    index = add(index, 1);
+  }
+  return valid;
+}
+
+fn cpu(packet, result) {
+  let index = 0;
+  let weights = add(packet, 16);
+  let bias = reference.signed_byte(add(packet, 25));
+  while lt(index, 4) {
+    let top_left = add(packet, add(mul(shr(index, 1), 4), bitand(index, 1)));
+    store8(reference.at(top_left, 4, weights, bias), add(result, index));
+    index = add(index, 1);
+  }
+  return 0;
+}
+
+fn byte(value) {
+  memory one 1;
+  store8(value, one);
+  return host.write(1, one, 1);
+}
+
+fn digit(value) {
+  let ascii = add(48, value);
+  if lt(9, value) { ascii = add(87, value); }
+  return byte(ascii);
+}
+
+fn four_bytes(address) {
+  let index = 0;
+  while lt(index, 4) {
+    let value = load8(add(address, index));
+    drop digit(shr(value, 4));
+    drop digit(bitand(value, 15));
+    index = add(index, 1);
+  }
+  return 0;
+}

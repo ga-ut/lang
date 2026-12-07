@@ -1,0 +1,6 @@
+[targets.gaut-os]
+board = board.gaut
+bdma = ../../drivers/nvdla-v1/bdma.gaut
+layer = ../../drivers/nvdla-v1/convolution.gaut
+driver = ../../drivers/nvdla-v1/driver.gaut
+app = main.gaut

@@ -1,0 +1,37 @@
+# Private PL011 binary service. N, seconds, 16 samples, 9 weights, 1 bias.
+fn reply(code) {
+  memory tag 1;
+  store8(code, tag);
+  return host.write(1, tag, 1);
+}
+
+fn main() {
+  memory state 8;
+  memory tag 1;
+  memory request 27;
+  memory output 4;
+  let ready = driver.initialize(state);
+  let opened = ready;
+  if ready { drop reply(82); }  # R
+  let quit = 0;
+  while bitand(ready, eq(quit, 0)) {
+    ready = eq(host.read(3, tag, 1), 1);
+    let command = load8(tag);
+    quit = eq(command, 81);  # Q
+    if bitand(ready, eq(quit, 0)) {
+      ready = eq(command, 78);  # N
+      if ready { ready = eq(host.read(3, request, 27), 27); }
+      if ready {
+        let ok = driver.run(state, add(request, 1), add(request, 17),
+                            load8(add(request, 26)), output, load8(request));
+        if ok {
+          drop reply(79);  # O, then exactly four result bytes
+          drop host.write(1, output, 4);
+        } else { drop reply(84); }  # T
+      }
+    }
+  }
+  if opened { ready = bitand(ready, driver.drain(state, board.now(), 8)); }
+  if ready { drop reply(81); } else { drop reply(69); }  # Q or E
+  return eq(ready, 0);
+}

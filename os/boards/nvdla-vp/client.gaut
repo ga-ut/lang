@@ -1,0 +1,5 @@
+# Yield this cell's packet to the supervisor. On re-entry, exchange.value()
+# contains four row-major bytes if exchange.status() is 1.
+fn submit(packet) {
+  return exchange.request(protocol.target(), protocol.version(), sub(packet, exchange.record()));
+}

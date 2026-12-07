@@ -1,0 +1,107 @@
+fn normal(state, packet) {
+  memory device 4;
+  memory cpu 4;
+  store32(0xd3d3d3d3, device);
+  drop check.cpu(packet, cpu);
+  let done = driver.run(state, packet, add(packet, 16), load8(add(packet, 25)), device, 8);
+  let ok = bitand(done, eq(load32(device), load32(cpu)));
+  ok = bitand(ok, check.transferred(packet));
+  ok = bitand(ok, eq(bitand(load32(add(board.csb(), 12)), 0x3f00c3), 0));
+  drop check.byte(78);  # N, hardware then reference in row-major order
+  drop check.byte(32);
+  drop check.four_bytes(device);
+  drop check.byte(32);
+  drop check.four_bytes(cpu);
+  drop check.byte(10);
+  return ok;
+}
+
+fn timeout(state, packet, abandoned) {
+  store32(0xd3d3d3d3, abandoned);
+  let bias = load8(add(packet, 25));
+  let ok = driver.prepare(state, packet, add(packet, 16), bias, board.now(), 8);
+  ok = bitand(ok, check.transferred(packet));
+  let base = board.csb();
+  let group = load32(add(state, 4));
+  let status_shift = mul(group, 16);
+  let active = bitand(shr(load32(add(base, 0xb000)), status_shift), 3);
+  ok = bitand(ok, eq(active, 1));  # SDP is running, waiting for the input stream.
+  # Withhold only the last producer doorbell. Real DMA and downstream engines
+  # are armed; the real clock runs, and no completion bit is synthesized.
+  let start = board.now();
+  let returned = driver.finish(state, abandoned, start, 1);
+  ok = bitand(ok, eq(returned, 0));
+  ok = bitand(ok, board.expired(start, 1));
+  ok = bitand(ok, eq(bitand(load32(add(base, 12)), shl(1, group)), 0));
+  ok = bitand(ok, eq(load32(abandoned), 0xd3d3d3d3));
+  # A retry with no time left cannot reclaim or overwrite the owned buffers.
+  ok = bitand(ok, eq(driver.run(state, packet, add(packet, 16), bias, abandoned, 0), 0));
+  ok = bitand(ok, eq(load32(state), driver.armed()));
+  drop check.byte(84);  # T, caller's unpublished output
+  drop check.byte(32);
+  drop check.four_bytes(abandoned);
+  drop check.byte(10);
+  return ok;
+}
+
+fn late_completion(state, packet, abandoned) {
+  memory cpu 4;
+  drop check.cpu(packet, cpu);
+  store32(0xd3d3d3d3, abandoned);
+  let bias = load8(add(packet, 25));
+  let ok = driver.prepare(state, packet, add(packet, 16), bias, board.now(), 8);
+  drop driver.launch(state);
+  let start = board.now();
+  # The submitted job really completes, but the caller resumes after its
+  # deadline. Keep every device completion latched for the next invocation.
+  ok = bitand(ok, driver.wait_for(driver.done_mask(state), start, 8));
+  while eq(board.expired(start, 1), 0) { }
+  ok = bitand(ok, eq(driver.finish(state, abandoned, start, 1), 0));
+  ok = bitand(ok, eq(load32(state), driver.running()));
+  ok = bitand(ok, eq(load32(abandoned), 0xd3d3d3d3));
+  let index = 0;
+  while lt(index, 4) {
+    let actual = load8(add(board.output(), mul(index, 32)));
+    ok = bitand(ok, eq(actual, load8(add(cpu, index))));
+    index = add(index, 1);
+  }
+  drop check.byte(76);  # L, late device result discarded
+  drop check.byte(32);
+  drop check.four_bytes(abandoned);
+  drop check.byte(10);
+  return ok;
+}
+
+fn main() {
+  memory state 8;
+  memory packet 26;
+  memory command 1;
+  memory abandoned 4;
+  store32(0xd3d3d3d3, abandoned);
+  let initialized = driver.initialize(state);
+  let ok = initialized;
+  let quit = 0;
+  drop check.byte(64);  # @ starts the guest transcript.
+  drop check.byte(10);
+  while bitand(ok, eq(quit, 0)) {
+    let count = host.read(3, command, 1);
+    let kind = load8(command);
+    quit = eq(kind, 81);  # Q requests a clean shutdown.
+    let known = bitor(bitor(eq(kind, 78), eq(kind, 84)), eq(kind, 76));
+    ok = bitand(eq(count, 1), bitor(quit, known));
+    if bitand(ok, eq(quit, 0)) {
+      ok = eq(host.read(3, packet, 26), 26);
+      if ok {
+        if eq(load32(state), driver.idle()) { drop check.poison(); }
+        if eq(kind, 78) { ok = normal(state, packet); }
+        if eq(kind, 84) { ok = timeout(state, packet, abandoned); }
+        if eq(kind, 76) { ok = late_completion(state, packet, abandoned); }
+        ok = bitand(ok, eq(load32(abandoned), 0xd3d3d3d3));
+      }
+    }
+  }
+  if initialized { ok = bitand(ok, driver.drain(state, board.now(), 8)); }
+  if ok { drop check.byte(81); } else { drop check.byte(70); }  # Q or F
+  drop check.byte(10);
+  return eq(ok, 0);
+}

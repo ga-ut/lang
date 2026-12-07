@@ -1,0 +1,5 @@
+# An ordinary cell may not read the NVDLA version register directly.
+fn main() {
+  drop load32(0x10200000);
+  return 0;
+}

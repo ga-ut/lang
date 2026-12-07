@@ -1,0 +1,2 @@
+# Default virt board. Cell owners handle all exchange targets.
+fn request(sender) { return 0; }

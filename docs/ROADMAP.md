@@ -65,7 +65,7 @@ new value committed by its successor.
   to the compiler in catalog or manifest order
 - profile `3` workspace execution distinguishes an initial failing helper from
   its same-name replacement and reports both through Gaut-native verdicts
-- the twelve compiler, platform, cell, and verification units can be stored once and
+- the compiler and its platform modules can be stored once and
   rebuilt through two following 24-byte workspace fixed-point requests
 - the retained inventory survives the generated compiler handoff, both
   following generations are byte-identical, and QEMU shuts down cleanly
@@ -80,7 +80,7 @@ new value committed by its successor.
   command `6` request after shutdown without retransmitting source bytes
 - same-name replacement survives another reboot, while an invalid slot header
   is ignored and reaches the ordinary compiler rejection path
-- the twelve-unit compiler workspace stored before shutdown reaches a Gaut-native
+- the compiler workspace stored before shutdown reaches a Gaut-native
   two-generation fixed point after reboot
 - the emitter retains one pending constant, local load, or computed result in
   `x0`, lets binary consumers use `x1`, and falls back to the existing
@@ -159,6 +159,13 @@ live values at calls and on overflow. Integer and hash timings, loop-body
 memory counts and the PL011 ordering regression are recorded in
 [the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
 Measured inlining remains a candidate.
+
+The AArch64 instruction-selection refactor reproduced all four compiler
+artifacts from the `20398c7` source. Seven unchanged programs produced
+byte-identical output on each of the four profiles compared with that
+release. In networkless QEMU, the previous resident compiler built the
+revised source and its successor built it again. Both 114688-byte images
+matched the retained `gaut-os.img` in [the checksum manifest](../dist/SHA256SUMS).
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
@@ -310,14 +317,26 @@ limits. A 1,101-function external application runs on all three systems.
 An edit to the last module reuses the other three and produces the same bytes
 as an independent full build on each system. [Function workspace regression](../tests/cases/function-workspace.case)
 
+The NVDLA board milestone runs an INT8 convolution on NVIDIA's virtual
+platform. Gaut submits two DMA transfers, compares four device output bytes
+with the CPU reference and recovers from a stalled producer and a late
+completion in one boot. [Board service and acceptance](NVDLA.md)
+
+The resident OS also boots on this virtual board, compiles apps received
+over UART, and gives isolated senders access to the accelerator through
+their cell exchange. Both direct EL0 accesses to the device registers and
+its DMA window fault. The board rebuilds its 19-unit compiler through two
+byte-identical generations and runs an inference through the generated
+compiler. [Resident board acceptance](NVDLA.md#reproduce-the-resident-os-boots)
+
 The qualified deployment uses a private local UART and QEMU
 CFI flash. A physical board or a network-facing service needs its own target
 and acceptance measurements.
 
 Add device input, rendering, storage and networking as cell-owned services
 as the selected application needs them. An external-provider AI observer can
-later exercise the same approval contract. Local numerical or AI execution
-needs its own measured workload and target.
+later exercise the same approval contract. New accelerator workloads and
+physical boards need their own numerical and device acceptance tests.
 
 Each gate adds only behavior required by its acceptance program. Staged or
 retained compilation must not add source types, keywords, aliases, implicit

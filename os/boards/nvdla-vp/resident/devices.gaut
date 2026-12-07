@@ -1,0 +1,39 @@
+# Only the supervisor can access this board-owned context across cell entries.
+# Phase/group at offset 0 and probe-complete at offset 8 survive compiler recovery.
+fn context() { return 0x47808200; }
+
+fn request(sender) {
+  let mine = eq(load64(add(sender, 8)), nvdla.target());
+  if mine {
+    let version = load64(add(sender, 16));
+    let offset = load64(add(sender, 24));
+    let status = 2;
+    let value = 0;
+    # Offsets are relative to the installed cell's inbox. Check the complete
+    # byte span before addition, excluding the message and persistent words.
+    let low = cell.exchange_prefix_size();
+    let last = sub(917504, nvdla.packet_bytes());
+    let inside = eq(bitor(lt(offset, low), lt(last, offset)), 0);
+    if bitand(eq(version, nvdla.version()), inside) {
+      let packet = add(sender, offset);
+      let seconds = load8(packet);
+      if eq(lt(nvdla.maximum_seconds(), seconds), 0) {
+        let state = context();
+        let probed = add(state, 8);
+        if eq(load64(probed), 0) { store64(driver.initialize(state), probed); }
+        if load64(probed) {
+          memory result 4;
+          status = nvdla.timed_out();
+          if driver.run(state, add(packet, 1), add(packet, 17), load8(add(packet, 26)), result, seconds) {
+            status = 1;
+            value = load32(result);
+          }
+        }
+      }
+    }
+    store64(status, sender);
+    store64(nvdla.version(), add(sender, 16));
+    store64(value, add(sender, 24));
+  }
+  return mine;
+}

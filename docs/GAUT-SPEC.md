@@ -333,6 +333,9 @@ Commands `9` and `10` select the version 2 owner and sender ABI. Commands
 value. All five carry the same profile-3 source-unit payload. Both compiler
 passes start ordinary fixed storage after a 48-byte platform prefix. The
 framer supplies the ordinary Gaut module `exchange` for these builds.
+The profile-2 board can bind a supervisor handler to a command-10 target.
+The NVDLA board supplies its interface version and packet layout through
+ordinary Gaut modules. [Resident device interface](NVDLA.md#resident-application-interface)
 Profile-3 command `14` carries one command line for the resident shell.
 Command `15` compiles stored sources for the requested profile and writes
 `gaut-os: image\n`, an eight-byte little-endian size, and that many image bytes.
@@ -482,6 +485,12 @@ source form -> primitive ID -> validated operands -> platform lowering
 There is no second source-to-instruction route. Compiler, kernel, and user
 programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
+
+The reference parser passes primitive IDs and control-flow operations to
+`gaut/compiler/emitter.gaut`. This Gaut module selects AArch64 instructions
+for arithmetic, memory access, calls, branches and returns. It also lowers
+platform effects according to the build profile. The build request module
+writes the ELF or Mach-O header once it knows the final image size.
 
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every

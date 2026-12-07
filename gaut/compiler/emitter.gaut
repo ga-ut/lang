@@ -39,6 +39,26 @@ fn patch_branch(state, index, destination, link) {
   return 0;
 }
 
+fn emit_jump(state) {
+  return emit_word(state, 0x14000000);
+}
+
+fn emit_call(state) {
+  drop spill_operands(state);
+  return emit_word(state, 0x94000000);
+}
+
+fn emit_function_entry(state) {
+  drop emit_word(state, 0xf90002be);
+  return emit_word(state, 0x910022b5);
+}
+
+fn emit_return(state) {
+  drop emit_word(state, 0xd10022b5);
+  drop emit_word(state, 0xf94002be);
+  return emit_word(state, 0xd65f03c0);
+}
+
 fn emit_zero_branch(state) {
   let source = take_operand(state, 0, 1);
   let index = emit_word(state, bitor(0xb4000000, source));
@@ -212,6 +232,22 @@ fn emit_memory_base(state, offset) {
   return emit_word(state, bitor(0x8b000260, bitor(shl(target, 16), target)));
 }
 
+fn emit_arithmetic(state, id) {
+  let opcode = 0;
+  if eq(id, 16) { opcode = 0x8b000000; }
+  if eq(id, 17) { opcode = 0xcb000000; }
+  if eq(id, 18) { opcode = 0x9b007c00; }
+  if eq(id, 19) { opcode = 0x8a000000; }
+  if eq(id, 20) { opcode = 0xaa000000; }
+  if eq(id, 21) { opcode = 0xca000000; }
+  if eq(id, 22) { opcode = 0x9ac02000; }
+  if eq(id, 23) { opcode = 0x9ac02400; }
+  if eq(id, 24) { opcode = 0x9a9f17e0; }
+  if eq(id, 25) { opcode = 0x9a9f27e0; }
+  if eq(opcode, 0) { drop compiler.fail(state); }
+  return emit_binary(state, opcode, lt(23, id));
+}
+
 fn emit_binary(state, instruction, comparison) {
   let right = take_operand(state, 1, 1);
   let left = take_operand(state, 0, 1);
@@ -221,6 +257,20 @@ fn emit_binary(state, instruction, comparison) {
     drop emit_word(state, bitor(0xeb00001f, inputs));
   } else { instruction = bitor(instruction, inputs); }
   return emit_word(state, bitor(instruction, target));
+}
+
+fn emit_access(state, id) {
+  let opcode = 0;
+  if eq(id, 32) { opcode = 0x39400000; }
+  if eq(id, 33) { opcode = 0xb9400000; }
+  if eq(id, 34) { opcode = 0xf9400000; }
+  if eq(id, 35) { opcode = 0x39000000; }
+  if eq(id, 36) { opcode = 0xb9000000; }
+  if eq(id, 37) { opcode = 0xf9000000; }
+  if eq(opcode, 0) { drop compiler.fail(state); }
+  if lt(id, 35) { drop emit_load(state, opcode); }
+  else { drop emit_store(state, opcode); }
+  return 0;
 }
 
 fn emit_load(state, instruction) {
@@ -233,6 +283,42 @@ fn emit_store(state, instruction) {
   let address = take_operand(state, 1, 1);
   let value = take_operand(state, 0, 1);
   return emit_word(state, bitor(instruction, bitor(shl(address, 5), value)));
+}
+
+fn emit_effect(state, id) {
+  # Effects may borrow operand registers. Spill live words in ABI order.
+  drop spill_operands(state);
+  let target = compiler.state_get(state, 160);
+  if lt(id, 66) {
+    if eq(id, 64) {
+      if eq(target, 1) { drop emit_qemu_read(state); }
+      else {
+        if eq(target, 2) { drop compiler.fail(state); }
+        drop emit_host_call(state, 63, 1);
+      }
+    } else {
+      if eq(target, 1) { drop emit_qemu_write(state); }
+      else { drop emit_host_call(state, 64, 1); }
+    }
+  } else {
+    if eq(id, 66) {
+      if eq(target, 1) { drop emit_qemu_exit(state); }
+      else { drop emit_pop(state, 0); drop emit_host_exit(state); }
+    } else {
+      if bitor(eq(id, 69), eq(id, 70)) {
+        if eq(eq(target, 1), 0) { drop compiler.fail(state); }
+        if eq(id, 69) { drop emit_pop(state, 0); drop emit_call_image(state); }
+        else { drop emit_enter_image(state); }
+      } else {
+        if eq(id, 71) { drop emit_startup(state); }
+        else {
+          if eq(eq(id, 72), 0) { drop compiler.fail(state); }
+          drop emit_host_trap(state);
+        }
+      }
+    }
+  }
+  return 0;
 }
 
 fn emit_host_call(state, number, outputs) {
@@ -307,7 +393,7 @@ fn emit_qemu_halt(state) {
   drop emit_word(state, 0xd4000002);
   wait_at = compiler.state_get(state, 136);
   drop emit_word(state, 0xd503205f);
-  branch = emit_word(state, 0x14000000);
+  branch = emit_jump(state);
   drop patch_branch(state, branch, wait_at, 0);
   return 0;
 }
@@ -376,7 +462,7 @@ fn emit_qemu_uart_read_byte(state, timed) {
   drop emit_word(state, 0xa0d016b);
   arrived_branch = emit_word(state, 0x3400000b);
   drop emit_word(state, 0xd503207f);
-  repeat_branch = emit_word(state, 0x14000000);
+  repeat_branch = emit_jump(state);
   drop patch_branch(state, repeat_branch, poll_at, 0);
   drop patch_short_branch(state, ready_branch, compiler.state_get(state, 136), 0x3400000b);
   drop patch_short_branch(state, arrived_branch, compiler.state_get(state, 136), 0x3400000b);
@@ -410,7 +496,7 @@ fn emit_qemu_read(state) {
   drop emit_word(state, 0xf100061f);
   framed = emit_word(state, 0x54000008);
   drop emit_word(state, 0xaa0203ec);
-  raw = emit_word(state, 0x14000000);
+  raw = emit_jump(state);
   drop patch_short_branch(state, framed, compiler.state_get(state, 136), 0x54000008);
   # Return all ones before consuming any input if the header cannot fit.
   drop emit_word(state, 0x92800000);
@@ -426,7 +512,7 @@ fn emit_qemu_read(state) {
   drop emit_word(state, 0x93cf216f);
   drop emit_word(state, 0x382a682b);
   drop emit_word(state, 0x9100054a);
-  header_repeat = emit_word(state, 0x14000000);
+  header_repeat = emit_jump(state);
   drop patch_branch(state, header_repeat, header_loop, 0);
   drop patch_short_branch(state, header_done, compiler.state_get(state, 136), 0x54000000);
 
@@ -445,7 +531,7 @@ fn emit_qemu_read(state) {
   let expired = emit_qemu_uart_read_byte(state, 1);
   drop emit_word(state, 0x382a682b);
   drop emit_word(state, 0x9100054a);
-  body_repeat = emit_word(state, 0x14000000);
+  body_repeat = emit_jump(state);
   drop patch_branch(state, body_repeat, body_loop, 0);
   drop patch_short_branch(state, body_done, compiler.state_get(state, 136), 0x54000000);
 
@@ -483,7 +569,7 @@ fn emit_qemu_write(state) {
   drop emit_word(state, 0xb900012b);
   drop emit_word(state, 0x91000421);
   drop emit_word(state, 0xd1000442);
-  repeat_branch = emit_word(state, 0x14000000);
+  repeat_branch = emit_jump(state);
   drop patch_branch(state, repeat_branch, loop_at, 0);
   drop patch_short_branch(state, empty_branch, compiler.state_get(state, 136), 0xb4000002);
   drop emit_word(state, 0xaa0d03e0);
@@ -654,7 +740,7 @@ fn emit_enter_image(state) {
   drop emit_word(state, 0xb900012b);
   drop emit_word(state, 0x91000421);
   drop emit_word(state, 0xd1000442);
-  repeat = emit_word(state, 0x14000000);
+  repeat = emit_jump(state);
   drop patch_branch(state, repeat, write_loop, 0);
   drop patch_short_branch(state, write_done, compiler.state_get(state, 136), 0xb4000002);
   drop emit_word(state, 0xd69f03e0);
@@ -707,125 +793,6 @@ fn emit_enter_image(state) {
   return 0;
 }
 
-fn write_header(state) {
-  let output = compiler.state_get(state, 24);
-
-  if eq(compiler.state_get(state, 216), 3) {
-    store32(0x464c457f, output);
-    store32(0x10102, add(output, 4));
-    store32(0, add(output, 8));
-    store32(0, add(output, 12));
-    store32(0xb70002, add(output, 16));
-    store32(1, add(output, 20));
-    store32(0x400078, add(output, 24));
-    store32(0, add(output, 28));
-    store32(64, add(output, 32));
-    store32(0, add(output, 36));
-    store32(0, add(output, 40));
-    store32(0, add(output, 44));
-    store32(0, add(output, 48));
-    store32(0x380040, add(output, 52));
-    store32(1, add(output, 56));
-    store32(0, add(output, 60));
-    store32(1, add(output, 64));
-    store32(5, add(output, 68));
-    store32(0, add(output, 72));
-    store32(0, add(output, 76));
-    store32(0x400000, add(output, 80));
-    store32(0, add(output, 84));
-    store32(0x400000, add(output, 88));
-    store32(0, add(output, 92));
-    store32(0, add(output, 96));
-    store32(0, add(output, 100));
-    store32(0, add(output, 104));
-    store32(0, add(output, 108));
-    store32(4096, add(output, 112));
-    store32(0, add(output, 116));
-  }
-  return 0;
-}
-
-# Mach-O 64-bit load commands. The first page is cleared for each build.
-fn macho_segment(command, name_low, name_high, address, size, offset, bytes, access, sections) {
-  store32(25, command);
-  store32(add(72, mul(sections, 80)), add(command, 4));
-  store64(name_low, add(command, 8));
-  store64(name_high, add(command, 16));
-  store64(address, add(command, 24));
-  store64(size, add(command, 32));
-  store64(offset, add(command, 40));
-  store64(bytes, add(command, 48));
-  store32(access, add(command, 56));
-  store32(access, add(command, 60));
-  store32(sections, add(command, 64));
-  return 0;
-}
-
-fn write_macho(output, text_size) {
-  let cursor = output;
-  let base = 0x100000000;
-  while lt(cursor, add(output, 16384)) {
-    store64(0, cursor);
-    cursor = add(cursor, 8);
-  }
-  store32(0xfeedfacf, output);
-  store32(0x100000c, add(output, 4));
-  store32(2, add(output, 12));
-  store32(8, add(output, 16));
-  store32(456, add(output, 20));
-  store32(0x200085, add(output, 24));
-
-  drop macho_segment(add(output, 32), 0x455a454741505f5f, 0x4f52, 0, base, 0, 0, 0, 0);
-  drop macho_segment(add(output, 104), 0x545845545f5f, 0, base, text_size, 0, text_size, 5, 1);
-  cursor = add(output, 176);
-  store64(0x747865745f5f, cursor);
-  store64(0x545845545f5f, add(cursor, 16));
-  store64(add(base, 16384), add(cursor, 32));
-  store64(sub(text_size, 16384), add(cursor, 40));
-  store32(16384, add(cursor, 48));
-  store32(2, add(cursor, 52));
-  store32(0x80000400, add(cursor, 64));
-  drop macho_segment(add(output, 256), 0x44454b4e494c5f5f, 0x5449, add(base, text_size), 16384, text_size, 4096, 1, 0);
-
-  cursor = add(output, 328);
-  store32(14, cursor);
-  store32(32, add(cursor, 4));
-  store32(12, add(cursor, 8));
-  cursor = add(cursor, 12);
-  store32(0x7273752f, cursor);
-  store32(0x62696c2f, add(cursor, 4));
-  store32(0x6c79642f, add(cursor, 8));
-  store8(100, add(cursor, 12));
-  cursor = add(output, 360);
-  store32(0x80000028, cursor);
-  store32(24, add(cursor, 4));
-  store64(16384, add(cursor, 8));
-  cursor = add(output, 384);
-  store32(12, cursor);
-  store32(56, add(cursor, 4));
-  store32(24, add(cursor, 8));
-  store32(0x10000, add(cursor, 16));
-  store32(0x10000, add(cursor, 20));
-  cursor = add(cursor, 24);
-  store64(0x62696c2f7273752f, add(cursor, 0));
-  store64(0x7473795362696c2f, add(cursor, 8));
-  store64(0x6c79642e422e6d65, add(cursor, 16));
-  store64(0x6269, add(cursor, 24));
-  cursor = add(output, 440);
-  store32(0x32, cursor);
-  store32(24, add(cursor, 4));
-  store32(1, add(cursor, 8));
-  store32(0xb0000, add(cursor, 12));
-  store32(0xb0000, add(cursor, 16));
-  cursor = add(output, 464);
-  store32(2, cursor);
-  store32(24, add(cursor, 4));
-  store32(text_size, add(cursor, 8));
-  store32(text_size, add(cursor, 16));
-  store32(4096, add(cursor, 20));
-  return 0;
-}
-
 fn emit_entry(state, platform) {
   let entry_call = 0;
 
@@ -862,7 +829,6 @@ fn emit_entry(state, platform) {
       if eq(platform, 3) {
         drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 16384));
       } else {
-        drop write_header(state);
         drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 120));
       }
       drop compiler.state_set(state, 16, compiler.state_get(state, 152));

@@ -1,0 +1,12 @@
+test	gaut/examples/invalid.gaut
+cell-owner-v2	os/examples/counter/owner.gaut
+cell-request-v2	os/examples/nvdla-cell
+cell-request-v2	tests/fixtures/nvdla-resident/offset.gaut
+cell-request-v2	tests/fixtures/nvdla-resident/boundary
+cell-request-v2	tests/fixtures/nvdla-resident/span.gaut
+cell-request-v2	tests/fixtures/nvdla-resident/timeout.gaut
+cell-request-v2	os/examples/nvdla-cell
+test	tests/fixtures/nvdla-resident/registers.gaut
+test	tests/fixtures/nvdla-resident/dma.gaut
+cell-request-v2	os/examples/counter/increment.gaut
+cell-request-v2	os/examples/nvdla-cell

@@ -1,0 +1,49 @@
+# Local staging format: 16 feature atoms (one signed byte per 32 bytes),
+# followed by a contiguous 3x3 single-channel kernel, padded to 128 bytes.
+fn pack(input, weights) {
+  let source = board.staging();
+  let offset = 0;
+  while lt(offset, 640) {
+    store32(0, add(source, offset));
+    offset = add(offset, 4);
+  }
+  let index = 0;
+  while lt(index, 16) {
+    store8(load8(add(input, index)), add(source, mul(index, 32)));
+    index = add(index, 1);
+  }
+  index = 0;
+  while lt(index, 9) {
+    store8(load8(add(weights, index)), add(add(source, 512), index));
+    index = add(index, 1);
+  }
+  return 0;
+}
+
+# Queue one aligned MC-to-CV transfer. The two descriptors share group 0.
+fn enqueue(base, source, destination, bytes) {
+  store32(source, base);
+  store32(0, add(base, 4));
+  store32(destination, add(base, 8));
+  store32(0, add(base, 12));
+  store32(sub(shr(bytes, 5), 1), add(base, 0x10));
+  store32(1, add(base, 0x14));
+  store32(0, add(base, 0x18));
+  store32(0, add(base, 0x24));
+  store32(1, add(base, 0x30));
+  return 0;
+}
+
+fn start(input, weights) {
+  let base = add(board.csb(), 0x4000);
+  let status = load32(add(base, 0x40));
+  let ready = bitand(eq(bitand(status, 0x700), 0x100), lt(1, bitand(status, 31)));
+  if ready {
+    drop pack(input, weights);
+    store32(0x40, add(board.csb(), 12));
+    drop enqueue(base, board.staging(), board.features(), 512);
+    drop enqueue(base, add(board.staging(), 512), board.weights(), 128);
+    store32(1, add(base, 0x34));
+  }
+  return ready;
+}
