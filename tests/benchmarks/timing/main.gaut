@@ -39,8 +39,9 @@ fn measure(trial, build, binary, input, expected) {
 }
 
 fn main() {
-  let count = sub(load64(host.startup()), 3);
-  if eq(bitor(eq(count, 2), eq(count, 3)), 0) { drop io.fatal(text.args_error(), text.empty()); }
+  let argc = load64(host.startup());
+  if bitor(lt(argc, 5), lt(7, argc)) { drop io.fatal(text.args_error(), text.empty()); }
+  let count = sub(argc, 3);
   memory expected 9;
   let input = io.arg(add(count, 1));
   let answer = io.arg(add(count, 2));
@@ -50,8 +51,8 @@ fn main() {
     drop sample(io.arg(add(build, 1)), input, expected);
     build = add(build, 1);
   }
-  let trials = 12;
-  if eq(count, 3) { trials = 24; }
+  let trials = 24;
+  if eq(count, 2) { trials = 12; }
   let first = 0;
   let step = 1;
   let trial = 1;
@@ -64,7 +65,7 @@ fn main() {
       if eq(lt(build, count), 0) { build = sub(build, count); }
       position = add(position, 1);
     }
-    # Rotate the starting build, then reverse direction. Three builds visit all six orders.
+    # Rotate the starting build, then reverse direction to balance pair order.
     first = add(first, 1);
     if eq(first, count) { first = 0; step = sub(count, step); }
     trial = add(trial, 1);

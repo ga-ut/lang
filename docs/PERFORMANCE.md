@@ -1,5 +1,56 @@
 # Gaut performance and capacity baseline
 
+## Four-way native benchmark with Rust
+
+On 2026-12-10 an Apple M4 running macOS 27.2 compared the current native arm64
+Gaut programs with the same integer and FNV-1a C references at `-O2` and `-O3`,
+and Rust references compiled with `rustc -C opt-level=3 -C target-cpu=native`.
+All four binaries for each workload consumed the same input file and were
+required to produce the same eight little-endian output bytes. The integer
+workload performs 50 million xorshift64 updates; the hash workload processes
+512 passes over 64 KiB (32 MiB total). Gaut was built with the retained
+compiler and the `macos` profile. The host used Apple Clang 21.0.0 and rustc
+1.87.0. The integer input was `0x7ad8db373fb1a20d`, producing
+`0x0596f8ed643d42a2`; hash input byte `i` was `(i * 37 + 11) mod 256`,
+producing `0x65be784b00222325`. The C and Rust reference sources are shown
+below.
+
+The runner warmed each executable once, then ran 24 balanced-order rounds and
+recorded child user plus system CPU time, including startup and I/O. Each C
+reference used `-mcpu=native`, matching Rust's CPU target. All 96 timed
+invocations per workload (192 total) exited successfully and matched the
+expected output. The host was busy during the run: load averages were about 7,
+and background CPU activity changed substantially. The wide ranges and within-run
+drift make these medians unsuitable for ranking implementations; they are a
+smoke baseline only.
+
+| Workload | Gaut median (range) | C `-O2` median (range) | C `-O3` median (range) | Rust `-O3` median (range) |
+| --- | ---: | ---: | ---: | ---: |
+| Integer | 77.598 (76.685–108.412) ms | 78.613 (76.659–96.940) ms | 77.680 (76.621–90.180) ms | 78.023 (77.044–86.987) ms |
+| Hash | 39.118 (35.433–43.555) ms | 38.722 (35.252–42.460) ms | 38.758 (35.513–42.991) ms | 38.814 (35.613–45.396) ms |
+
+The timing runner accepts these four executables in order: Gaut, C `-O2`, C
+`-O3`, Rust `-O3`. For a new measurement, first build the Gaut runner and
+benchmark sources and save the reference source listings below as `integer.c`,
+`hash.c`, `integer.rs`, and `hash.rs`. Compile Rust with
+`rustc -C opt-level=3 -C target-cpu=native`, and pass a shared input and expected
+output file after the four binaries. Rust is an optional benchmark reference;
+it is not part of the compiler or OS build path.
+
+```sh
+./dist/gaut build tests/benchmarks/timing /tmp/timer macos
+./dist/gaut build tests/benchmarks/integer.gaut /tmp/integer-gaut macos
+./dist/gaut build tests/benchmarks/hash.gaut /tmp/hash-gaut macos
+clang -std=c11 -O2 -arch arm64 -mcpu=native integer.c -o /tmp/integer-c-o2
+clang -std=c11 -O3 -arch arm64 -mcpu=native integer.c -o /tmp/integer-c-o3
+rustc -C opt-level=3 -C target-cpu=native integer.rs -o /tmp/integer-rust-o3
+clang -std=c11 -O2 -arch arm64 -mcpu=native hash.c -o /tmp/hash-c-o2
+clang -std=c11 -O3 -arch arm64 -mcpu=native hash.c -o /tmp/hash-c-o3
+rustc -C opt-level=3 -C target-cpu=native hash.rs -o /tmp/hash-rust-o3
+/tmp/timer /tmp/integer-gaut /tmp/integer-c-o2 /tmp/integer-c-o3 /tmp/integer-rust-o3 integer.input integer.expected
+/tmp/timer /tmp/hash-gaut /tmp/hash-c-o2 /tmp/hash-c-o3 /tmp/hash-rust-o3 hash.input hash.expected
+```
+
 Gaut keeps performance policy out of source syntax. Optimizer work must not add
 types, keywords, aliases, hidden allocation, or a second lowering for a
 canonical primitive. A backend change is accepted only when an ordinary Gaut
@@ -57,7 +108,7 @@ clang -std=c11 -O3 -arch arm64 integer.c -o /tmp/integer-o3
 ```
 
 <details>
-<summary>C reference sources</summary>
+<summary>C and Rust reference sources</summary>
 
 `integer.c`
 
@@ -93,6 +144,42 @@ int main(void) {
         }
     }
     return write(1, &hash, sizeof(hash)) != sizeof(hash);
+}
+```
+
+`integer.rs`
+
+```rust
+use std::io::{self, Read, Write};
+
+fn main() -> io::Result<()> {
+    let mut bytes = [0u8; 8];
+    io::stdin().read_exact(&mut bytes)?;
+    let mut word = u64::from_le_bytes(bytes);
+    for _ in 0..50_000_000 {
+        word ^= word << 13;
+        word ^= word >> 7;
+        word ^= word << 17;
+    }
+    io::stdout().write_all(&word.to_le_bytes())
+}
+```
+
+`hash.rs`
+
+```rust
+use std::io::{self, Read, Write};
+
+fn main() -> io::Result<()> {
+    let mut data = vec![0u8; 65_536];
+    io::stdin().read_exact(&mut data)?;
+    let mut hash = 0xcbf29ce484222325u64;
+    for _ in 0..512 {
+        for &byte in &data {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+    io::stdout().write_all(&hash.to_le_bytes())
 }
 ```
 
