@@ -222,7 +222,7 @@ fn local_add(state, address, length, kind, value) {
   store64(kind, add(entry, 16));
   store64(value, add(entry, 24));
   drop compiler.state_set(state, 72, add(compiler.state_get(state, 72), 1));
-  return 0;
+  return entry;
 }
 
 fn add_scalar(state, address, length) {

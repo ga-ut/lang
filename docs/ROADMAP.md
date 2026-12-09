@@ -167,6 +167,20 @@ release. In networkless QEMU, the previous resident compiler built the
 revised source and its successor built it again. Both 114688-byte images
 matched the retained `gaut-os.img` in [the checksum manifest](../dist/SHA256SUMS).
 
+The compiler now checks the width and alignment of accesses relative to a
+named fixed block when its byte offset is known from the source expression.
+The check found misaligned accesses in the settings reader and the host
+power-loss test. Both now use properly aligned operations on the same wire
+formats. The integer and hash workloads and the NVDLA cell retain the same
+machine code. [Memory rules](GAUT-SPEC.md#8-canonical-memory-primitives) ·
+[Regression case](../tests/cases/fixed-memory-bounds.case)
+
+The next memory-safety gate is tracking a known block through a local
+address variable. Tests must cover reassignment on either branch and on a
+loop back edge before using that fact to reject an access. Inputs whose
+length arrives at runtime need explicit span validation, including in
+device and network code.
+
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
 weakening storage, fixed-point, ordered-effect, and recovery contracts. Staged

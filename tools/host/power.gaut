@@ -52,7 +52,8 @@ fn command(writer, output, position, verb, kind, address) {
     good = bitand(good, eq(load8(add(reply, add(end, 2))), load8(add(digits, bitand(checksum, 15)))));
     if eq(verb, 99) {
       # T05 with a watch: or rwatch: field in the stop reply.
-      good = bitand(good, eq(bitand(load32(add(reply, 2)), 0xffffff), 0x353054));
+      let watch = bitor(load8(add(reply, 2)), bitor(shl(load8(add(reply, 3)), 8), shl(load8(add(reply, 4)), 16)));
+      good = bitand(good, eq(watch, 0x353054));
       let prefix = 6;
       store64(0x3a6863746177, reason);
       if eq(kind, 3) { store64(0x3a686374617772, reason); prefix = 7; }
@@ -68,7 +69,8 @@ fn command(writer, output, position, verb, kind, address) {
       }
       good = bitand(good, found);
     } else {
-      good = bitand(good, bitand(eq(end, 4), eq(bitand(load32(add(reply, 2)), 0xffff), 0x4b4f)));
+      let status_text = bitor(load8(add(reply, 2)), shl(load8(add(reply, 3)), 8));
+      good = bitand(good, bitand(eq(end, 4), eq(status_text, 0x4b4f)));
     }
     store8(43, packet);
     drop io.write(writer, packet, 1);

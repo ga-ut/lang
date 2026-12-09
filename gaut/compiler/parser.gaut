@@ -21,7 +21,7 @@ fn emit_callable(state, info, address, length, arguments) {
   return 0;
 }
 
-fn expression_push(state, address, length, info, arity, outputs, user_entry) {
+fn expression_push(state, address, length, info, arity, outputs) {
   let depth = compiler.state_get(state, 120);
   let frame = add(add(state, 32768), mul(depth, 64));
 
@@ -35,7 +35,6 @@ fn expression_push(state, address, length, info, arity, outputs, user_entry) {
   store64(0, add(frame, 24));
   store64(arity, add(frame, 32));
   store64(outputs, add(frame, 40));
-  store64(user_entry, add(frame, 48));
   drop compiler.state_set(state, 120, add(depth, 1));
   return frame;
 }
@@ -121,7 +120,54 @@ fn new_local_name(state, function_address, function_length) {
   return address;
 }
 
+# A fact holds (extent, offset). Extent zero means unknown, all ones is a
+# word constant, and a positive block size denotes an address in that block's
+# coordinate system. Facts describe expressions only within the current parse.
+fn check_access(state, frame, extent, offset, width) {
+  if bitor(lt(extent, width), lt(sub(extent, width), offset)) {
+    drop compiler.fail_access(state, load64(frame), 0);
+  }
+  if bitand(offset, sub(width, 1)) {
+    drop compiler.fail_access(state, load64(frame), 1);
+  }
+  return 0;
+}
+
+fn finish_fact(state, frame, fact) {
+  let id = bitand(load64(add(frame, 16)), 255);
+  let extent = load64(fact);
+  let offset = load64(add(fact, 8));
+  let literal = 0xffffffffffffffff;
+  store64(0, fact);
+  if bitor(eq(id, 16), eq(id, 17)) {
+    let left_extent = load64(add(frame, 48));
+    let left = load64(add(frame, 56));
+    if eq(extent, literal) {
+      store64(left_extent, fact);
+      if eq(id, 17) { store64(sub(left, offset), add(fact, 8)); }
+      else { store64(add(left, offset), add(fact, 8)); }
+    } else {
+      if bitand(eq(id, 16), eq(left_extent, literal)) {
+        store64(extent, fact);
+        store64(add(left, offset), add(fact, 8));
+      }
+    }
+  } else {
+    # For all six memory primitives the address is the final operand.
+    if bitand(lt(31, id), lt(id, 38)) {
+      if bitand(lt(0, extent), lt(extent, literal)) {
+        let width = 1;
+        if bitor(eq(id, 33), eq(id, 36)) { width = 4; }
+        if bitor(eq(id, 34), eq(id, 37)) { width = 8; }
+        drop check_access(state, frame, extent, offset, width);
+      }
+    }
+  }
+  return 0;
+}
+
 fn parse_expression(state) {
+  memory fact 16;
   let base_depth = compiler.state_get(state, 120);
   let need_value = 1;
   let done = 0;
@@ -140,9 +186,14 @@ fn parse_expression(state) {
   while eq(done, 0) {
     if need_value {
       kind = compiler.state_get(state, 32);
+      store64(0, fact);
+      store64(0, add(fact, 8));
 
       if eq(kind, 2) {
-        drop emitter.remember(state, 1, compiler.state_get(state, 56));
+        let constant = compiler.state_get(state, 56);
+        store64(0xffffffffffffffff, fact);
+        store64(constant, add(fact, 8));
+        drop emitter.remember(state, 1, constant);
         drop lexer.next_token(state);
         result_outputs = 1;
         need_value = 0;
@@ -172,7 +223,7 @@ fn parse_expression(state) {
               outputs = 1;
             }
 
-            frame = expression_push(state, address, length, info, arity, outputs, user_entry);
+            frame = expression_push(state, address, length, info, arity, outputs);
             drop lexer.next_token(state);
 
             if eq(compiler.state_get(state, 32), 4) {
@@ -195,7 +246,8 @@ fn parse_expression(state) {
               drop emitter.remember(state, 2, load64(add(entry, 24)));
             } else {
               if eq(load64(add(entry, 16)), 2) {
-                drop emitter.emit_memory_base(state, load64(add(entry, 24)));
+                store64(load32(add(entry, 28)), fact);
+                drop emitter.emit_memory_base(state, load32(add(entry, 24)));
               } else {
                 drop compiler.fail(state);
               }
@@ -218,6 +270,10 @@ fn parse_expression(state) {
           store64(arguments, add(frame, 24));
 
           if eq(compiler.state_get(state, 32), 7) {
+            if eq(arguments, 1) {
+              store64(load64(fact), add(frame, 48));
+              store64(load64(add(fact, 8)), add(frame, 56));
+            }
             drop lexer.next_token(state);
             need_value = 1;
           } else {
@@ -226,6 +282,7 @@ fn parse_expression(state) {
               address = load64(frame);
               length = load64(add(frame, 8));
               drop compiler.check_arity(state, address, length, load64(add(frame, 32)), arguments);
+              drop finish_fact(state, frame, fact);
               result_outputs = load64(add(frame, 40));
               drop emit_callable(state, info, address, length, arguments);
               drop expression_pop(state);
@@ -470,7 +527,9 @@ fn parse_function(state) {
               drop compiler.fail(state);
             }
 
-            drop symbols.local_add(state, name_address, name_length, 2, offset);
+            # The fixed arena fits in 32 bits. Store the extent beside the base.
+            entry = symbols.local_add(state, name_address, name_length, 2, offset);
+            store32(size, add(entry, 28));
             drop compiler.state_set(state, 88, add(offset, size));
             drop lexer.next_token(state);
             drop lexer.consume(state, 9);

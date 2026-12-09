@@ -1,0 +1,5 @@
+fn main() {
+  memory block 8;
+  store8(1, add(block, 8));
+  return 0;
+}

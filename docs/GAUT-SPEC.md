@@ -250,6 +250,17 @@ Stores keep the low 8, 32, or 64 bits. Loads zero-extend 8- and 32-bit values.
 Misaligned or invalid addresses violate the Gaut program contract and may
 produce a target fault; no hidden check is inserted.
 
+For a named fixed block, the compiler checks a load or store when the
+address expression identifies that block and a constant byte offset. A bare
+block starts at offset zero. Nested `add` and `sub` of literals compute
+word constants. Adding a constant on either side of a block address or
+subtracting a constant from it preserves the block and updates the offset
+modulo 2^64. The entire access width must fit inside the declared size and
+the offset must be aligned to the width. Bounds take priority over alignment.
+Computing an end address is allowed. This rule applies at the access in the
+source expression. Scalar variables, function results and raw addresses
+retain the ordinary word contract. Validation emits no instructions.
+
 ## 9. Control and function behavior
 
 `if` evaluates its condition once and executes exactly one explicit branch.

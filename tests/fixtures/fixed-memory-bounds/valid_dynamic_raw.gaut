@@ -1,0 +1,10 @@
+fn main() {
+  memory block 8;
+  memory selector 8;
+  store64(0, selector);
+  let offset = load64(selector);
+  let dynamic_address = add(block, offset);
+  let raw_address = add(0x1000, offset);
+  store64(7, dynamic_address);
+  return sub(add(load64(dynamic_address), raw_address), add(7, 0x1000));
+}

@@ -197,6 +197,12 @@ expected and supplied counts, including for forward references. Other invalid
 source continues to use the general compiler diagnostic. A rejected build
 preserves the previous output. Restore the zero-argument call, repeat the build
 and run the same test to receive `gaut-os: test passed` for all three requests.
+
+Invalid fixed-block loads and stores use the same location prefix and point to
+the load/store name. Their final message identifies either `fixed-block access
+is out of bounds` or `fixed-block access is misaligned for its width`. Columns
+count bytes, so a multibyte UTF-8 character occupies multiple columns. Requests
+without an opened project path retain the general compiler diagnostic.
 [External application regression](../tests/cases/external-application.case)
 
 ## Repository automation
