@@ -21,45 +21,65 @@ fn copy(to, from, size) {
   }
   return to;
 }
-fn within(offset, length, end) {
-  return bitand(eq(lt(end, offset), 0), eq(lt(sub(end, offset), length), 0));
-}
-
 fn valid(bank, bytes, compiler_id) {
-  let ok = bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0));
+  let ok = bitand(lt(0, bank), bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0)));
+  let module_count = 0;
+  let image_end = 0;
   if ok {
-    ok = bitand(eq(load64(bank), 0x32434e4954554147), eq(load64(add(bank, 8)), compiler_id));
-    ok = bitand(ok, eq(load64(add(bank, 16)), bytes));
-    ok = bitand(ok, eq(lt(64, load64(add(bank, 56))), 0));
-    ok = bitand(ok, eq(lt(262144, load64(add(bank, 64))), 0));
+    # The minimum extent above covers these fixed header fields.
+    module_count = load64(add(bank, 56));
+    image_end = load64(add(bank, 64));
+    ok = bitand(eq(load64(bank), 0x32434e4954554147),
+      bitand(eq(load64(add(bank, 8)), compiler_id),
+      bitand(eq(load64(add(bank, 16)), bytes),
+      bitand(eq(lt(64, module_count), 0), eq(lt(262144, image_end), 0)))));
+    # data_start and the 64-module cap cover the fixed directory at bank+128.
     if ok { ok = eq(request.checksum(add(bank, 32), sub(bytes, 32)), load64(add(bank, 24))); }
   }
   let index = 0;
-  while bitand(ok, lt(index, load64(add(bank, 56)))) {
+  while bitand(ok, lt(index, module_count)) {
     let module = module_record(bank, index);
-    ok = within(load64(module), load64(add(module, 8)), bytes);
-    ok = bitand(ok, within(load64(add(module, 16)), load64(add(module, 24)), bytes));
-    let records = load64(add(module, 32));
-    let count = load64(add(module, 40));
-    ok = bitand(ok, bitand(eq(lt(records, data_start()), 0), eq(bitand(records, 7), 0)));
-    ok = bitand(ok, eq(lt(shr(bytes, 6), count), 0));
-    ok = bitand(ok, within(records, mul(count, 64), bytes));
-    let calls = load64(add(module, 72));
-    ok = bitand(ok, eq(lt(capacity(), calls), 0));
-    ok = bitand(ok, within(load64(add(module, 64)), mul(calls, 24), bytes));
-    ok = bitand(ok, within(load64(add(module, 80)), load64(add(module, 88)), load64(add(bank, 64))));
+    ok = span.contains(bytes, load64(module), load64(add(module, 8)));
+    if ok { ok = span.contains(bytes, load64(add(module, 16)), load64(add(module, 24))); }
+    let records = 0;
+    let function_count = 0;
+    let calls = 0;
+    let call_offset = 0;
+    let code_offset = 0;
+    let code_length = 0;
+    if ok {
+      records = load64(add(module, 32));
+      function_count = load64(add(module, 40));
+      ok = bitand(eq(lt(records, data_start()), 0), eq(bitand(records, 7), 0));
+      if ok {
+        if lt(shr(bytes, 6), function_count) { ok = 0; }
+        else { ok = span.contains(bytes, records, mul(function_count, 64)); }
+      }
+    }
+    if ok {
+      calls = load64(add(module, 72));
+      call_offset = load64(add(module, 64));
+      ok = bitand(eq(lt(call_offset, data_start()), 0), eq(bitand(call_offset, 7), 0));
+      if ok { ok = eq(lt(capacity(), calls), 0); }
+      if ok { ok = span.contains(bytes, call_offset, mul(calls, 24)); }
+    }
+    if ok {
+      code_offset = load64(add(module, 80));
+      code_length = load64(add(module, 88));
+      ok = span.contains(image_end, code_offset, code_length);
+    }
     let i = 0;
-    while bitand(ok, lt(i, load64(add(module, 40)))) {
+    while bitand(ok, lt(i, function_count)) {
       let function = function_record(bank, module, i);
-      ok = within(load64(function), load64(add(function, 8)), load64(add(module, 24)));
-      ok = bitand(ok, eq(lt(256, load64(add(function, 32))), 0));
+      ok = span.contains(load64(add(module, 24)), load64(function), load64(add(function, 8)));
+      if ok { ok = eq(lt(256, load64(add(function, 32))), 0); }
       i = add(i, 1);
     }
     i = 0;
     while bitand(ok, lt(i, calls)) {
-      let call = add(add(bank, load64(add(module, 64))), mul(i, 24));
-      ok = within(load32(call), load32(add(call, 4)), load64(add(module, 24)));
-      ok = bitand(ok, lt(load32(add(call, 12)), load64(add(module, 40))));
+      let call = add(add(bank, call_offset), mul(i, 24));
+      ok = span.contains(load64(add(module, 24)), load32(call), load32(add(call, 4)));
+      if ok { ok = lt(load32(add(call, 12)), function_count); }
       i = add(i, 1);
     }
     index = add(index, 1);
@@ -102,7 +122,7 @@ fn begin(session, project, prefix, host_module) {
 fn reserve(session, size) {
   let used = load64(add(session, 16));
   let address = 0;
-  if within(used, size, capacity()) {
+  if span.contains(capacity(), used, size) {
     address = add(load64(add(session, 8)), used);
     store64(add(used, size), add(session, 16));
   } else { store64(0, add(session, 8)); }

@@ -15,6 +15,8 @@ gaut-os: stored resident
 gaut-os: ready
 gaut-os: stored shell
 gaut-os: ready
+gaut-os: stored span
+gaut-os: ready
 gaut-os: stored storage
 gaut-os: ready
 gaut-os: stored symbols

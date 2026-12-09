@@ -31,8 +31,8 @@ new value committed by its successor.
 - qualified cross-module calls link without `module` or `import` syntax
 - Module v0 is byte-identical across three self-hosted compiler generations
   and runs as a returnable Gaut OS child
-- the maintained resident compiler separates request supervision from the
-  compiler, emitter, lexer, parser, request, shell, storage and symbol units
+- the maintained resident compiler selects its units and the shared range
+  predicate through the [compiler project](../gaut/gaut.project)
 - Gaut OS rebuilds those units through a byte-identical fixed point in QEMU
   without a Linux guest
 - external command IDs store and run one named source without adding keywords
@@ -183,11 +183,19 @@ at loop exit. These checks run during compilation. The generated integer,
 hash and accelerator-cell programs have the same bytes as before.
 [Alias regression](../tests/cases/fixed-memory-alias.case)
 
-The next memory-safety gate is validating a byte range whose offset or
-length arrives at runtime. An ordinary Gaut function can check the
-range before a caller calculates the address or touches memory. Exercise
-zero length, an exact fit, a one-byte overrun and word wraparound at a
-real input boundary, then process a valid request in the same boot.
+Projects can now use `span.contains(extent, offset, length)` before forming
+an address from input. The request decoder checks the record header, module
+name and source against the received frame size. The incremental compiler
+checks ranges against its cache file size. The NVDLA supervisor checks a
+27-byte packet against the sender's arena and excludes the exchange prefix.
+The caller decides how to handle rejection. [Range predicate](../gaut/compiler/span.gaut) ·
+[Input and recovery regression](../tests/cases/runtime-span.case)
+
+The next OS I/O gate is to receive and return an Ethernet frame between
+two locally connected virtual endpoints. The driver must own the buffers
+it submits, check the device-reported receive length before decoding the
+header, and accept a valid frame after discarding a truncated one. Keep
+descriptor addresses and device notifications visible in the board module.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

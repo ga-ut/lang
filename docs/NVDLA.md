@@ -69,7 +69,9 @@ with bias −3 and prints `02 03 06 07` from the reply. [Example app](../os/exam
 The client selects target `0x414c44564e` and interface version 1. Its
 payload is an unsigned byte offset from the sender's exchange record. The
 supervisor accepts the complete 27-byte span only at offsets 48 through
-917477 inclusive. It checks the version, span and deadline before staging
+917477 inclusive. The board excludes its exchange prefix and calls
+`span.contains` with the cell extent, the supplied offset and the packet
+size. It checks the version, span and deadline before staging
 any bytes. On return, `exchange.status()` is 1 for success, 2 for a
 rejected request or failed probe, or 4 for a timeout. `exchange.value()`
 contains four row-major bytes packed least significant byte first on
@@ -187,7 +189,7 @@ device-access faults and a successful ordinary counter request.
 [CPU comparison in the app](../tests/fixtures/nvdla-resident/boundary/app.gaut)
 
 For the compiler fixed point, give a fresh boot the following input. The
-first request stream stores all 19 modules and selects them in manifest
+first request stream stores all 20 modules and selects them in manifest
 order. The 24-byte second request selects the same catalog in storage
 order. The generated compiler builds and compares the next image inside
 Gaut OS. It then compiles and runs the accelerator app.

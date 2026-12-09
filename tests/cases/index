@@ -25,6 +25,7 @@ persistent-self-host-workspace-qemu.case
 persistent-workspace-qemu.case
 platform-layout.case
 project.case
+runtime-span.case
 self-host-qemu.case
 self-host-workspace-qemu.case
 serial-framing.case

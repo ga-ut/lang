@@ -7,6 +7,7 @@ lexer = ../../../gaut/compiler/lexer.gaut
 parser = ../../../gaut/compiler/parser.gaut
 request = ../../../gaut/compiler/request.gaut
 symbols = ../../../gaut/compiler/symbols.gaut
+span = ../../../gaut/compiler/span.gaut
 platform = ../../../gaut/adapters/gaut-os/platform.gaut
 devices = ../../../gaut/adapters/gaut-os/devices.gaut
 cell = ../../../gaut/adapters/common/cell.gaut

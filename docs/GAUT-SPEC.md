@@ -269,6 +269,25 @@ zero iterations. Calls preserve the caller's scalars. A load, parameter,
 function result or untracked address carries the ordinary word contract.
 These rules apply to the six memory primitives and emit no instructions.
 
+For a buffer whose length arrives at runtime, a project can include
+the ordinary Gaut module `span = path/to/span.gaut`. Its function
+`span.contains(extent, offset, length)` returns one if the entire
+byte range fits and zero otherwise. All three arguments are unsigned
+words. A zero-length range fits at the end. The function only compares
+words. The caller supplies the actual extent of live storage and the
+length of the intended access. After a successful check, the caller
+forms the address explicitly. Wider accesses also require alignment.
+
+```gaut
+fn byte_or_zero(base, extent, offset) {
+  let value = 0;
+  if span.contains(extent, offset, 1) { value = load8(add(base, offset)); }
+  return value;
+}
+```
+
+[Range predicate](../gaut/compiler/span.gaut)
+
 ## 9. Control and function behavior
 
 `if` evaluates its condition once and executes exactly one explicit branch.

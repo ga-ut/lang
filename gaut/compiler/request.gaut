@@ -45,21 +45,22 @@ fn decode(project, frame, size, command, state) {
   if lt(64, count) { drop compiler.fail(state); }
   store64(load64(frame), project);
   store64(0, add(project, 24));
-  let cursor = add(frame, 32);
-  let end = add(frame, size);
+  let cursor = 32;
   while count {
-    if lt(sub(end, cursor), 16) { drop compiler.fail(state); }
-    let length = request_u64(cursor);
-    let bytes = request_u64(add(cursor, 8));
-    let name = add(cursor, 16);
-    if lt(sub(end, name), length) { drop compiler.fail(state); }
-    let source = add(name, length);
-    if lt(sub(end, source), bytes) { drop compiler.fail(state); }
-    drop add_unit(project, name, length, source, bytes, 0, 0);
-    cursor = add(source, bytes);
+    if eq(span.contains(size, cursor, 16), 0) { drop compiler.fail(state); }
+    let header = add(frame, cursor);
+    let length = request_u64(header);
+    let bytes = request_u64(add(header, 8));
+    cursor = add(cursor, 16);
+    if eq(span.contains(size, cursor, length), 0) { drop compiler.fail(state); }
+    let name = add(frame, cursor);
+    cursor = add(cursor, length);
+    if eq(span.contains(size, cursor, bytes), 0) { drop compiler.fail(state); }
+    drop add_unit(project, name, length, add(frame, cursor), bytes, 0, 0);
+    cursor = add(cursor, bytes);
     count = sub(count, 1);
   }
-  if eq(eq(cursor, end), 0) { drop compiler.fail(state); }
+  if eq(eq(cursor, size), 0) { drop compiler.fail(state); }
   return 0;
 }
 

@@ -1,0 +1,18 @@
+fn main() {
+  memory block 16;
+  memory control 8;
+  let fits = bitand(span.contains(16, 8, 8), span.contains(16, 16, 0));
+  let overrun = bitor(span.contains(16, 17, 0), span.contains(16, 8, 9));
+  let wraps = span.contains(0xffffffffffffffff, 0xfffffffffffffff8, 16);
+
+  store64(8, control);
+  let offset = load64(control);
+  let value = 0;
+  if span.contains(16, offset, 8) {
+    let address = add(block, offset);
+    store64(42, address);
+    value = load64(address);
+  }
+
+  return bitor(bitor(overrun, wraps), eq(bitand(fits, eq(value, 42)), 0));
+}

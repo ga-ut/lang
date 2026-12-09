@@ -7,6 +7,7 @@ parser = ../../../../gaut/compiler/parser.gaut
 request = ../../../../gaut/compiler/request.gaut
 resident = ../../../../gaut/compiler/resident.gaut
 shell = ../../../../gaut/compiler/shell.gaut
+span = ../../../../gaut/compiler/span.gaut
 storage = ../../../../gaut/compiler/storage.gaut
 symbols = ../../../../gaut/compiler/symbols.gaut
 platform = ../../../../gaut/adapters/gaut-os/platform.gaut

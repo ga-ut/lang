@@ -1,6 +1,35 @@
 Gaut verification
 2026-12-10
 
+Runtime byte ranges in compiler requests and the NVDLA supervisor (2026-12-10)
+
+The macOS release runner passed all 39 cases and verified all four dist
+checksums. The runtime-span case sends four incomplete module records over
+the serial port. After each rejection, the guest accepts and runs an ordinary
+two-module program in the same boot. Missing records, names, source bytes
+and an all-ones source length exercise separate checks. The existing
+incremental-build case recovered from truncated and damaged caches.
+
+On macOS and in a networkless AArch64 Linux guest, the same range predicate
+matched an arbitrary-precision sum for all 6293 input triples, including
+empty ranges, exact ends and word wraparound. 2960 triples fit. Linux
+also reproduced the native Linux compiler byte for byte.
+
+In networkless AArch64 QEMU the retained virt image from 7119989 compiled
+the new sources. Its output booted and compiled them a second time.
+Both 122880-byte images matched dist/gaut-os.img byte for byte.
+SHA-256 ae0f7ec748c8797db0375bbe4143f13517500bf463d2962f6c4b85b27ad6a698.
+
+The macOS, Linux and resident Gaut OS compilers produced the same
+126976-byte NVDLA board image. In a networkless x86-64 Linux guest the
+pinned NVIDIA QBox simulator ran two separate boots. The 562-byte
+application transcript matched the checked-in UART fixture, including the
+last legal packet, rejected offsets, timeout and subsequent inference.
+The 885-byte compiler transcript matched its fixture after storing all
+20 modules, comparing compiler generations on the board and running the
+accelerator application. Both simulator runs exited zero. Both outer Linux
+guests powered down and the emulators exited zero.
+
 Fixed-block bounds and scalar address tracking (2026-12-10)
 
 The macOS release verifier passed all 38 registered cases across the four

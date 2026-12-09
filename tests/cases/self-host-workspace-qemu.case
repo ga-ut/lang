@@ -7,6 +7,7 @@ request	store	gaut/compiler/parser.gaut
 request	store	gaut/compiler/request.gaut
 request	store	gaut/compiler/resident.gaut
 request	store	gaut/compiler/shell.gaut
+request	store	gaut/compiler/span.gaut
 request	store	gaut/compiler/storage.gaut
 request	store	gaut/compiler/symbols.gaut
 request	store	gaut/adapters/gaut-os/platform.gaut
@@ -25,6 +26,7 @@ expect	gaut-os: stored parser\ngaut-os: ready\n
 expect	gaut-os: stored request\ngaut-os: ready\n
 expect	gaut-os: stored resident\ngaut-os: ready\n
 expect	gaut-os: stored shell\ngaut-os: ready\n
+expect	gaut-os: stored span\ngaut-os: ready\n
 expect	gaut-os: stored storage\ngaut-os: ready\n
 expect	gaut-os: stored symbols\ngaut-os: ready\n
 expect	gaut-os: stored platform\ngaut-os: ready\n

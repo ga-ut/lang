@@ -6,6 +6,7 @@ lexer = ../compiler/lexer.gaut
 parser = ../compiler/parser.gaut
 request = ../compiler/request.gaut
 symbols = ../compiler/symbols.gaut
+span = ../compiler/span.gaut
 sys = sys.gaut
 
 [targets.macos]

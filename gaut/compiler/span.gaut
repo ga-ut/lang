@@ -1,0 +1,5 @@
+# An offset may equal the end only when the range is empty. Subtracting
+# first keeps the test valid for arguments up to the largest word.
+fn contains(extent, offset, length) {
+  return bitand(eq(lt(extent, offset), 0), eq(lt(sub(extent, offset), length), 0));
+}
