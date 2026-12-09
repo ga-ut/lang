@@ -1,0 +1,14 @@
+fn main() {
+  memory block 8;
+  let address = add(block, 8);
+  let index = 0;
+  while lt(index, 2) {
+    # The second iteration reads the address assigned on the first one.
+    if index { store64(47, address); }
+    address = block;
+    index = add(index, 1);
+  }
+  # A skipped loop must not replace the incoming address at its exit.
+  while eq(index, 0) { address = add(block, 8); }
+  return sub(load64(address), 47);
+}

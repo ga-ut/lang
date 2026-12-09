@@ -65,7 +65,7 @@ fn block_push(state, kind, first, second) {
     drop compiler.fail(state);
   }
 
-  entry = add(add(state, 24576), mul(depth, 24));
+  entry = add(add(state, 24576), mul(depth, 32));
   store64(kind, entry);
   store64(first, add(entry, 8));
   store64(second, add(entry, 16));
@@ -81,7 +81,7 @@ fn block_top(state) {
     drop compiler.fail(state);
   }
 
-  entry = add(add(state, 24576), mul(sub(depth, 1), 24));
+  entry = add(add(state, 24576), mul(sub(depth, 1), 32));
   return entry;
 }
 
@@ -122,7 +122,7 @@ fn new_local_name(state, function_address, function_length) {
 
 # A fact holds (extent, offset). Extent zero means unknown, all ones is a
 # word constant, and a positive block size denotes an address in that block's
-# coordinate system. Facts describe expressions only within the current parse.
+# coordinate system. Unknown offsets carry no meaning.
 fn check_access(state, frame, extent, offset, width) {
   if bitor(lt(extent, width), lt(sub(extent, width), offset)) {
     drop compiler.fail_access(state, load64(frame), 0);
@@ -166,8 +166,107 @@ fn finish_fact(state, frame, fact) {
   return 0;
 }
 
-fn parse_expression(state) {
-  memory fact 16;
+fn copy_fact(destination, source) {
+  store64(load64(source), destination);
+  store64(load64(add(source, 8)), add(destination, 8));
+  return 0;
+}
+
+# Each block borrows one snapshot from the free end of the table workspace.
+# Slots descend from its original limit, so new locals can extend a snapshot
+# without moving earlier slots. At else, exchange the two paths in place.
+fn save_facts(state, locals, incoming) {
+  let count = compiler.state_get(state, 80);
+  let limit = compiler.state_get(state, 2064);
+  let prior_count = 0;
+  if incoming {
+    limit = load64(incoming);
+    prior_count = load64(add(incoming, 8));
+  }
+  let bytes = add(16, mul(count, 16));
+  if lt(sub(limit, compiler.state_get(state, 2056)), bytes) { drop compiler.table_full(state); }
+  let saved = sub(limit, bytes);
+  drop compiler.state_set(state, 2064, saved);
+  let slot = 0;
+  while lt(slot, count) {
+    let previous = sub(limit, mul(add(slot, 1), 16));
+    let current = add(locals, mul(slot, 16));
+    let extent = 0;
+    let offset = 0;
+    if lt(slot, prior_count) {
+      extent = load64(previous);
+      offset = load64(add(previous, 8));
+    }
+    drop copy_fact(previous, current);
+    if incoming {
+      store64(extent, current);
+      store64(offset, add(current, 8));
+    }
+    slot = add(slot, 1);
+  }
+  store64(limit, saved);
+  store64(count, add(saved, 8));
+  return saved;
+}
+
+# A join retains only facts shared by both paths. A later declaration was
+# unknown on the saved path. The block returns its workspace to the compiler.
+fn join_facts(state, locals, saved) {
+  let limit = load64(saved);
+  let count = load64(add(saved, 8));
+  let slot = 0;
+  while lt(slot, compiler.state_get(state, 80)) {
+    let current = add(locals, mul(slot, 16));
+    if lt(slot, count) {
+      let previous = sub(limit, mul(add(slot, 1), 16));
+      if eq(bitand(eq(load64(current), load64(previous)),
+                   eq(load64(add(current, 8)), load64(add(previous, 8)))), 0) {
+        store64(0, current);
+      }
+    } else { store64(0, current); }
+    slot = add(slot, 1);
+  }
+  return compiler.state_set(state, 2064, limit);
+}
+
+# A while condition also runs on the back edge. Find all assignments,
+# including nested ones, before checking it. The ordinary lexer supplies
+# token boundaries and skips comments.
+fn forget_loop_writes(state, locals) {
+  let start = compiler.state_get(state, 40);
+  let depth = 0;
+  let done = 0;
+  let name = 0;
+  let length = 0;
+  while eq(done, 0) {
+    drop lexer.next_token(state);
+    let kind = compiler.state_get(state, 32);
+    if eq(kind, 0) { drop compiler.fail(state); }
+    if eq(kind, 5) { depth = add(depth, 1); }
+    if eq(kind, 6) {
+      if eq(depth, 0) { drop compiler.fail(state); }
+      depth = sub(depth, 1);
+      done = eq(depth, 0);
+    }
+    if bitand(eq(kind, 8), lt(0, name)) {
+      let entry = symbols.local_find(state, name, length);
+      if entry {
+        if eq(load64(add(entry, 16)), 1) {
+          store64(0, add(locals, mul(load64(add(entry, 24)), 16)));
+        }
+      }
+    }
+    name = 0;
+    if eq(kind, 1) {
+      name = compiler.state_get(state, 40);
+      length = compiler.state_get(state, 48);
+    }
+  }
+  drop compiler.state_set(state, 0, start);
+  return lexer.next_token(state);
+}
+
+fn parse_expression(state, locals, fact) {
   let base_depth = compiler.state_get(state, 120);
   let need_value = 1;
   let done = 0;
@@ -243,7 +342,9 @@ fn parse_expression(state) {
             }
 
             if eq(load64(add(entry, 16)), 1) {
-              drop emitter.remember(state, 2, load64(add(entry, 24)));
+              let slot = load64(add(entry, 24));
+              drop copy_fact(fact, add(locals, mul(slot, 16)));
+              drop emitter.remember(state, 2, slot);
             } else {
               if eq(load64(add(entry, 16)), 2) {
                 store64(load32(add(entry, 28)), fact);
@@ -302,12 +403,16 @@ fn parse_expression(state) {
   return result_outputs;
 }
 
-fn parse_value(state) {
-  if eq(eq(parse_expression(state), 1), 0) { drop compiler.fail(state); }
+fn parse_value(state, locals, fact) {
+  if eq(eq(parse_expression(state, locals, fact), 1), 0) { drop compiler.fail(state); }
   return 0;
 }
 
 fn parse_function(state) {
+  # Per-slot facts fit between the register planner and the module directory
+  # in the existing compiler state. Each parameter or declaration fills its slot.
+  let locals = add(state, 38912);
+  memory fact 16;
   let function_address = 0;
   let function_length = 0;
   let parameter_count = 0;
@@ -360,7 +465,9 @@ fn parse_function(state) {
     while parsing {
       name_address = new_local_name(state, function_address, function_length);
       name_length = compiler.state_get(state, 48);
-      drop symbols.add_scalar(state, name_address, name_length);
+      slot = symbols.add_scalar(state, name_address, name_length);
+      store64(0, add(locals, mul(slot, 16)));
+      store64(0, add(add(locals, mul(slot, 16)), 8));
       parameter_count = add(parameter_count, 1);
 
       drop lexer.next_token(state);
@@ -440,6 +547,7 @@ fn parse_function(state) {
 
       block_entry = block_top(state);
       block_kind = load64(block_entry);
+      let saved = load64(add(block_entry, 24));
       if eq(block_kind, 1) {
         drop lexer.next_token(state);
         info = 0;
@@ -448,6 +556,7 @@ fn parse_function(state) {
         }
 
         if eq(bitand(info, 255), 6) {
+          store64(save_facts(state, locals, saved), add(block_entry, 24));
           branch = emitter.emit_jump(state);
           drop emitter.patch_zero_branch(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
           drop lexer.next_token(state);
@@ -455,10 +564,12 @@ fn parse_function(state) {
           drop block_set(state, 2, branch, 0);
           drop lexer.next_token(state);
         } else {
+          drop join_facts(state, locals, saved);
           drop emitter.patch_zero_branch(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
           drop block_pop(state);
         }
       } else {
+        drop join_facts(state, locals, saved);
         if eq(block_kind, 2) {
           drop emitter.patch_branch(state, load64(add(block_entry, 8)), compiler.state_get(state, 136), 0);
           drop block_pop(state);
@@ -488,7 +599,7 @@ fn parse_function(state) {
         }
 
         drop lexer.next_token(state);
-        drop parse_value(state);
+        drop parse_value(state, locals, fact);
         drop lexer.consume(state, 9);
         drop lexer.require_kind(state, 6);
 
@@ -505,8 +616,9 @@ fn parse_function(state) {
 
           drop lexer.next_token(state);
           drop lexer.consume(state, 8);
-          drop parse_value(state);
+          drop parse_value(state, locals, fact);
           slot = symbols.add_scalar(state, name_address, name_length);
+          drop copy_fact(add(locals, mul(slot, 16)), fact);
           drop emitter.emit_local_set(state, slot);
           drop lexer.consume(state, 9);
         } else {
@@ -536,26 +648,30 @@ fn parse_function(state) {
           } else {
             if eq(id, 4) {
               drop lexer.next_token(state);
-              drop parse_value(state);
+              drop parse_value(state, locals, fact);
               drop emitter.take_operand(state, 0, 1);
               drop lexer.consume(state, 9);
             } else {
               if eq(id, 5) {
                 drop lexer.next_token(state);
-                drop parse_value(state);
+                drop parse_value(state, locals, fact);
                 branch = emitter.emit_zero_branch(state);
                 drop lexer.require_kind(state, 5);
-                drop block_push(state, 1, branch, 0);
+                block_entry = block_push(state, 1, branch, 0);
+                store64(save_facts(state, locals, 0), add(block_entry, 24));
                 drop lexer.next_token(state);
               } else {
                 if eq(id, 7) {
                   drop compiler.state_set(state, 256, add(compiler.state_get(state, 256), 1));
                   branch = compiler.state_get(state, 136);
+                  let incoming = save_facts(state, locals, 0);
+                  drop forget_loop_writes(state, locals);
                   drop lexer.next_token(state);
-                  drop parse_value(state);
+                  drop parse_value(state, locals, fact);
                   entry = emitter.emit_zero_branch(state);
                   drop lexer.require_kind(state, 5);
-                  drop block_push(state, 3, branch, entry);
+                  block_entry = block_push(state, 3, branch, entry);
+                  store64(incoming, add(block_entry, 24));
                   drop lexer.next_token(state);
                 } else {
                   if eq(bitand(shr(info, 24), 255), 1) {
@@ -576,15 +692,17 @@ fn parse_function(state) {
                     }
 
                     drop lexer.next_token(state);
-                    drop parse_value(state);
-                    drop emitter.emit_local_set(state, load64(add(entry, 24)));
+                    drop parse_value(state, locals, fact);
+                    slot = load64(add(entry, 24));
+                    drop copy_fact(add(locals, mul(slot, 16)), fact);
+                    drop emitter.emit_local_set(state, slot);
                     drop lexer.consume(state, 9);
                   } else {
                     drop lexer.require_kind(state, 3);
 
                     drop compiler.state_set(state, 0, name_address);
                     drop lexer.next_token(state);
-                    expression_outputs = parse_expression(state);
+                    expression_outputs = parse_expression(state, locals, fact);
                     if expression_outputs {
                       drop compiler.fail(state);
                     }

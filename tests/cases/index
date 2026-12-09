@@ -9,6 +9,7 @@ compiler-units.case
 direct-expression-lowering.case
 expression-registers.case
 external-application.case
+fixed-memory-alias.case
 fixed-memory-bounds.case
 fixed-point-comparison.case
 flash-source-catalog.case

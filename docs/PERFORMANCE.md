@@ -57,6 +57,23 @@ canonical primitive. A backend change is accepted only when an ordinary Gaut
 program demonstrates the need and the retained compiler still reaches the
 Gaut-native fixed point.
 
+## Cost of tracking local block addresses
+
+On the same M4, two compilers built the native compiler source from
+`6c01f94` for macOS. The compiler with direct fixed-block checks took
+13.43 ms median child CPU time (12.65–14.25 ms). The compiler which also
+tracks local variables took 14.68 ms (13.75–15.66 ms). Twelve timed pairs
+alternated the order, using full builds and the same input tree. Both
+produced the same executable bytes. The local analysis uses compiler
+workspace to compare branch paths and scans loop bodies for assignments.
+An `else` reuses the incoming branch snapshot. Even with 256 scalar slots
+and 64 nested branches, the snapshots occupy at most 263168 bytes of the
+existing 4 MiB build workspace.
+
+The integer and hash programs retained the exact executables timed above.
+The same byte comparison passed for the NVDLA board, its resident OS
+and the accelerator cell against the direct-checking compiler.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

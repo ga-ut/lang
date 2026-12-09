@@ -1,0 +1,6 @@
+fn main() {
+  memory block 8;
+  let origin = block;
+  let one_past = add(origin, 8);
+  return load8(one_past);
+}

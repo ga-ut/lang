@@ -1,5 +1,29 @@
 Gaut verification
-2026-11-30
+2026-12-10
+
+Fixed-block bounds and scalar address tracking (2026-12-10)
+
+The macOS release verifier passed all 38 registered cases across the four
+build profiles. Both native compilers, the framed Linux ELF and the Gaut OS
+image matched dist/SHA256SUMS. The retained resident compiler from the
+direct-block-checking release built the updated Gaut sources in networkless
+QEMU. Booting its output and submitting the sources again produced the
+same 122880 bytes as that first output and the new dist/gaut-os.img.
+SHA-256 565928d22b34d95951d43dce52dddf48e5921c7ba966a0fa85ecabf83ce44618.
+
+In a separate networkless AArch64 Linux boot the Linux compiler reproduced
+its executable, compiled a loop-carried address example to the same ELF as
+the macOS host, and ran it with exit status 42. A build with a one-past
+address on both branches rejected the load at line 5, column 10 and
+preserved the previous executable. The Linux guest powered down.
+
+On macOS, for all four target profiles an incremental build rejected an
+invalid alias that the previous compiler had cached. Repairing the module
+produced the full build's exact bytes. An invalid edit preserved the
+last successful image. Integer, hash, NVDLA board, NVDLA resident and
+NVDLA cell sources produced the same target bytes as the preceding
+direct-block-checking compiler. The two benchmark executables matched the
+ones measured in docs/PERFORMANCE.md.
 
 Resident Gaut OS on NVIDIA QBox (2026-11-30)
 

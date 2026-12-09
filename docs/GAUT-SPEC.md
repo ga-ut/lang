@@ -257,9 +257,17 @@ word constants. Adding a constant on either side of a block address or
 subtracting a constant from it preserves the block and updates the offset
 modulo 2^64. The entire access width must fit inside the declared size and
 the offset must be aligned to the width. Bounds take priority over alignment.
-Computing an end address is allowed. This rule applies at the access in the
-source expression. Scalar variables, function results and raw addresses
-retain the ordinary word contract. Validation emits no instructions.
+Computing an end address is allowed. A scalar initialized or assigned from a
+known block address or word constant carries that information until its next
+assignment. At an `if` join, the compiler retains an offset and extent only
+when both paths agree, including the path which skips a branch. Equal
+extents and offsets suffice even when the two blocks have different names.
+Before checking a `while` condition or body, it forgets the incoming values
+of scalars assigned anywhere in the body. A definite assignment can establish
+a value again within the body. The loop exit also includes the path with
+zero iterations. Calls preserve the caller's scalars. A load, parameter,
+function result or untracked address carries the ordinary word contract.
+These rules apply to the six memory primitives and emit no instructions.
 
 ## 9. Control and function behavior
 

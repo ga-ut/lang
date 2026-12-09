@@ -1,0 +1,8 @@
+fn main() {
+  memory block 16;
+  let origin = block;
+  let middle = add(origin, 4);
+  let last_word = add(middle, 8);
+  store32(38, last_word);
+  return sub(load32(last_word), 38);
+}
