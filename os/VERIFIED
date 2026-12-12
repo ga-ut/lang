@@ -1,6 +1,46 @@
 Gaut verification
 2026-12-12
 
+Direct writes to register locals (2026-12-12)
+
+All 51 cases, four profiles and four retained checksums passed.
+In networkless AArch64 QEMU the retained 20eb4fa image built each
+transition compiler. The next two generations matched one another
+and the native freestanding image byte for byte on all three boards.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   5e0c0dcaab91c8bf39a515f24bc307eb63815fdcd41f8072d167c64ea3e87fbe
+virt-net               135168   3dded3363b506c8009519e9f1174d0fc0171c8653db52454eacd64fadc9095b9
+nvdla-vp/resident      135168   434237f5c6481eb00fdae1a79484cff0858bd7e0e33445601d8aea51b8937b76
+
+The guest loop check returned zero for the old compiler's output
+and one for the new output. The sum and index both update in place.
+Waiting for each PL011 response before sending the next byte gave
+abcd -> a3c7 and ccae -> c0a4. The two children in the new test also
+passed across nested calls, spills and local slot 255.
+
+On macOS all 21594112 output bytes from 56 programs matched 20eb4fa
+and an independent model. All 144 invalid builds matched the previous
+diagnostics. Linux AArch64 under HVF and TCG reproduced two compiler
+generations, the hosted ELF and all three board images. An additional
+4096 computed words agreed with the model on Linux and macOS.
+
+The 17-module project with 38400 updates ran on macOS, AArch64 Linux
+and a Gaut OS child. Its standalone image booted and shut down.
+An equal-length edit to m8 rebuilt it alone and reused 16 modules.
+All 17 were reused on the next build. Clean and incremental images
+matched, including the resident compiler's 159744-byte export. Version
+8 caches triggered full compilation on all four profiles.
+
+Three of four offline NVDLA virtual platform runs passed. On run two
+the driver emitted all 166 expected bytes before QBox exited with
+status 139. The cause remains unresolved. The same images passed both
+following runs with zero exits, seven CPU comparisons, two timeout
+recoveries and the 21-module self-build. Driver, service, application
+and self-build UART matched 166, 13, 562 and 925 bytes respectively.
+QEMU guests requested shutdown, the emulators returned zero and no
+Gaut QEMU process remained.
+
 Direct comparison branches (2026-12-12)
 
 All 50 cases, four profiles and four dist checksums passed. In

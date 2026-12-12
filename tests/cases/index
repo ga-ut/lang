@@ -28,6 +28,7 @@ gaut-shell.case
 hex-literals.case
 incremental-build.case
 large-project.case
+local-destinations.case
 local-slot-reuse.case
 loop-registers.case
 native-test.case

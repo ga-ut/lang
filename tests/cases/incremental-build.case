@@ -41,7 +41,10 @@ begin	test
 source	fixture
 line	fn value() {
 line	  let x = 3;
-line	  if lt(x, 4) { x = add(x, 2); }
+line	  while lt(x, 5) {
+line	    if eq(x, 3) { x = add(x, 1); }
+line	    x = add(x, 1);
+line	  }
 line	  return x;
 line	}
 end-source
@@ -116,8 +119,8 @@ expect	gaut-os: stored seed\ngaut-os: ready\n
 expect	reuse app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
 export	clean.img
 
-# Inserting a condition in seed moves independent. The call from app
-# must move with it. The call from view to seed stays in place.
+# A loop with a conditional register update moves independent. The call
+# from app must move with it. The call from view to seed stays in place.
 stage	branch.gaut	-	seed.gaut
 compile	-	gaut.project	clean
 expect	compile app\nreuse view\ncompile seed\nreuse independent\n

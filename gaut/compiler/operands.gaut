@@ -3,11 +3,12 @@ fn emit_memory_base(state, offset) {
   # The fixed arena fits in a page count plus a byte displacement.
   let low = bitand(offset, 4095);
   let pages = add(0x10000, sub(offset, low));
-  drop emitter.emit_word(state, bitor(immediate(0x91000260, pages), target));
+  let instruction = immediate(0x91000260, pages);
   if low {
-    drop emitter.emit_word(state, bitor(immediate(0x91000000, low), bitor(shl(target, 5), target)));
+    drop emitter.emit_word(state, bitor(instruction, target));
+    instruction = bitor(immediate(0x91000000, low), shl(target, 5));
   }
-  return 0;
+  return emitter.finish_result(state, target, instruction);
 }
 
 # ADD, SUB and CMP accept a 12-bit field, optionally shifted by twelve.
@@ -85,8 +86,8 @@ fn emit_binary(state, id) {
     if direct { instruction = direct; }
     else { instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 16)); }
     instruction = bitor(instruction, shl(emitter.take_operand(state, 0, 1), 5));
-    if eq(inverse, 0) { instruction = bitor(instruction, emitter.remember(state, 3, 0)); }
-    drop emitter.emit_word(state, instruction);
+    if inverse { drop emitter.emit_word(state, instruction); }
+    else { drop emitter.emit_result(state, instruction); }
   }
   return inverse;
 }
@@ -96,7 +97,7 @@ fn emit_arithmetic(state, id) {
   if inverse {
     # CSET materializes the comparison as an ordinary zero or one.
     let instruction = bitor(0x9a9f07e0, shl(inverse, 12));
-    drop emitter.emit_word(state, bitor(instruction, emitter.remember(state, 3, 0)));
+    drop emitter.emit_result(state, instruction);
   }
   return 0;
 }
@@ -230,8 +231,8 @@ fn emit_access(state, id, operation) {
     if operation { drop emit_arithmetic(state, operation); }
     instruction = bitor(opcode, shl(emitter.take_operand(state, lt(34, id), 1), 5));
   }
-  let data = 0;
-  if lt(id, 35) { data = emitter.remember(state, 3, 0); }
-  else { data = emitter.take_operand(state, 0, 1); }
-  return emitter.emit_word(state, bitor(instruction, data));
+  let site = 0;
+  if lt(id, 35) { site = emitter.emit_result(state, instruction); }
+  else { site = emitter.emit_word(state, bitor(instruction, emitter.take_operand(state, 0, 1))); }
+  return site;
 }

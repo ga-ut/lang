@@ -652,6 +652,99 @@ Clang emitted identical hot loops at both levels. Relative to C
 `-O2`, C `-O3` and Rust, Gaut's median changes were +0.08%, +0.02% and
 −0.22% for integer and +0.20%, +0.08% and −0.46% for hash.
 
+## AArch64 local destinations
+
+The [emitter](../gaut/compiler/emitter.gaut) records a result's final
+instruction and its position in the existing operand descriptor. It can
+then change just the destination of that instruction when the next
+consumer assigns the result to a register local. For example, the
+integer loop now increments its counter with `ADD X26, X26, #1`.
+Previously it used `ADD X10, X26, #1` followed by `MOV X26, X10`.
+No instruction moves across a read, write, call or branch. Literal
+moves, stack reloads and pending shifts can take the destination as
+they are emitted.
+
+The [loop measurement](../tests/support/codegen_metrics.gaut) checks
+that both additions update their first operand in place. It rejects a
+register copy or a frame or evaluation-stack access inside that loop.
+The [execution case](../tests/cases/local-destinations.case) covers a
+callee that uses its own loop registers, a repeated argument across
+calls, spills, numeric comparisons, indexed loads and PL011 I/O.
+
+### Output capacity
+
+Each of 16 modules contains a loop with 2400 copies of `x = add(x, 1);`.
+The loop runs twice and checks that the result is 4800. An entry module
+calls all 16 functions. The 17 sources total 462899 bytes. The previous
+compiler, `20eb4fa`, rejected this project on all four profiles. Both
+compilers accepted it when the 16 functions were unreachable. The
+revised compiler produced 184817 bytes for macOS and 159744 bytes each
+for Linux, the board and the child. All still use a 262144-byte limit.
+
+To locate the Linux boundary, distribute the updates evenly among 28
+functions in separate modules, with one extra update in each of the
+first few functions for a remainder. Each function checks twice its
+own update count. The largest successful build grew from 32183 to
+64451 updates. One more update failed in each version. The last
+update cost eight bytes before and four bytes after. These limits
+apply to this program shape.
+
+Both compilers built the same revised sources for the following rows.
+Instruction counts exclude padding and the 120-byte Linux ELF header.
+
+| Program | Instructions before → after | File bytes before → after |
+| --- | ---: | ---: |
+| Linux native compiler | 29618 → 29087 | 118784 → 118784 |
+| Linux hosted compiler | 26810 → 26378 | 110592 → 106496 |
+| Gaut OS compiler | 32183 → 31637 | 131072 → 126976 |
+| virt-net compiler | 33919 → 33342 | 139264 → 135168 |
+| NVDLA resident compiler | 33743 → 33176 | 135168 → 135168 |
+| NVDLA cell | 308 → 299 | 4096 → 4096 |
+| Linux branch fixture | 59 → 52 | 4096 → 4096 |
+
+### Time to build and run
+
+On December 12, 2026 an Apple M4 running macOS 27.2.1 built the same
+revised `gaut/native` project using both compilers. Each series alternated
+the compiler order across 40 pairs after warmup. The second series also
+reversed the first compiler and build mode. Every build matched its own
+clean reference. Every warm build reused all 17 modules. Each cache
+occupied 579040 bytes. The table reports median child CPU milliseconds.
+
+| Series | Full before → after | Change | Warm before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.0705 → 16.2410 | +1.06% | 6.4690 → 6.6435 | +2.70% |
+| 2 | 16.0115 → 16.1835 | +1.07% | 6.4595 → 6.6700 | +3.26% |
+
+The new compiler took more CPU time in both series. It won 11 of
+80 full pairs and two of 80 warm pairs. These runs do not isolate
+the source of the warm-build cost.
+
+With the emulators stopped, the [Gaut timer](../tests/benchmarks/timing/main.gaut)
+ran two 40-round series with the second series reversing workload order
+and permuting the five executable arguments. Each executable appeared
+in each position eight times per series. All 800 timed processes exited
+zero and produced the expected eight bytes. Medians include startup
+and I/O. Apple Clang 21.0.0 and rustc 1.87.0 used the
+[same native settings and inputs](#four-way-native-benchmark-with-rust).
+
+| Workload | Gaut `20eb4fa` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 75.6275 | 75.5445 | 75.4810 | 75.4840 | 75.7065 |
+| Hash, ms | 34.3800 | 34.3490 | 34.3170 | 34.3315 | 34.5370 |
+| Integer loop instructions | 13 | 9 | 5 | 5 | 5 |
+| Inner hash loop instructions | 12 | 10 | 6 | 6 | 7 |
+
+Gaut's medians decreased by 0.11% and 0.09%. The revised programs
+used less CPU in 50 and 44 of 80 paired rounds respectively. The
+middle half of paired changes spanned −0.52% to +0.32% for integer
+and −0.57% to +0.29% for hash. The smaller code therefore has no
+clear execution-time advantage in these runs. Both C levels emitted
+the same hot loops. Relative to C `-O2`, C `-O3` and Rust the Gaut
+medians differed by +0.08%, +0.08% and −0.21% for integer and +0.09%,
++0.05% and −0.54% for hash. Gaut still constructs the integer bound
+and the hash multiplier inside their respective loops.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
@@ -893,7 +986,7 @@ artifacts without charging unused adapter code.
 | memory | 4096 | 204 | 21 | 1 | 1 |
 | shifted | 4096 | 236 | 29 | 1 | 1 |
 | address | 4096 | 392 | 68 | 3 | 3 |
-| branch | 4096 | 356 | 59 | 1 | 1 |
+| branch | 4096 | 328 | 52 | 1 | 1 |
 
 Constant operands removed four instructions from the two block addresses
 in `memory`. The `shifted` fixture combines a shifted addition and a

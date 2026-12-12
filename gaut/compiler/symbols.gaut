@@ -273,7 +273,7 @@ fn end_locals(state, index) {
         shift = add(shift, 16);
       } else { shift = 64; }
     }
-    # Each flexible read of a selected local loses its first-pass frame load.
+    # Each flexible read or direct write removes one frame instruction.
     drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), savings));
     drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(savings, 4)));
     store64(plan, record);

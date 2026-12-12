@@ -101,8 +101,8 @@ fn frame_access(state, slot, register, reading) {
   return emit_word(state, bitor(opcode, bitor(shl(physical, 10), register)));
 }
 
-# In analysis each slot counts loop uses and the reads whose consumer can use
-# a register directly. Final emission reads its selected register, or zero.
+# Count loop uses and removable frame accesses separately. Final emission
+# reads the selected register, or zero for a frame slot.
 fn scalar_register(state, slot, flexible) {
   let entry = add(add(state, 36864), mul(slot, 8));
   let assigned = 0;
@@ -155,7 +155,7 @@ fn operand_register(state, index, fallback, flexible) {
     } else { result = add(10, index); }
   }
   if shift {
-    # ORR with the zero register leaves the source local intact.
+    # Only a final assignment may shift the source local in place.
     drop emit_word(state, bitor(bitor(0xaa0003e0, shift), bitor(shl(result, 16), fallback)));
     result = fallback;
   } else {
@@ -210,23 +210,57 @@ fn emit_pop(state, register) {
   return take_operand(state, register, 0);
 }
 
+# Only producers with an independent low five-bit destination use this
+# path. Keep their exact site and template in the computed operand until
+# it is consumed. Recording the site after reservation accounts for spills.
+fn finish_result(state, target, instruction) {
+  let index = emit_word(state, bitor(instruction, target));
+  let entry = add(add(state, 288), mul(sub(compiler.state_get(state, 200), 1), 16));
+  store64(bitor(shl(index, 32), instruction), add(entry, 8));
+  return index;
+}
+
+fn emit_result(state, instruction) {
+  return finish_result(state, remember(state, 3, 0), instruction);
+}
+
 fn keep_effect_result(state) {
-  return copy_register(state, remember(state, 3, 0), 0);
+  return emit_result(state, 0xaa0003e0);
 }
 
 fn emit_local_set(state, slot) {
   let count = compiler.state_get(state, 200);
   let same = 0;
+  # Stack reloads, literals and pending shifts accept a destination.
+  # For a plain scalar copy only the source may claim a saved frame load.
+  let direct = eq(count, 0);
+  let instruction = 0;
   if count {
     let top = add(add(state, 288), mul(sub(count, 1), 16));
-    same = bitand(eq(load64(top), 2), eq(load64(add(top, 8)), slot));
+    let kind = load64(top);
+    let value = load64(add(top, 8));
+    same = bitand(eq(kind, 2), eq(value, slot));
+    direct = bitor(eq(kind, 1), lt(0, shr(kind, 32)));
+    # Retarget only the final, unshifted producer. All reads of the old
+    # local, including nested calls and explicit loads, have taken place.
+    if bitand(eq(kind, 3), eq(add(shr(value, 32), 1), compiler.state_get(state, 136))) {
+      instruction = bitand(value, 0xffffffff);
+      direct = lt(0, instruction);
+    }
   }
   if same { drop compiler.state_set(state, 200, sub(count, 1)); }
   else {
-    let value = take_operand(state, 0, 1);
-    let assigned = scalar_register(state, slot, 0);
-    if assigned { drop copy_register(state, assigned, value); }
-    else { drop frame_access(state, slot, value, 0); }
+    let assigned = scalar_register(state, slot, direct);
+    if bitand(direct, lt(0, assigned)) {
+      if instruction {
+        drop compiler.state_set(state, 200, sub(count, 1));
+        drop patch_word(state, sub(compiler.state_get(state, 136), 1), bitor(instruction, assigned));
+      } else { drop take_operand(state, assigned, 1); }
+    } else {
+      let source = take_operand(state, 0, 1);
+      if assigned { drop copy_register(state, assigned, source); }
+      else { drop frame_access(state, slot, source, 0); }
+    }
   }
   return 0;
 }

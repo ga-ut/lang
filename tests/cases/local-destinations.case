@@ -1,0 +1,105 @@
+# Keep the old value live until the entire right-hand side has been evaluated.
+run-source	tests/fixtures/local-destinations/values.gaut
+request	linux	tests/fixtures/local-destinations/values.gaut
+artifact	linux
+request	macos	tests/fixtures/local-destinations/values.gaut
+artifact	macos
+request	gaut-os	tests/fixtures/local-destinations/values.gaut
+artifact	board
+request	test	tests/fixtures/local-destinations/values.gaut
+begin	test
+source	boundary
+line	fn main() {
+range	0	1	255	  let unused% = 0;\n
+line	  let last = 1;
+line	  while lt(last, 32) { last = add(last, last); }
+line	  return bitxor(last, 32);
+line	}
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/local-destinations/uart.gaut
+artifact	uart
+kernel	uart
+console	abcd
+expect	a3c7
+boot
+
+# Build 38400 register updates inside the existing 256 KiB image limit.
+# Run each function twice through its loop and check the result in a child.
+kernel	resident
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+range	0	1	16	m% = m%.gaut\n
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn main() { let failed = 0;
+range	0	1	16	failed = bitor(failed, m%.check());\n
+line	return failed; }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn check() { let x = 0; let i = 0; while lt(i, 2) {
+repeat	2400	x=add(x,1);\n
+line	i=add(i,1); } return bitxor(x, 4800); }
+end-source	28892
+save-source	m0.gaut
+save-source	m1.gaut
+save-source	m2.gaut
+save-source	m3.gaut
+save-source	m4.gaut
+save-source	m5.gaut
+save-source	m6.gaut
+save-source	m7.gaut
+save-source	m8.gaut
+save-source	m9.gaut
+save-source	m10.gaut
+save-source	m11.gaut
+save-source	m12.gaut
+save-source	m13.gaut
+save-source	m14.gaut
+save-source	m15.gaut
+enter-release
+run-source	gaut.project
+compile	macos	gaut.project	updates.macho
+compile	linux	gaut.project	updates.elf
+compile	gaut-os	gaut.project	updates.img
+compile	child	gaut.project	updates.child
+flash	updates.flash
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored m0\ngaut-os: ready\n
+expect	gaut-os: stored m1\ngaut-os: ready\n
+expect	gaut-os: stored m2\ngaut-os: ready\n
+expect	gaut-os: stored m3\ngaut-os: ready\n
+expect	gaut-os: stored m4\ngaut-os: ready\n
+expect	gaut-os: stored m5\ngaut-os: ready\n
+expect	gaut-os: stored m6\ngaut-os: ready\n
+expect	gaut-os: stored m7\ngaut-os: ready\n
+expect	gaut-os: stored m8\ngaut-os: ready\n
+expect	gaut-os: stored m9\ngaut-os: ready\n
+expect	gaut-os: stored m10\ngaut-os: ready\n
+expect	gaut-os: stored m11\ngaut-os: ready\n
+expect	gaut-os: stored m12\ngaut-os: ready\n
+expect	gaut-os: stored m13\ngaut-os: ready\n
+expect	gaut-os: stored m14\ngaut-os: ready\n
+expect	gaut-os: stored m15\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

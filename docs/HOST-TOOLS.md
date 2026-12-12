@@ -124,11 +124,12 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 8 cache stores each module's function records at a file-relative
+The version 9 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source.
+compiles from source so it cannot reuse code with the previous register
+destinations and call displacements.
 
 Each 112-byte module header includes an offset and count for 32-byte access
 records. A zero spelling length records a required width. The transfer flag

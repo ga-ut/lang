@@ -351,7 +351,10 @@ this compile-time reuse changes neither value lifetime nor call behavior. Slot
 selection is not source syntax and adds no runtime allocation or release step.
 The AArch64 backend may keep scalar parameters and locals in registers across
 loop iterations and function calls. It may also retain expression operands in
-temporary registers. Operands are evaluated left to right. An explicit load
+temporary registers. Each use of a local on the right of an assignment
+reads its value before the assignment, even across nested calls. The final
+operation may write its result directly to that local's register.
+Operands are evaluated left to right. An explicit load
 observes memory at that point, including when a later operand calls a function
 that writes to the same address. Calls preserve pending values, and each branch
 executes the memory accesses and platform effects of its selected path in order.
@@ -596,6 +599,14 @@ branch can consume the comparison directly. Both operands are still
 evaluated once in source order. A nested comparison, a stored result or
 a returned result still produces the word zero or one. Any other
 condition tests the entire word for zero.
+
+An arithmetic result, materialized comparison, block address, load or
+returned effect word can carry its final instruction site and template
+in the current operand. Only the immediately consuming assignment may
+change that instruction's destination. A pending shift first consumes
+its input and can itself write the destination. Stores have no result
+to redirect. Analysis counts each eliminated frame access when it
+computes the function size used for call placement.
 
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every

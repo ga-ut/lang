@@ -82,15 +82,15 @@ new value committed by its successor.
   is ignored and reaches the ordinary compiler rejection path
 - the compiler workspace stored before shutdown reaches a Gaut-native
   two-generation fixed point after reboot
-- the emitter retains one pending constant, local load, or computed result in
-  `x0`, lets binary consumers use `x1`, and falls back to the existing
-  evaluation stack when a second value must survive
+- the emitter tracks up to six pending operands, using registers for
+  computed results and spilling to the evaluation stack across calls
+  or when the expression needs more space
 - nested noncommutative arithmetic, ordered memory operations, and user-call
   fallback preserve their Gaut-native results without new syntax or types
 - the deterministic binary fixture fell from 298 to 208 instructions and from
   89 to 43 total evaluation-stack movements
-- the directly lowered compiler reaches a 73728-byte Gaut-native fixed point
-  across two following freestanding generations
+- the current default compiler reaches a 126976-byte Gaut-native fixed
+  point across two following freestanding generations
 - decimal and lowercase `0x` hexadecimal literals produce the same unsigned
   `word` and byte-identical generated programs without a new type or operator
 - empty, uppercase, malformed, and greater-than-64-bit hexadecimal forms are
@@ -154,8 +154,8 @@ stack traffic, local lifetime reuse removed the global accumulation of mutually
 exclusive function slots, and unreachable-function removal deleted profile code
 that `main` cannot call. The AArch64 backend now retains frequently used loop
 locals in four callee-saved registers and can use those registers directly as
-operands. It keeps intermediate results in six temporary registers and spills
-live values at calls and on overflow. Integer and hash timings, loop-body
+operands and destinations. It keeps intermediate results in six temporary
+registers and spills live values at calls and on overflow. Integer and hash timings, loop-body
 memory counts and the PL011 ordering regression are recorded in
 [the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
 Measured inlining remains a candidate.
@@ -284,20 +284,30 @@ value, base and index of one store.
 
 The AArch64 backend now branches directly on the result of an outer
 `eq` or `lt` in an `if` or `while`. Both numeric results in the branch
-fixture still use `CSET`. The integer loop now has 13 instructions and
-the inner hash loop has 12. All four profiles fit a 17-module project
-with 9440 conditions in the existing image limit.
+fixture still use `CSET`. This step reduced the integer loop to 13
+instructions and the inner hash loop to 12. All four profiles fit a
+17-module project with 9440 conditions in the existing image limit.
 [Branch tests](../tests/cases/direct-branches.case) ·
 [Code size and timing](PERFORMANCE.md#aarch64-conditional-branches)
 
-Next, measure writes to register-resident locals. Each integer loop
-iteration still copies four temporary results into local registers.
-Where all operands have been consumed, select the destination register
-directly for a final operation such as `x = add(x, 1);`. Preserve the
-old value through nested uses, calls and spills. Verify register
-pressure, frame fallbacks, branch layout, incremental builds and device
-ordering. Compare image sizes, compiler cost and the same C and Rust
-controls.
+An assignment can now write its last result directly into the local's
+register. The integer loop has nine instructions and the inner hash
+loop has ten. All four profiles fit 38400 updates across 17 modules.
+Changing one addition and its expected result in `m8` recompiled only
+that module on macOS, Linux and Gaut OS. All three incremental builds
+matched the corresponding clean builds byte for byte. The smaller code
+has not established a runtime speedup. Warm native builds cost 2.70%
+to 3.26% more CPU time in the two series.
+[Destination tests](../tests/cases/local-destinations.case) ·
+[Capacity and timing](PERFORMANCE.md#aarch64-local-destinations)
+
+Next, measure the cost of constructing the same multi-instruction
+constants on every iteration. The integer loop rebuilds its bound and
+the hash loop rebuilds its multiplier. Test whether spare registers can
+keep those words across iterations without displacing live locals or
+adding saves that cost more than they remove. Check skipped loops,
+nested calls, effects, branch placement and cache reuse. Keep explicit
+memory reads in place and compare the same C and Rust controls.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
