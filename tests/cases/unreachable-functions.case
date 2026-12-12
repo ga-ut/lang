@@ -139,6 +139,26 @@ line	return sub(total,129); }
 line	fn later(value) { return add(value, 1); }
 end-source
 emit
+# Both paths in this unused function pass the end of the block to a byte write.
+begin	test
+source	dead
+line	fn main() { return 0; }
+line	fn unused(flag) {
+line	  memory block 8;
+line	  let address = block;
+line	  if flag { address = add(block, 8); } else { address = add(4, add(block, 4)); }
+line	  return host.write(1, address, 1);
+line	}
+end-source
+emit
+# A later declaration still conflicts with an earlier local during emission.
+begin	test
+source	shadow
+line	fn main() { return 0; }
+line	fn unused() { let later = 0; return later; }
+line	fn later() { return 1; }
+end-source
+emit
 begin	test
 source	success
 line	fn main() { return 0; }
@@ -153,7 +173,9 @@ expect	gaut-os: received 4\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
-expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 boot
 
 same	forward	forward-dead

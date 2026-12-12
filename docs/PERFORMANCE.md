@@ -250,6 +250,66 @@ previous compiler's output. These include all four profiles for writes and
 all three profiles supporting reads. The [serial test](../tests/cases/fixed-memory-io.case)
 checks device order and distinguishes raw and framed zero-byte reads.
 
+## One analysis of fixed blocks
+
+On 2026-12-12 an Apple M4 compared `fc8c6da` and the revised compiler on
+the same updated `gaut/native` source. Each mode warmed both compilers
+once and then ran 40 pairs, balancing first place across the two variants
+of the source and the two compilers. Each compiler used a separate output
+and cache. The table gives child user plus system CPU time in milliseconds.
+
+| Mode | Previous median (range) | New median (range) | Lower CPU in pairs |
+| --- | ---: | ---: | ---: |
+| Full | 15.1205 (14.921–15.691) | 14.415 (14.145–15.982) | 39/40 |
+| Change emitter | 11.085 (10.939–11.913) | 10.564 (10.381–11.317) | 40/40 |
+| Reuse all 16 modules | 6.1935 (6.049–6.525) | 6.1635 (6.058–6.543) | 24/40 |
+
+The first pass already checks every function. It records requirements for
+the call graph, including modules restored from cache. Final emission no
+longer copies the address of each local at branches, scans loop bodies for
+assignments or reconstructs expression facts. It still validates names,
+arities, frame layout and instruction counts.
+
+The edit workload alternately inserted and removed `drop load64(state);`
+at the start of `emit_word` in a temporary source copy. The change shifted
+call destinations. Both compilers emitted seven modules and reused nine
+each time. Each of the 240 timed builds matched a clean reference for its
+source. Median CPU fell 4.67% for full builds and 4.70% for the edit.
+Unchanged warm builds already skip the parser. Their ranges overlap and
+the median difference was under 0.5%. Both warm caches used 505512 bytes.
+[Unreachable function checks](../tests/cases/unreachable-functions.case)
+· [Branch and loop checks](../tests/cases/fixed-memory-alias.case)
+
+## Native execution after the analysis changes
+
+On 2026-12-12 the Apple M4 ran macOS 27.2.1, Apple Clang 21.0.0 and rustc
+1.87.0. The integer and hash executables from Gaut matched `e67bb23` and
+`fc8c6da` byte for byte. The [four-way procedure](#four-way-native-benchmark-with-rust)
+used the same inputs, expected eight-byte outputs and native CPU flags as
+on December 10. After the QEMU runs ended, the first 24 rounds used Gaut,
+C `-O2`, C `-O3`, Rust `-O3` in the runner's argument list. Another 24
+rounds reversed the argument list and workload order. The runner warmed
+each executable and rotated and reversed the execution order within each
+run. All 384 timed invocations returned the expected bytes and exited
+successfully.
+
+| Workload | Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: |
+| Integer, median ms | 73.299 | 69.572 | 69.534 | 69.743 |
+| Hash, median ms | 33.922 | 31.766 | 31.853 | 32.255 |
+
+Gaut used 5.1–5.4% more median CPU time on integer and 5.2–6.8% more
+on hash. Both runs showed the same direction. The machine was busy, with
+one-minute load averages from 6.0 to 8.7. These measurements cover two
+workloads and include startup and I/O.
+
+Disassembly shows 21 instructions in Gaut's integer loop and 19 in the
+inner hash loop. Both C optimization levels used five and six respectively.
+Gaut loads the shift count, shifts and then applies XOR. Clang uses one
+shifted XOR. The hash loop also materializes its buffer base and constants
+on every iteration. Instruction counts alone cannot establish the cause
+of the timing differences.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

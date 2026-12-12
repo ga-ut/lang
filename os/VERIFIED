@@ -1,6 +1,25 @@
 Gaut verification
 2026-12-12
 
+Single fixed-block analysis before emission (2026-12-12)
+
+All 44 cases, four release profiles and four dist checksums passed.
+The retained compiler built two generations in networkless QEMU.
+Each matched the native freestanding build. Guests requested shutdown,
+QEMU returned status zero and no emulator remained.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   2b1f0cdbc01be35048a177a42a506b66da9488b53a1a81ab833f6c3bff677498
+virt-net               135168   3e8e39ddeae51b918258496632d89fea77adeb43296c60d8774c7432976750a0
+nvdla-vp/resident      135168   9f89edfc11f5457c665ac3f3138fec94dcd0611379db5c7729ab241560cefeab
+
+The NVDLA check covers compiler images only. AArch64 Linux reproduced
+the native compiler and virt-net image, rejected both bad edits and
+reused the restored modules. Unreachable code still failed on a joined
+out-of-bounds I/O address and a name conflict with a later declaration.
+The next guest test passed. All 26 program outputs matched fc8c6da and
+all 240 timed compiler builds matched their full-build references.
+
 Known byte counts for host.read and host.write (2026-12-12)
 
 All 44 cases, four build profiles and four dist checksums passed.
