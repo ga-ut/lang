@@ -205,10 +205,17 @@ Blocking receives now sleep on a device interrupt or a two-tick timer.
 The supervisor preserves queued serial input. Three empty requests used
 119 ms of median QEMU process CPU, down from 5654 ms. [Measurements](PERFORMANCE.md#blocking-ethernet-receive)
 
-The next execution cost to measure is cell installation. Each command-10
-sender currently copies a full 256 KiB code slot byte by byte. Reduce
-transfer cost while preserving clean data arenas, an empty executable tail
-and exact image bytes across cell replacement and compiler handoff.
+Cell installation now copies aligned RAM by complete words. In QEMU, 128
+installations and retirements used 50.7% less median process CPU. A counter
+owner and 32 serial requests used 5.5% less. The entire code slot including
+padding is replaced and the data arena is cleared on each installation.
+[Measurements](PERFORMANCE.md#cell-installation) · [Boundary checks](../tests/fixtures/cell-lifecycle/image_copy.gaut)
+
+Next, measure the cost of rebuilding the same command-10 sender on consecutive
+requests. Compare repeated and changed sources of equal length. Any reuse must
+check the complete input, preserve fresh sender state and run every exchange.
+Test a changed module, a rejected request, a different command and recovery
+in the same boot. Account for any extra privileged memory.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

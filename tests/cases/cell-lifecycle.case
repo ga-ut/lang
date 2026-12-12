@@ -7,6 +7,13 @@ expect	cell lifecycle ok\n
 boot
 
 kernel	resident
+request	gaut-os	tests/fixtures/cell-lifecycle/image_copy.gaut
+artifact	image-copy
+kernel	image-copy
+expect	copy ok\n
+boot
+
+kernel	resident
 request	test	tests/fixtures/native-test/success.gaut
 request	test	tests/fixtures/native-test/failure.gaut
 request	test	tests/fixtures/native-test/success.gaut

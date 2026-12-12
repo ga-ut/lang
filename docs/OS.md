@@ -168,9 +168,16 @@ records start zeroed at cold boot and survive compiler rejection and re-entry.
 All are privileged-only. Normal serial execution selects slot 0;
 `platform.run_slot` verifies the same path for slot 1. Compiler-generation
 handoff continues through `call_image` with the original supervisor contract.
-Installation clears the selected data arena. Compilation clears the unused
-executable tail so a new cell cannot read the previous cell's retained bytes.
-This does not initialize function-local regions on each function invocation.
+Installation clears the full 1 MiB data arena and replaces all 256 KiB of
+code, including the tail zeroed by the compiler. Thus a shorter replacement
+cannot read the previous image. This does not initialize function-local
+regions on each function invocation.
+
+Cell installation and compiler handoff copy ordinary RAM. When both addresses
+are eight-byte aligned, `platform.copy_image` transfers complete words and
+then the remaining bytes. Unaligned copies use byte accesses throughout.
+The handoff copies only the compiled size. Device accesses keep the widths
+and order written in their drivers.
 
 Profile-3 `host.write` uses a CPU exception instead of direct device access.
 The adapter checks the complete buffer against platform-supplied data bounds

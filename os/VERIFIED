@@ -1,6 +1,28 @@
 Gaut verification
 2026-12-12
 
+Aligned cell installation and compiler handoff (2026-12-12)
+
+All 41 cases and four release profiles passed. All four dist checksums
+matched. The retained compiler built two consecutive generations in
+networkless QEMU. Each also matched the native macOS build.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   5cdfb5af5217b03f0a8e7a1fa46b72823bc06d7527d9333b6752045746d34cb2
+virt-net               131072   033341f1ed0631b674b77e4915b38a715fee92311b96147599d5374ae9ca5cb9
+nvdla-vp/resident      131072   5eef0753f5547fb235d67054248202e1647ec7f95c23bd605074d2fd594fa9b1
+
+AArch64 Linux reproduced its native compiler and the virt-net image.
+Both virtual Ethernet ports passed five delayed exchanges each. The
+NVDLA comparison covers compiler images only.
+
+The cell-lifecycle guest checked 330 short transfers and replaced a full
+slot with a padded 37-byte image. All code bytes, cleared data words and
+four surrounding guards matched. In ten alternating pairs of QEMU boots,
+128 install/retire cycles used 97.27 ms median CPU, down from 197.24 ms.
+The 32 counter replies matched in every boot. See docs/PERFORMANCE.md.
+Traced guests requested PSCI SYSTEM_OFF and exited zero.
+
 Interrupt-driven Ethernet receive (2026-12-12)
 
 The macOS runner passed 41 cases across the four profiles and verified

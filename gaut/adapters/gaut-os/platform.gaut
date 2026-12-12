@@ -100,6 +100,15 @@ fn maximum_image_size() {
 fn copy_image(source, destination, size) {
   let index = 0;
 
+  # Both images are ordinary RAM. Copy only complete, aligned words.
+  if eq(bitand(bitor(source, destination), 7), 0) {
+    let whole = sub(size, bitand(size, 7));
+    while lt(index, whole) {
+      store64(load64(add(source, index)), add(destination, index));
+      index = add(index, 8);
+    }
+  }
+
   while lt(index, size) {
     store8(load8(add(source, index)), add(destination, index));
     index = add(index, 1);

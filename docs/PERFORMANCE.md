@@ -51,6 +51,46 @@ returns the complete frame. During a subsequent empty receive it allows
 at most five CPU centiseconds in a 500 ms sample. The next queued serial
 request must still complete a 128-byte round trip.
 
+## Cell installation
+
+On 2026-12-12 QEMU 11.1.0 ran the networkless `virt` machine with one
+emulated Cortex-A53 and 128 MiB of RAM. The only change from `e6d3130`
+was the Gaut OS RAM copy loop. It transfers an aligned 256 KiB slot in
+32768 load/store pairs, down from 262144. Each installation still clears
+the full 1 MiB private data arena.
+
+| Work per boot | Median process CPU in ms (range) | Median elapsed in ms |
+| --- | ---: | ---: |
+| 128 installs and retirements, byte copy | 197.24 (196.44–244.95) | 199.88 |
+| 128 installs and retirements, aligned copy | 97.27 (97.03–99.73) | 100.13 |
+| Counter owner and 32 requests, byte copy | 639.56 (622.27–743.54) | 626.53 |
+| Counter owner and 32 requests, aligned copy | 604.39 (598.97–659.67) | 592.30 |
+
+Each workload warmed both images once and alternated their order for ten
+pairs of boots. CPU includes QEMU user and system time from launch to exit.
+Every transcript matched exactly and each guest requested PSCI SYSTEM_OFF.
+The 50.7% CPU saving in the installation workload translated to 5.5% in
+the serial workload, which also compiles, enters cells and handles I/O.
+The latter ranges overlap. These results describe the emulated OS only.
+
+Build the [installation workload](../tests/benchmarks/cell_install.gaut)
+with the same retained compiler against each version of the platform module.
+For the baseline, supply the same benchmark file in the `e6d3130` checkout.
+
+```
+./dist/gaut run . build dist/gaut-os.img gaut-os tests/benchmarks/cell_install.gaut /tmp/install.img
+qemu-system-aarch64 -machine virt,virtualization=off -cpu cortex-a53 -m 128M \
+  -display none -monitor none -nic none -no-reboot -serial stdio \
+  -trace arm_psci_call -kernel /tmp/install.img
+```
+
+The guest prints `128` and LF after checking the last code and data words
+at every installation and comparing the entire final image. For the serial
+workload, boot the corresponding resident compiler with the same options.
+Send one `cell-owner-v2` frame for `os/examples/counter/owner.gaut`,
+32 `cell-request-v2` frames for `os/examples/counter/increment.gaut` and
+16 zero bytes. Require all 33 passes and the exact counter sequence 1–32.
+
 ## Four-way native benchmark with Rust
 
 On 2026-12-10 an Apple M4 running macOS 27.2 compared the current native arm64
