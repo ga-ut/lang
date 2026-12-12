@@ -54,7 +54,7 @@ fn reflect(status, count) {
 
 # Use an unaligned exchange window with a sentinel at each end. A failed
 # receive must leave the entire window intact, including the first guard.
-fn receive(port, capacity, status, count) {
+fn receive(port, capacity, status, count, wait) {
   let start = add(exchange.record(), 48);
   let frame = add(start, 1);
   let failed = 0;
@@ -64,7 +64,8 @@ fn receive(port, capacity, status, count) {
       store8(0xa5, add(start, i));
       i = add(i, 1);
     }
-    drop link.receive(port, frame, capacity);
+    if wait { drop link.receive(port, frame, capacity); }
+    else { drop link.try_receive(port, frame, capacity); }
   } else {
     failed = check(status, count);
     failed = bitor(failed, bitxor(load8(start), 0xa5));

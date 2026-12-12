@@ -7,6 +7,7 @@ artifact	second
 same	net	second
 kernel	second
 
+# An empty nonblocking check at index wrap must not read the privileged RTC.
 # Exercise impossible device reports as well as exact header and buffer ends.
 begin	test
 file	span	gaut/compiler/span.gaut
@@ -14,15 +15,17 @@ file	board	os/boards/virt-net/board.gaut
 file	net	os/drivers/virtio-net/driver.gaut
 source	app
 line	fn main() {
-line	  memory used 8;
+line	  memory queue 64;
+line	  let used = board.used(queue);
+line	  store32(1, board.available(queue));
 line	  store64(0xffff0000, used);
-line	  let state = net.poll(used, 0);
+line	  let state = net.completion(queue, 0);
 line	  store32(0, used);
-line	  state = bitor(state, bitxor(net.poll(used, 0), 1));
+line	  state = bitor(state, bitxor(net.completion(queue, 0), 1));
 line	  store32(1, add(used, 4));
-line	  state = bitor(state, bitxor(net.poll(used, 0), 2));
+line	  state = bitor(state, bitxor(net.completion(queue, 0), 2));
 line	  store64(0x00010000, used);
-line	  state = bitor(state, bitxor(net.poll(used, 0), 2));
+line	  state = bitor(state, bitxor(net.completion(queue, 0), 2));
 line	  let failed = bitor(net.frame_length(0), net.frame_length(25));
 line	  failed = bitor(failed, bitxor(net.frame_length(26), 14));
 line	  failed = bitor(failed, bitxor(net.frame_length(1526), 1514));
@@ -32,7 +35,19 @@ line	}
 end-source
 emit
 
-# Prime the receive buffer with a complete frame and check every reply byte.
+# A single empty poll must leave the window intact and let another cell run.
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 60, 6, 0, 0); }
+end-source
+emit
+request	cell-request-v2	os/examples/counter/increment.gaut
+
+# Prime the receive buffer and collect the reply in a single poll.
 begin	cell-request-v2
 file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
@@ -54,7 +69,7 @@ file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
 file	frames	tests/fixtures/ethernet/frames.gaut
 source	app
-line	fn main() { return frames.receive(0, 60, 1, 60); }
+line	fn main() { return frames.receive(0, 60, 1, 60, 0); }
 end-source
 emit
 
@@ -134,7 +149,7 @@ file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
 file	frames	tests/fixtures/ethernet/frames.gaut
 source	app
-line	fn main() { return frames.receive(1, 59, 3, 0); }
+line	fn main() { return frames.receive(1, 59, 3, 0, 0); }
 end-source
 emit
 
@@ -153,7 +168,7 @@ file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
 file	frames	tests/fixtures/ethernet/frames.gaut
 source	app
-line	fn main() { return frames.receive(0, 60, 4, 0); }
+line	fn main() { return frames.receive(0, 60, 4, 0, 1); }
 end-source
 emit
 begin	cell-request-v2
@@ -169,13 +184,16 @@ file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
 file	frames	tests/fixtures/ethernet/frames.gaut
 source	app
-line	fn main() { return frames.receive(0, 1514, 1, 1514); }
+line	fn main() { return frames.receive(0, 1514, 1, 1514, 1); }
 end-source
 emit
 shutdown
 
 expect	gaut-os: ready\n
 expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	0x0000000000000001\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n

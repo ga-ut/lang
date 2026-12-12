@@ -197,10 +197,14 @@ length before touching the header. A truncated frame, an undersized client
 window and a receive timeout all precede a successful 1514-byte reply in
 one boot. [Board contract](OS.md#local-ethernet) · [Regression](../tests/cases/ethernet.case)
 
-The next I/O gate is to let a cell check for a frame without holding the
-supervisor in a polling loop. Verify an empty receive, immediate work by
-another cell and successful delivery of the next frame. Measure the cost
-of the empty path and preserve the blocking receive contract.
+An empty `link.try_receive` now returns after a single queue check. The
+counter cell runs before the next frame arrives, and the receiver collects
+that reply with a second check. [Measured empty path](PERFORMANCE.md#empty-ethernet-queue)
+
+The next I/O gate is to cut CPU consumption during a blocking receive.
+Three empty receives consumed 5.80 seconds of QEMU process CPU. Preserve
+the deadline, wake on a delayed frame, keep queued serial input intact
+and verify the next transfer after a timeout.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

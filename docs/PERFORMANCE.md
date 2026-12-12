@@ -1,5 +1,31 @@
 # Gaut performance and capacity baseline
 
+## Empty Ethernet queue
+
+On 2026-12-12, QEMU 11.1.0 on Apple Silicon ran the resident virt-net
+compiler on a single emulated Cortex-A53. With an empty port, a blocking
+receive waited for its two PL031 ticks. A nonblocking receive returned
+after one check. Both requests preserved the posted RX buffer.
+
+| Operation | Expected status | Median elapsed | Range |
+| --- | --- | ---: | ---: |
+| `receive` | 4, timed out | 1992.31 ms | 1968.51–2000.01 ms |
+| `try_receive` | 6, empty | 15.48 ms | 15.31–15.98 ms |
+
+Each 945-byte command-10 request selected port 0, a 60-byte window at
+offset 48 and operation 2 or 4. The sender checked status and a zero
+reply value. The host warmed each operation once and alternated the order
+of six pairs within one boot, requiring a pass and the next ready marker.
+Elapsed time runs from the serial write through that marker, including
+compilation, installation and both cell entries. The difference measures
+the waiting policy. The blocking deadline depends on the clock phase.
+[Guest checks and interleaved counter](../tests/cases/ethernet.case)
+
+In two separate boots with three empty requests each, QEMU consumed
+78.07 ms of process CPU for the nonblocking run and 5801.44 ms for
+the blocking run. CPU includes startup and shutdown. The blocking loop
+repeatedly reads the used index and PL031 clock until the deadline.
+
 ## Four-way native benchmark with Rust
 
 On 2026-12-10 an Apple M4 running macOS 27.2 compared the current native arm64

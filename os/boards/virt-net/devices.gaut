@@ -7,16 +7,20 @@ fn online() {
   return load64(board.ready());
 }
 
-fn receive(port, reflecting, destination, capacity, result) {
+fn receive(port, action, destination, capacity, result) {
   let queue = board.receive_queue(port);
-  let completion = net.completion(queue);
+  let immediate = eq(action, protocol.try_receive());
+  let completion = net.completion(queue, eq(immediate, 0));
   let status = protocol.unavailable();
-  if eq(completion, 0) { status = protocol.timeout(); }
+  if eq(completion, 0) {
+    status = protocol.timeout();
+    if immediate { status = protocol.empty(); }
+  }
   if eq(completion, 1) {
     let length = net.frame_length(load32(add(board.used(queue), 8)));
     status = protocol.dropped();
     if length {
-      if reflecting {
+      if eq(action, protocol.reflect()) {
         status = protocol.unavailable();
         if net.reflect(port, length) { status = protocol.ok(); }
       } else {
@@ -38,9 +42,9 @@ fn transfer(sender, value, result) {
   let count = bitand(shr(value, 32), 65535);
   let offset = bitand(value, 0xffffffff);
   let sending = eq(action, protocol.send());
-  let reflecting = eq(action, protocol.reflect());
-  let valid = bitor(sending, eq(action, protocol.receive()));
-  if reflecting {
+  let reading = bitor(eq(action, protocol.receive()), eq(action, protocol.try_receive()));
+  let valid = bitor(sending, reading);
+  if eq(action, protocol.reflect()) {
     valid = eq(bitor(count, offset), 0);
   } else {
     valid = bitand(valid, bitand(lt(0, count), eq(lt(protocol.maximum(), count), 0)));
@@ -59,7 +63,7 @@ fn transfer(sender, value, result) {
           status = protocol.ok();
         }
       } else {
-        status = receive(port, reflecting, add(sender, offset), count, result);
+        status = receive(port, action, add(sender, offset), count, result);
       }
     }
     if eq(status, protocol.unavailable()) { store64(0, board.ready()); }

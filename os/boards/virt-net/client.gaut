@@ -16,6 +16,10 @@ fn receive(port, frame, capacity) {
   return submit(protocol.receive(), port, sub(frame, exchange.record()), capacity);
 }
 
+fn try_receive(port, frame, capacity) {
+  return submit(protocol.try_receive(), port, sub(frame, exchange.record()), capacity);
+}
+
 fn reflect(port) {
   return submit(protocol.reflect(), port, 0, 0);
 }

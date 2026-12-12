@@ -1,7 +1,19 @@
 Gaut verification
 2026-12-12
 
-Local Ethernet on the resident virt-net board (2026-12-12)
+Nonblocking Ethernet receive (2026-12-12)
+
+All 40 cases and four build profiles passed again. The macOS, AArch64
+Linux and two successive networkless Gaut OS builds of virt-net matched
+at 126976 bytes. SHA-256
+015539cc972512c03aa1c974845c4a96d2f3392a96ed84d1d640e637051aa084.
+The guest checked an empty ring without access to the privileged timer,
+ran a counter cell, then collected the next complete reply. The blocking
+timeout and following maximum-size reply passed in the same boot.
+The traced guest requested PSCI SYSTEM_OFF and QEMU exited zero.
+See docs/PERFORMANCE.md for timing and process CPU measurements.
+
+Local Ethernet on the resident virt-net board at 7c705af (2026-12-12)
 
 The macOS release runner passed all 40 cases, the four profile checks and
 the four retained SHA-256 entries. The macOS compiler, AArch64 Linux compiler

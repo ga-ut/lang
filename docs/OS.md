@@ -259,6 +259,7 @@ Return zero from the first entry. Inspect the reply on the second entry.
 | `link.send(port, frame, length)` | Transmit the supplied bytes. Raw TX accepts 1–1514 bytes, including short test frames. |
 | `link.receive(port, frame, capacity)` | Copy one complete frame into the caller's window. Capacity is 1–1514 bytes. |
 | `link.reflect(port)` | Swap the two six-byte addresses of a received frame and return it on the same port. |
+| `link.try_receive(port, frame, capacity)` | Check the receive queue once and copy a ready frame using the same bounds. |
 
 The version 1 target is `0x54454e`. The value word holds a byte offset
 from the exchange record in bits 0–31, the count in 32–47, the operation
@@ -272,11 +273,17 @@ cell](../tests/fixtures/ethernet/frames.gaut) uses an unaligned window with
 guards on both sides.
 
 `exchange.status()` is 1 for success, 2 for an invalid request, 3 for a
-dropped frame, 4 for an idle receive timeout or 5 for a device failure.
+dropped frame, 4 for an idle receive timeout, 5 for a device failure or
+6 for an empty nonblocking receive.
 `exchange.value()` is the Ethernet byte count on success and zero on error.
 A receive waits up to two PL031 ticks. An empty port leaves its buffer posted
 and preserves pending data on the other port. A failed transmit or an invalid
 completion requires a device reset before the supervisor reuses DMA storage.
+
+After device setup, `try_receive` checks the used index once. When the queue
+is empty it returns control to the caller with the RX descriptor still posted.
+The operator can run another cell before checking again. Each serial request
+still compiles and installs the sender. [Measured request cost](PERFORMANCE.md#empty-ethernet-queue)
 
 | Port | MMIO base | RX page | TX page | MAC |
 | --- | --- | --- | --- | --- |

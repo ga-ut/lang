@@ -93,11 +93,11 @@ fn poll(used, expected) {
   return state;
 }
 
-fn completion(queue) {
+fn completion(queue, wait) {
   let expected = shr(load32(board.available(queue)), 16);
   let used = board.used(queue);
   let state = poll(used, expected);
-  if eq(state, 0) {
+  if bitand(wait, eq(state, 0)) {
     let start = board.now();
     let expired = 0;
     while eq(bitor(state, expired), 0) {
@@ -133,7 +133,7 @@ fn transmit(port, buffer, length) {
   store64(0, buffer);
   store32(0, add(buffer, 8));
   drop publish(port, 1, queue, buffer, add(header(), length), 0);
-  return eq(completion(queue), 1);
+  return eq(completion(queue, 1), 1);
 }
 
 fn reflect(port, length) {

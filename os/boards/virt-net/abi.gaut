@@ -5,9 +5,11 @@ fn version() { return 1; }
 fn send() { return 1; }
 fn receive() { return 2; }
 fn reflect() { return 3; }
+fn try_receive() { return 4; }
 fn maximum() { return 1514; }
 fn ok() { return 1; }
 fn rejected() { return 2; }
 fn dropped() { return 3; }
 fn timeout() { return 4; }
 fn unavailable() { return 5; }
+fn empty() { return 6; }
