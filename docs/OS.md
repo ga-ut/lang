@@ -8,7 +8,7 @@
 - RAM: 128 MiB beginning at `0x40000000`
 - console: PL011 UART at `0x09000000`
 - build input: command lines, multiline source, and checked binary requests over PL011
-- network device: absent
+- network device: absent on the default board, two local ports on [virt-net](#local-ethernet)
 - persistent workspace: optional 64 MiB backing file on the second CFI flash
   bank beginning at `0x04000000`
 - general disk and filesystem: absent
@@ -234,6 +234,65 @@ re-entering it with the reply. Custom resident manifests using this
 platform can select the default adapter with
 `devices = .../gaut/adapters/gaut-os/devices.gaut` or supply their own
 module. [NVDLA application interface](NVDLA.md#resident-application-interface)
+
+## Local Ethernet
+
+The [virt-net project](../os/boards/virt-net/gaut.project) selects a resident
+Gaut OS compiler with two modern virtio-mmio network devices. Both live on
+one single-CPU AArch64 `virt` machine. A QEMU hub connects the ports only
+to each other. QEMU reports that the hub has no host network connection.
+
+```text
+./dist/gaut build os/boards/virt-net /tmp/virt-net.img gaut-os
+./dist/gaut run . test ethernet
+```
+
+The regression builds the project with the retained guest compiler, boots
+that output to build it again, compares the two files and boots the second
+generation with the hub attached. A trusted console can submit command 10
+cells using `exchange`, [`protocol`](../os/boards/virt-net/abi.gaut) and
+[`link`](../os/boards/virt-net/client.gaut). Each call prepares one request.
+Return zero from the first entry. Inspect the reply on the second entry.
+
+| Request | Successful result |
+| --- | --- |
+| `link.send(port, frame, length)` | Transmit the supplied bytes. Raw TX accepts 1–1514 bytes, including short test frames. |
+| `link.receive(port, frame, capacity)` | Copy one complete frame into the caller's window. Capacity is 1–1514 bytes. |
+| `link.reflect(port)` | Swap the two six-byte addresses of a received frame and return it on the same port. |
+
+The version 1 target is `0x54454e`. The value word holds a byte offset
+from the exchange record in bits 0–31, the count in 32–47, the operation
+in 48–55 and port 0 or 1 in 56–63. Reflection uses zero offset and count.
+The supervisor checks the whole window against the sender's 917504 bytes
+and excludes the 48-byte prefix. A submitted window belongs to the cell
+exchange across these two entries. On receive the supervisor initializes
+exactly the returned bytes before re-entry. Errors preserve the window.
+The cell must keep the window clear of other live storage. The [test
+cell](../tests/fixtures/ethernet/frames.gaut) uses an unaligned window with
+guards on both sides.
+
+`exchange.status()` is 1 for success, 2 for an invalid request, 3 for a
+dropped frame, 4 for an idle receive timeout or 5 for a device failure.
+`exchange.value()` is the Ethernet byte count on success and zero on error.
+A receive waits up to two PL031 ticks. An empty port leaves its buffer posted
+and preserves pending data on the other port. A failed transmit or an invalid
+completion requires a device reset before the supervisor reuses DMA storage.
+
+| Port | MMIO base | RX page | TX page | MAC |
+| --- | --- | --- | --- | --- |
+| 0 | `0x0a003e00` | `0x47810000` | `0x47811000` | `52:54:00:00:00:01` |
+| 1 | `0x0a003c00` | `0x47812000` | `0x47813000` | `52:54:00:00:00:02` |
+
+The [board module](../os/boards/virt-net/board.gaut) keeps the ready word
+at `0x47808200` and supplies four EL1-only pages. Each page contains one
+descriptor at offset 0, an available ring at 16, a used ring at 24 and
+packet storage at 64. The [driver](../os/drivers/virtio-net/driver.gaut)
+checks the returned index, descriptor ID and length before reading a frame.
+It accepts 26–1526 device bytes including the 12-byte virtio header.
+Reflection lends the completed RX buffer to TX and reposts it only after
+TX completes. The link uses polling with translation and data caches off
+during supervisor I/O. Ordering on a physical DMA bus requires its own
+board validation. [Virtio 1.2, section 5.1](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
 
 ## Three-cell approval
 

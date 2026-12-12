@@ -1,5 +1,26 @@
 Gaut verification
-2026-12-10
+2026-12-12
+
+Local Ethernet on the resident virt-net board (2026-12-12)
+
+The macOS release runner passed all 40 cases, the four profile checks and
+the four retained SHA-256 entries. The macOS compiler, AArch64 Linux compiler
+in a networkless guest and two successive Gaut OS compiler generations
+produced identical 126976-byte virt-net images. SHA-256
+6bd996a296c215aad4f933c86fc316aa95e4687eecad730f1b33c687d89c83c7.
+
+The second generation booted with two virtio-mmio ports on one private
+QEMU 11.1.0 hub. The guest checked 60- and 1514-byte replies, discarded
+a 13-byte header fragment and preserved a guarded 59-byte destination
+when a 60-byte frame arrived. An idle port timed out while the opposite
+port retained the final frame. Both EL0 probes of MMIO and DMA storage
+faulted. The guest also tested receive length limits, 16-bit index wrap,
+invalid completions, invalid cell spans and an overflowing command.
+
+An independent QEMU link capture matched all 3221 bytes of six frames,
+in order at lengths 60, 60, 13, 60, 1514 and 1514. A separate trace showed
+PSCI SYSTEM_OFF (0x84000008). The emulator exited zero and no QEMU process
+remained. Run ./dist/gaut run . test ethernet for the guest regression.
 
 Runtime byte ranges in compiler requests and the NVDLA supervisor (2026-12-10)
 

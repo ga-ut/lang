@@ -1,0 +1,89 @@
+# Peer addresses are 52:54:00:00:00:01 and 52:54:00:00:00:02.
+# The reply exchanges only the two addresses. Vary the payload with length.
+fn octet(index, length, reply) {
+  let value = bitand(add(length, mul(index, 37)), 255);
+  if lt(index, 12) {
+    let position = index;
+    let source = reply;
+    if lt(5, index) {
+      position = sub(index, 6);
+      source = bitxor(source, 1);
+    }
+    value = 0;
+    if eq(position, 0) { value = 0x52; }
+    if eq(position, 1) { value = 0x54; }
+    if eq(position, 5) { value = sub(2, source); }
+  }
+  if eq(index, 12) { value = 0x88; }
+  if eq(index, 13) { value = 0xb5; }
+  return value;
+}
+
+fn check(status, count) {
+  let failed = bitxor(exchange.target(), 0x54454e);
+  failed = bitor(failed, bitxor(exchange.version(), 1));
+  failed = bitor(failed, bitxor(exchange.status(), status));
+  return bitor(failed, bitxor(exchange.value(), count));
+}
+
+fn send(length) {
+  memory frame 1514;
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    let i = 0;
+    while lt(i, length) {
+      store8(octet(i, length, 0), add(frame, i));
+      i = add(i, 1);
+    }
+    drop link.send(0, frame, length);
+  } else {
+    failed = check(1, length);
+  }
+  return failed;
+}
+
+fn reflect(status, count) {
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    drop link.reflect(1);
+  } else {
+    failed = check(status, count);
+  }
+  return failed;
+}
+
+# Use an unaligned exchange window with a sentinel at each end. A failed
+# receive must leave the entire window intact, including the first guard.
+fn receive(port, capacity, status, count) {
+  let start = add(exchange.record(), 48);
+  let frame = add(start, 1);
+  let failed = 0;
+  let i = 0;
+  if eq(exchange.status(), 0) {
+    while lt(i, add(capacity, 2)) {
+      store8(0xa5, add(start, i));
+      i = add(i, 1);
+    }
+    drop link.receive(port, frame, capacity);
+  } else {
+    failed = check(status, count);
+    failed = bitor(failed, bitxor(load8(start), 0xa5));
+    while lt(i, add(capacity, 1)) {
+      let expected = 0xa5;
+      if lt(i, count) { expected = octet(i, count, 1); }
+      failed = bitor(failed, bitxor(load8(add(frame, i)), expected));
+      i = add(i, 1);
+    }
+  }
+  return failed;
+}
+
+fn invalid_offset(offset) {
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    drop link.receive(0, add(exchange.record(), offset), 60);
+  } else {
+    failed = check(2, 0);
+  }
+  return failed;
+}

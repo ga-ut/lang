@@ -191,11 +191,16 @@ checks ranges against its cache file size. The NVDLA supervisor checks a
 The caller decides how to handle rejection. [Range predicate](../gaut/compiler/span.gaut) ·
 [Input and recovery regression](../tests/cases/runtime-span.case)
 
-The next OS I/O gate is to receive and return an Ethernet frame between
-two locally connected virtual endpoints. The driver must own the buffers
-it submits, check the device-reported receive length before decoding the
-header, and accept a valid frame after discarding a truncated one. Keep
-descriptor addresses and device notifications visible in the board module.
+The resident virt-net board now returns Ethernet frames between two local
+virtual endpoints. EL1 owns the descriptor pages and checks the reported
+length before touching the header. A truncated frame, an undersized client
+window and a receive timeout all precede a successful 1514-byte reply in
+one boot. [Board contract](OS.md#local-ethernet) · [Regression](../tests/cases/ethernet.case)
+
+The next I/O gate is to let a cell check for a frame without holding the
+supervisor in a polling loop. Verify an empty receive, immediate work by
+another cell and successful delivery of the next frame. Measure the cost
+of the empty path and preserve the blocking receive contract.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

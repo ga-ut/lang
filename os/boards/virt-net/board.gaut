@@ -1,0 +1,19 @@
+# Two modern virtio-mmio devices on QEMU virt, one CPU, caches off.
+# EL1 owns these pages for the entire boot, including across cell exits.
+fn registers(port) { return sub(0x0a003e00, mul(port, 0x200)); }
+fn ready() { return 0x47808200; }
+fn receive_queue(port) { return add(0x47810000, mul(port, 8192)); }
+fn transmit_queue(port) { return add(receive_queue(port), 4096); }
+
+# Each aligned page holds one split queue and its own packet buffer.
+fn descriptor(queue) { return queue; }
+fn available(queue) { return add(queue, 16); }
+fn used(queue) { return add(queue, 24); }
+fn buffer(queue) { return add(queue, 64); }
+fn notify(port, index) {
+  store32(index, add(registers(port), 0x50));
+  return 0;
+}
+
+fn now() { return load32(0x09010000); }
+fn expired(start) { return lt(1, bitand(sub(now(), start), 0xffffffff)); }

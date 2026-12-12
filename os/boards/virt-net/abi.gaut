@@ -1,0 +1,13 @@
+# Version 1 uses a cell-relative byte offset and a byte count. No physical
+# address crosses the exchange. Port 0 and port 1 share the private link.
+fn target() { return 0x54454e; }
+fn version() { return 1; }
+fn send() { return 1; }
+fn receive() { return 2; }
+fn reflect() { return 3; }
+fn maximum() { return 1514; }
+fn ok() { return 1; }
+fn rejected() { return 2; }
+fn dropped() { return 3; }
+fn timeout() { return 4; }
+fn unavailable() { return 5; }

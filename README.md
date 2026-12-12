@@ -198,6 +198,12 @@ The NVIDIA QBox board also boots the resident Gaut OS compiler. An isolated
 Gaut app can submit a 4×4 INT8 input and a 3×3 filter to NVDLA and read the
 four output bytes from its own exchange record. [Build and boot the NVDLA image](docs/NVDLA.md#reproduce-the-resident-os-boots) · [Example app](os/examples/nvdla-cell/app.gaut)
 
+The optional `virt-net` board runs the resident compiler with two Ethernet
+ports on a private QEMU hub. Run `./dist/gaut run . test ethernet` to build
+two generations of the board image, compare them and exercise the link.
+Cells send and receive raw frames through the supervisor.
+[Ethernet interface and memory layout](docs/OS.md#local-ethernet)
+
 ## Run a stateful cell
 
 The counter regression installs the owner and sends requests from the client

@@ -38,6 +38,7 @@ virt	virt,virtualization=off
 flash_machine	virt,virtualization=off,pflash1=workspace-flash
 flash_binding	-device\nloader,addr=0x47808100,data=1,data-len=4\n
 service_binding	-rtc\nclock=vm\n-device\nloader,addr=0x47808104,data=1,data-len=4\n
+ethernet_binding	-global\nvirtio-mmio.force-legacy=false\n-netdev\nhubport,id=left,hubid=0\n-netdev\nhubport,id=right,hubid=0\n-device\nvirtio-net-device,netdev=left,mac=52:54:00:00:00:01\n-device\nvirtio-net-device,netdev=right,mac=52:54:00:00:00:02\n
 flash_drive	-drive
 flash_file	if=none,id=workspace-flash,format=raw,cache=writethrough,file=
 board_args	-cpu\ncortex-a53\n-m\n128M\n-display\nnone\n-monitor\nnone\n-nic\nnone\n-no-reboot\n-kernel\n
@@ -81,7 +82,7 @@ children	 child request(s).\n
 closing	Gaut OS shut down cleanly.\n
 usage	usage: repository tools <request|build|boot|run|source-share|test|verify> [arguments]\n
 terminal	/dev/tty
-actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\nsave-source\nrun-source\nincremental\nexecute\nincremental-reject\n
+actions	request\nbegin\nfile\nsource\nline\nrepeat\nrange\nend-source\nemit\nshutdown\nexpect\nboot\nartifact\nkernel\nflash\ndamage\nbinary\nsame\nsize\nreceipt\nprefix\nmetrics\nreject\nraw\nidle\nterminal\nlayout\ncapacity\nreject-file\nstack-verdict\nconsole\nexport\nnative\nproject\npower-cut\nservice\nmkdir\nstage\nenter-release\ncompile\nsave-source\nrun-source\nincremental\nexecute\nincremental-reject\nethernet\n
 case_error	regression failed
 case_directory	tests/cases/
 case_suffix	.case
@@ -110,7 +111,7 @@ default_log	Gaut OS is compiling and running 2 child request(s).\ngaut-os: ready
 native_pass	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
 passed	 passed\n
 release_ok	Release verified across four profiles.\n
-case_arities	323223521121222433372214141121224434241422424
+case_arities	3232235211212224333722141411212244342414224241
 help	--help
 sums	dist/SHA256SUMS
 dist_prefix	dist/

@@ -20,13 +20,13 @@ fn flash_file(file) {
   return 0;
 }
 
-fn start(kernel, flash, input, output, uart, service) {
-  memory args 320;
+fn launch(kernel, flash, input, output, uart, devices) {
+  memory args 384;
   memory board 128;
   memory debug 64;
   memory drive 1200;
   memory binding 64;
-  memory service_args 96;
+  memory device_args 320;
   let index = 3;
   drop process.put(args, 0, text.qemu());
   drop process.put(args, 1, text.machine());
@@ -39,7 +39,7 @@ fn start(kernel, flash, input, output, uart, service) {
     drop process.put(args, 4, drive);
     index = packaging.lines(args, 5, text.flash_binding(), binding, 64);
   }
-  if service { index = packaging.lines(args, index, text.service_binding(), service_args, 96); }
+  index = packaging.lines(args, index, devices, device_args, 320);
   index = packaging.lines(args, index, text.board_args(), board, 128);
   drop process.put(args, index, kernel);
   drop process.put(args, add(index, 1), text.serial());
@@ -48,6 +48,12 @@ fn start(kernel, flash, input, output, uart, service) {
     drop process.put(args, index, uart);
   } else { drop process.put(args, add(index, 2), text.stdio()); }
   return process.spawn(args, input, output);
+}
+
+fn start(kernel, flash, input, output, uart, service) {
+  let devices = text.empty();
+  if service { devices = text.service_binding(); }
+  return launch(kernel, flash, input, output, uart, devices);
 }
 
 fn boot(kernel, flash, input, output, service) {
