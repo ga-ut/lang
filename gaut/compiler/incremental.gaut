@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x34434e4954554147; } # GAUTINC4
+fn magic() { return 0x35434e4954554147; } # GAUTINC5
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 112)); }
@@ -27,9 +27,17 @@ fn copy(to, from, size) {
 # module-relative. A zero spelling length denotes a required access.
 # Named transfers store count then base in the newest-first disk list.
 # Validate the pair together before restoring either half.
-fn valid_origin(kind, arity) {
+fn valid_base(kind, arity) {
   let block = bitand(lt(0, kind), lt(kind, 917505));
   return bitor(block, lt(sub(kind, 0x100000), arity));
+}
+
+fn valid_origin(kind, arity) {
+  let ok = valid_base(kind, arity);
+  if compiler.indexed(kind) {
+    ok = bitand(valid_base(compiler.index_base(kind), arity), lt(compiler.index_slot(kind), arity));
+  }
+  return ok;
 }
 
 fn valid_pair(record, arity) {
@@ -69,10 +77,11 @@ fn valid_accesses(bank, bytes, module) {
           ok = bitand(ok, bitand(eq(transfer, 1), lt(i, count)));
           if ok { ok = valid_pair(record, arity); }
         } else {
-          ok = bitand(ok, bitor(eq(kind, 0xffffffff), valid_origin(kind, arity)));
+          let scalar = bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity));
+          ok = bitand(ok, bitor(scalar, valid_origin(kind, arity)));
         }
       } else {
-        ok = lt(slot, arity);
+        ok = bitand(lt(0xfffff, slot), valid_origin(slot, arity));
         if transfer {
           # host.read is nine bytes. Counts saturate at one past the arena.
           ok = bitand(ok, bitand(eq(transfer, 1), lt(kind, 917506)));

@@ -15,6 +15,7 @@ external-application.case
 fixed-memory-alias.case
 fixed-memory-bounds.case
 fixed-memory-calls.case
+fixed-memory-index.case
 fixed-memory-io.case
 fixed-memory-pairs.case
 fixed-point-comparison.case

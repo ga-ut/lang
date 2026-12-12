@@ -81,6 +81,45 @@ fn table_space(state, bytes) {
   return cursor;
 }
 
+# Symbolic origins share one 32-bit field in the parser and cache. The
+# other word holds the entire constant displacement, wrapping modulo 2^64.
+# Zero is unknown, 1..917504 a block extent and 0xffffffff a literal.
+# A parameter carries its slot and the sign with which it is added.
+fn parameter(origin) { return lt(sub(origin, 0x100000), 256); }
+fn negated(origin) { return lt(sub(origin, 0x200000), 256); }
+
+# An indexed origin contains the base (extent or positive parameter),
+# an eight-bit index slot and its sign. Bit 30 distinguishes the pair.
+fn indexed(origin) { return eq(shr(origin, 30), 1); }
+fn index_base(origin) { return bitand(origin, 0x1fffff); }
+fn index_slot(origin) { return bitand(shr(origin, 21), 255); }
+fn subtract_index(origin) { return bitand(shr(origin, 29), 1); }
+
+fn combine(left, right, difference) {
+  let result = 0;
+  if eq(right, 0xffffffff) { result = left; }
+  else {
+    if difference {
+      # A subtracted block does not identify an address in that block.
+      if bitor(parameter(right), negated(right)) { right = bitxor(right, 0x300000); }
+      else { right = 0; }
+    }
+    if eq(left, 0xffffffff) { result = right; }
+    else {
+      # Give equivalent sums a single order across calls and branch joins.
+      if lt(right, left) { let swap = left; left = right; right = swap; }
+      if bitand(lt(0, left), lt(left, 0x100100)) {
+        let negative = negated(right);
+        if bitor(parameter(right), negative) {
+          result = bitor(0x40000000, bitor(left, shl(bitand(right, 255), 21)));
+          result = bitor(result, shl(negative, 29));
+        }
+      }
+    }
+  }
+  return result;
+}
+
 # An unnamed access records a parameter, width and displacement. A byte
 # transfer has no word alignment requirement, even for four or eight bytes.
 # Named calls group arguments by spelling position. A byte transfer with

@@ -1,0 +1,31 @@
+fn at(base, index) { return load8(add(index, base)); }
+fn from_end(end, index) { return load64(sub(end, index)); }
+
+fn fill(base, index) {
+  let address = add(base, index);
+  store64(42, address);
+  store32(0, add(address, 4));
+  return bitxor(load32(address), 42);
+}
+
+fn guarded(base, index) {
+  let value = 0;
+  if lt(index, 8) { value = at(base, index); }
+  return value;
+}
+
+fn main() {
+  memory small 8;
+  memory large 16;
+  # Both calls end at the last word. Keep each index with its own base.
+  let failed = bitor(fill(small, 0), fill(add(large, 1), 7));
+  failed = bitor(failed, bitxor(at(large, 8), 42));
+  failed = bitor(failed, bitxor(at(add(small, 1), sub(0, 1)), 42));
+  failed = bitor(failed, bitxor(from_end(add(small, 8), 8), 42));
+  failed = bitor(failed, guarded(small, 8));
+  # A loaded index can only be checked by the program at runtime.
+  store8(7, small);
+  let index = bitand(load8(small), 7);
+  store8(42, add(small, index));
+  return bitor(failed, bitxor(at(small, index), 42));
+}

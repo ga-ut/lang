@@ -1,0 +1,6 @@
+fn value() {
+  memory record 12;
+  store64(0x0000000400000003, record);
+  store32(7, add(record, 8));
+  return seed.value(add(record, 1), 11);
+}

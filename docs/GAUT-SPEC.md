@@ -275,11 +275,21 @@ with a known fixed-block argument must satisfy every required byte range and
 alignment. Diagnostics point to that call. Adding or subtracting a constant
 can bring an end address back inside its block before an access.
 
+The address may also combine two parameters with `add` or subtract an
+index parameter from a base with `sub`. A function can supply its own
+fixed block and take just the index. The compiler substitutes arguments
+from the same call, including constant displacements and aliases, until
+the result identifies a block and a constant byte offset. Width and
+alignment apply to the resulting address. For example, `load32(add(p, i))`
+can read the last four bytes of an eight-byte block when the arguments
+are its base plus one and the index three. An index of four would put
+the last byte outside the block. These rules also apply when the
+computed address is passed on to a helper.
+
 An access or forwarding call inside a conditional or loop body does not
 impose an unconditional requirement on its function's parameters. A loaded
-word, function result, separately supplied variable index or unknown raw
-address carries the ordinary word contract. The caller must validate those
-accesses.
+word, function result, index unknown at compile time or raw address carries
+the ordinary word contract. The caller must validate those accesses.
 
 The same block and offset rules apply to `host.read` and `host.write` when
 the byte count is a known word constant. A transfer can start at any byte.

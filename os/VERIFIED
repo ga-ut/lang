@@ -1,6 +1,37 @@
 Gaut verification
 2026-12-12
 
+Separate base and byte index arguments (2026-12-12)
+
+All 47 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained 089a577 compiler built the
+revised compiler. Two following generations matched the first output
+and the native freestanding build byte for byte on all three targets.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   440bda5c85c7cf0f7cc8ca49988fd90d27a9124f7596a79a19635ef814c58dc2
+virt-net               135168   de05bd5987dedc7ddcf4a27a69d7d219e58929a850804640edf68bb5f5a42a1c
+nvdla-vp/resident      135168   9df279f192a80cdf003c043782838e89064e4a53b6a4ad00c83d0f4b102d29d1
+
+AArch64 Linux reproduced its compiler and all three board images. The
+NVDLA checks cover compiler builds and unchanged application and service
+bytes. The PL011 test produced abbac! for abc. Two children passed after
+rejections in one boot. Guests requested shutdown, QEMU exited with
+status zero and no emulator remained.
+
+Across 2328 separate compiler inputs, 1356 valid images matched 089a577.
+The 788 bounds errors and 184 alignment errors had previously compiled.
+Nine macOS programs also returned the expected eight output bytes.
+The guest regression covers both index signs, aliases, calls, a local
+block, the highest argument position and a separate I/O count.
+
+After edits on macOS, Linux and Gaut OS the compiler identified the
+misaligned read and the out-of-range index at view.gaut:5:10. Restoring
+the sources reused all four modules. Changing index 3 to 7 recompiled
+only view and matched a clean build. Execution changed from 5 to 8.
+All four profiles rebuilt from a version 4 cache then reused all four
+modules from version 5.
+
 Separate buffer and byte count arguments (2026-12-12)
 
 All 46 cases, four release profiles and four dist checksums passed.

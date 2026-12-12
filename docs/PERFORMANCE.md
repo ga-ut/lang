@@ -414,6 +414,33 @@ program executes the calls.
 The checks emit no runtime instructions. The integer and hash executables
 for macOS, Linux and Gaut OS matched `a93f2f7` byte for byte.
 
+## Indexed block accesses
+
+On 2026-12-12 an Apple M4 compared `089a577` and the compiler that
+substitutes a base and an index at the same call. Both compiled the
+same revised `gaut/native` sources. Each mode warmed both compilers once
+before 40 pairs in alternating order. All 160 timed builds matched the
+same 151985-byte macOS executable. Each warm build reused 16 modules.
+
+| Mode | Previous median CPU (range), ms | Revised median CPU (range), ms |
+| --- | ---: | ---: |
+| Full | 15.428 (15.203–16.530) | 15.4405 (15.183–17.011) |
+| Warm incremental | 6.481 (6.368–7.196) | 6.4775 (6.353–6.738) |
+
+The changes in median child user plus system CPU were below 0.1% with
+overlapping ranges. Separate caches grew from 558240 to 558816 bytes.
+The existing 32-byte record can identify a base and one signed index
+while retaining a full 64-bit displacement. Equal symbolic addresses
+share one required range and alignment mask per function.
+
+The retained macOS compiler crossed a 16 KiB text segment boundary and
+grew from 135569 to 151985 bytes. The Linux compiler grew from 114688
+to 118784 bytes. The Gaut OS compiler stayed at 126976 bytes. The
+integer and hash programs matched their earlier bytes for all three
+profiles. The checks add no instructions to the compiled applications.
+[Indexed access cases](../tests/cases/fixed-memory-index.case) ·
+[Incremental edits](../tests/cases/incremental-build.case)
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

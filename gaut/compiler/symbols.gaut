@@ -410,20 +410,20 @@ fn allowed_bases(mask, displacement) {
   return bitand(shr(bitor(mask, shl(mask, 8)), bitand(displacement, 7)), 255);
 }
 
-fn requirement(head, slot) {
+fn requirement(head, origin) {
   let item = load64(head);
   let found = 0;
   while bitand(lt(0, item), eq(found, 0)) {
-    if eq(load32(add(item, 8)), slot) { found = item; }
+    if eq(load32(add(item, 8)), origin) { found = item; }
     item = load64(item);
   }
   return found;
 }
 
 # One contiguous fixed block must contain every required byte. Keep one
-# span and alignment mask per parameter even if many call paths meet.
-fn require_span(state, head, slot, start, size, mask) {
-  let item = requirement(head, slot);
+# span and alignment mask per symbolic address even if many call paths meet.
+fn require_span(state, head, origin, start, size, mask) {
+  let item = requirement(head, origin);
   if item {
     let prior = load64(add(item, 16));
     let bytes = load64(add(item, 24));
@@ -445,7 +445,7 @@ fn require_span(state, head, slot, start, size, mask) {
   } else {
     item = compiler.table_space(state, 32);
     store64(load64(head), item);
-    store32(slot, add(item, 8));
+    store32(origin, add(item, 8));
     store64(item, head);
   }
   store32(mask, add(item, 12));
@@ -460,7 +460,7 @@ fn check_span(state, current, name, origin, start, size, mask) {
     if eq(span.contains(origin, start, size), 0) { drop compiler.fail_access(state, name, 0); }
     if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
   } else {
-    drop require_span(state, add(current, 8), sub(origin, 0x100000), start, size, mask);
+    drop require_span(state, add(current, 8), origin, start, size, mask);
   }
   return 0;
 }
@@ -524,28 +524,56 @@ fn require_pair(state, current, base, start, count, delta, extra) {
   return 0;
 }
 
-fn apply_pair(state, current, name, args, item) {
+# Substitute both terms from this one call. An argument can itself
+# carry an address calculated by a caller. Keep the full displacement
+# separate so it can wrap before checking the range and alignment.
+fn substitute(args, origin, displacement) {
+  let base = origin;
+  let offset = 0;
+  let indexed = compiler.indexed(origin);
+  if indexed { base = compiler.index_base(origin); }
+  if compiler.parameter(base) {
+    let address = load64(add(args, mul(sub(base, 0x100000), 8)));
+    base = 0;
+    if address {
+      base = load32(add(address, 24));
+      offset = load64(add(address, 32));
+    }
+  }
+  if indexed {
+    let index = load64(add(args, mul(compiler.index_slot(origin), 8)));
+    if index {
+      let difference = compiler.subtract_index(origin);
+      base = compiler.combine(base, load32(add(index, 24)), difference);
+      let value = load64(add(index, 32));
+      if difference { offset = sub(offset, value); }
+      else { offset = add(offset, value); }
+    } else { base = 0; }
+  }
+  # Only a block or an unresolved address can impose a requirement.
+  if bitor(eq(base, 0xffffffff), compiler.negated(base)) { base = 0; }
+  store64(offset, displacement);
+  return base;
+}
+
+fn apply_pair(state, current, name, args, item, displacement) {
   let base = load32(add(item, 8));
   let start = load64(add(item, 16));
   let count = load64(add(args, mul(sub(load32(add(item, 12)), 0x100000), 8)));
   let extra = load64(add(item, 32));
   if base {
-    let address = load64(add(args, mul(sub(base, 0x100000), 8)));
-    base = 0;
-    if address {
-      base = load32(add(address, 24));
-      start = add(start, load64(add(address, 32)));
-    }
+    base = substitute(args, base, displacement);
+    start = add(start, load64(displacement));
   } else { base = 917504; }
   # An unknown address, raw literal address or nonnumeric count gives
   # no fixed-block proof. Only use the actuals from this call.
-  if bitand(lt(0, count), bitand(lt(0, base), lt(base, 0xffffffff))) {
+  if bitand(lt(0, count), lt(0, base)) {
     let origin = load32(add(count, 24));
     let bytes = add(load64(add(count, 32)), load64(add(item, 24)));
     if eq(origin, 0xffffffff) {
       drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
     } else {
-      if lt(0xfffff, origin) { drop require_pair(state, current, base, start, origin, bytes, extra); }
+      if compiler.parameter(origin) { drop require_pair(state, current, base, start, origin, bytes, extra); }
     }
   }
   return 0;
@@ -558,31 +586,34 @@ fn check_call(state, functions, current, event, unit, args) {
   if eq(target, 0) { drop compiler.fail(state); }
   let callee = add(functions, mul(load32(add(target, 32)), 24));
   let first = event;
+  let needed = load64(add(callee, 8));
   let pair = load64(add(callee, 16));
+  let checking = bitor(needed, pair);
   let same = 1;
   while same {
     let slot = load32(add(event, 20));
     if eq(lt(slot, load64(add(target, 16))), 0) { drop compiler.fail(state); }
-    if pair { store64(event, add(args, mul(slot, 8))); }
-    let kind = load32(add(event, 24));
-    if lt(kind, 0xffffffff) {
-      let needed = requirement(add(callee, 8), slot);
-      if needed {
-        let offset = load64(add(event, 32));
-        let start = add(offset, load64(add(needed, 16)));
-        let mask = allowed_bases(load32(add(needed, 12)), offset);
-        drop check_span(state, current, name, kind, start, load64(add(needed, 24)), mask);
-      }
-    }
+    if checking { store64(event, add(args, mul(slot, 8))); }
     event = load64(event);
     same = 0;
     if event {
       same = bitand(eq(load32(add(event, 12)), position), eq(load32(add(event, 28)), 0));
     }
   }
-  if pair {
+  if checking {
+    memory displacement 8;
+    while needed {
+      let origin = substitute(args, load32(add(needed, 8)), displacement);
+      if origin {
+        let offset = load64(displacement);
+        let start = add(offset, load64(add(needed, 16)));
+        let mask = allowed_bases(load32(add(needed, 12)), offset);
+        drop check_span(state, current, name, origin, start, load64(add(needed, 24)), mask);
+      }
+      needed = load64(needed);
+    }
     while pair {
-      drop apply_pair(state, current, name, args, pair);
+      drop apply_pair(state, current, name, args, pair, displacement);
       pair = load64(pair);
     }
     while eq(eq(first, event), 0) {

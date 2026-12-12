@@ -121,8 +121,7 @@ fn new_local_name(state, function_address, function_length) {
   return address;
 }
 
-# A fact holds (extent, offset). Zero is unknown, all ones a literal.
-# Block sizes stop at 917504. Tags from 0x100000 identify parameter slots.
+# A fact holds a symbolic origin and a full-word displacement.
 fn record_access(state, frame, length, slot, kind, transfer, offset) {
   let unit = request.entry(load64(add(state, 240)), load64(add(state, 176)));
   let position = sub(load64(frame), load64(add(unit, 16)));
@@ -139,7 +138,7 @@ fn record_access(state, frame, length, slot, kind, transfer, offset) {
 }
 
 fn check_access(state, frame, extent, offset, width, transfer) {
-  if bitand(lt(0, extent), lt(extent, 0xffffffffffffffff)) {
+  if bitand(lt(0, extent), lt(extent, 0xffffffff)) {
     if lt(extent, 0x100000) {
       if eq(span.contains(extent, offset, width), 0) {
         drop compiler.fail_access(state, load64(frame), 0);
@@ -150,9 +149,9 @@ fn check_access(state, frame, extent, offset, width, transfer) {
     } else {
       # A guarded access may never execute for this argument. Saturate
       # impossible counts before storing a full word in a 32-bit field.
-      if eq(load64(add(state, 112)), 0) {
+      if bitand(eq(load64(add(state, 112)), 0), eq(compiler.negated(extent), 0)) {
         if lt(917504, width) { width = 917505; }
-        drop record_access(state, frame, 0, sub(extent, 0x100000), width, transfer, offset);
+        drop record_access(state, frame, 0, extent, width, transfer, offset);
       }
     }
   }
@@ -162,11 +161,11 @@ fn check_access(state, frame, extent, offset, width, transfer) {
 fn check_transfer(state, frame, count, bytes) {
   let base = load64(add(frame, 48));
   let start = load64(add(frame, 56));
-  if eq(count, 0xffffffffffffffff) {
+  if eq(count, 0xffffffff) {
     drop check_access(state, frame, base, start, bytes, 1);
   } else {
-    if bitand(lt(0xfffff, count), eq(load64(add(state, 112)), 0)) {
-      if bitand(lt(0, base), lt(base, 0xffffffffffffffff)) {
+    if bitand(compiler.parameter(count), eq(load64(add(state, 112)), 0)) {
+      if bitand(bitand(lt(0, base), lt(base, 0xffffffff)), eq(compiler.negated(base), 0)) {
         let length = load64(add(frame, 8));
         drop record_access(state, frame, length, 1, base, 1, start);
         drop record_access(state, frame, length, 2, count, 1, bytes);
@@ -180,21 +179,13 @@ fn finish_fact(state, frame, fact) {
   let id = bitand(load64(add(frame, 16)), 255);
   let extent = load64(fact);
   let offset = load64(add(fact, 8));
-  let literal = 0xffffffffffffffff;
   store64(0, fact);
   if bitor(eq(id, 16), eq(id, 17)) {
     let left_extent = load64(add(frame, 48));
     let left = load64(add(frame, 56));
-    if eq(extent, literal) {
-      store64(left_extent, fact);
-      if eq(id, 17) { store64(sub(left, offset), add(fact, 8)); }
-      else { store64(add(left, offset), add(fact, 8)); }
-    } else {
-      if bitand(eq(id, 16), eq(left_extent, literal)) {
-        store64(extent, fact);
-        store64(add(left, offset), add(fact, 8));
-      }
-    }
+    store64(compiler.combine(left_extent, extent, eq(id, 17)), fact);
+    if eq(id, 17) { store64(sub(left, offset), add(fact, 8)); }
+    else { store64(add(left, offset), add(fact, 8)); }
   } else {
     # For all six memory primitives the address is the final operand.
     if bitand(lt(31, id), lt(id, 38)) {
@@ -344,7 +335,7 @@ fn parse_expression(state, locals, fact) {
       if eq(kind, 2) {
         let constant = compiler.state_get(state, 56);
         if analysis {
-          store64(0xffffffffffffffff, fact);
+          store64(0xffffffff, fact);
           store64(constant, add(fact, 8));
         }
         drop emitter.remember(state, 1, constant);
@@ -436,7 +427,7 @@ fn parse_expression(state, locals, fact) {
             if origin {
               # Literal arguments retain all 64 value bits. A callee may
               # subtract a large constant before using the byte count.
-              let literal = eq(origin, 0xffffffffffffffff);
+              let literal = eq(origin, 0xffffffff);
               if bitor(literal, bitor(lt(origin, 0x100000), eq(load64(add(state, 112)), 0))) {
                 drop record_access(state, frame, load64(add(frame, 8)), sub(arguments, 1),
                                    origin, 0, load64(add(fact, 8)));

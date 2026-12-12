@@ -254,12 +254,20 @@ same parameter pair through forwarding calls, including cached modules.
 [Range and ordering tests](../tests/cases/fixed-memory-pairs.case) ·
 [Cache and build costs](PERFORMANCE.md#separate-buffer-and-count-arguments)
 
-Next, check a fixed block and an index supplied as separate arguments.
-All four profiles still accept `at(message, 8)` on an eight-byte block
-when `at(base, index)` returns `load8(add(base, index))`. Check width
-and alignment after substituting arguments at the same call. Preserve
-word wrap, raw addresses, conditional and dynamic access rules, and
-ordered device effects. Recheck callers after incremental edits.
+The compiler now checks indexed reads and writes across function calls.
+It substitutes arguments from one call into an address with an added or
+subtracted byte index. All four profiles reject `at(message, 8)` on an
+eight-byte block when `at(base, index)` returns `load8(add(base, index))`.
+On macOS, Linux and Gaut OS a changed read width or index rechecks
+the call, including when the intervening module came from the cache.
+[Indexed access tests](../tests/cases/fixed-memory-index.case) ·
+[Measurement](PERFORMANCE.md#indexed-block-accesses)
+
+Next, check indices scaled by a constant element size. All four profiles
+still accept `load64(add(base, mul(index, 8)))` with a 16-byte block and
+index two. The same gap applies to `shl(index, 3)`. Track the scale and
+constant displacement through forwarding, including cache replay. Test
+64-bit wrap, alignment, arbitrary strides and ordered device access.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

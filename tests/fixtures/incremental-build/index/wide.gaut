@@ -1,0 +1,2 @@
+fn value() { return 1; }
+fn read(index, address) { return load64(add(index, address)); }

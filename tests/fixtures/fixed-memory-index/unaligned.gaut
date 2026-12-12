@@ -1,0 +1,11 @@
+fn main() {
+  memory block 16;
+  let offset = sub(8, 4);
+  return put(offset, block);
+}
+
+fn put(index, base) {
+  let address = add(index, base);
+  store64(42, address);
+  return 0;
+}

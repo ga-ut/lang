@@ -1,0 +1,1 @@
+fn value(address, index) { return independent.read(index, address); }

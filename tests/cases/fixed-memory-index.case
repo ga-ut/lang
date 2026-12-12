@@ -1,0 +1,115 @@
+# Invalid requests only build images. Valid children exercise recovery.
+request	gaut-os	tests/fixtures/fixed-memory-index/past.gaut
+request	gaut-os	tests/fixtures/fixed-memory-index/unaligned.gaut
+request	test	tests/fixtures/fixed-memory-index/valid.gaut
+
+# Subtracting the index would move before the block.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return put(block, 1); }
+line	fn put(base, index) { store8(42, sub(base, index)); return 0; }
+end-source
+emit
+
+# The block belongs to the callee. Four bytes fit but are not aligned.
+begin	gaut-os
+source	app
+line	fn main() { return at(2); }
+line	fn at(index) { memory block 8; return load32(add(block, index)); }
+end-source
+emit
+
+# Both offsets change across modules. The store starts at byte eight.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return relay.put(add(block, 1), 2); }
+end-source
+source	relay
+line	fn put(base, index) { return leaf.write(add(index, 2), add(base, 3)); }
+end-source
+source	leaf
+line	fn write(offset, start) { store32(42, add(offset, start)); return 0; }
+end-source
+emit
+
+# An aligned address reaches a helper with only four bytes left.
+begin	gaut-os
+source	app
+line	fn main() { memory block 12; return at(block, 8); }
+line	fn at(base, index) { let address = add(base, index); return read(address); }
+line	fn read(address) { return load64(address); }
+end-source
+emit
+
+# An indexed transfer has a third argument for its count. The address
+# survives a branch join even when the two additions have reversed operands.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return send(block, 5, 4); }
+line	fn send(base, index, count) {
+line	  let p = add(base, index);
+line	  if count { p = add(index, base); }
+line	  return host.write(1, p, count);
+line	}
+end-source
+emit
+
+# The highest slot is a subtracted index, passed through another call.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return back(add(block, 8),
+repeat	254	0,
+line	9); }
+line	fn back(end,
+range	0	1	254	unused%,
+line	n) { return at(end, sub(0, n)); }
+line	fn at(base, displacement) { return load8(add(base, displacement)); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-index/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-index/uart.gaut
+artifact	uart
+kernel	uart
+console	abc
+expect	abbac!
+boot
+
+# Native diagnostics point to the call where both arguments become known.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-index/valid.gaut	-	valid.gaut
+stage	tests/fixtures/fixed-memory-index/past.gaut	-	past.gaut
+stage	tests/fixtures/fixed-memory-index/unaligned.gaut	-	unaligned.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	child	past.gaut	app
+expect	unaligned.gaut:4:10: module app: fixed-block access is misaligned for its width\n
+compile	macos	unaligned.gaut	app
