@@ -238,14 +238,15 @@ checks while omitting duplicate expression tracking, branch snapshots and
 loop scans. Median CPU for a full native compiler build fell 4.67% and a
 one-module edit fell 4.70%. [Build comparisons](PERFORMANCE.md#one-analysis-of-fixed-blocks)
 
-Next, measure AArch64 instruction selection for constant operands in the
-compiler and the two [native workloads](PERFORMANCE.md#native-execution-after-the-analysis-changes).
-Use immediate and shifted operands where their word semantics match.
-Test ordinary expressions, register spills, branches, calls and ordered
-device effects. Compare code size, instructions and observed times against
-the previous Gaut build, optimized C and Rust.
+The AArch64 emitter now uses immediate operands and keeps a literal shift
+with its input until the next operation consumes it. A fixed block's base
+needs one or two additions. The 8800-update test now fits the existing
+256 KiB image limit on every profile. The integer and inner hash loops use
+14 instructions each, down from 21 and 19.
+[Selection and measurements](PERFORMANCE.md#aarch64-constant-operands) ·
+[Execution and I/O tests](../tests/cases/constant-operands.case)
 
-The next memory check must relate a buffer and a separately supplied count at the same call.
+Next, relate a buffer and a separately supplied count at the same call.
 All four profiles still compile `send(message, 9)` for an eight-byte block
 when `send(base, count)` returns `host.write(1, base, count)`. Track the
 pair through unconditional forwarding and cached calls. Keep dynamic counts

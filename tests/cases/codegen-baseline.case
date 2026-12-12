@@ -36,3 +36,17 @@ kernel	metrics
 binary	1	memory
 metrics	memory
 boot
+
+kernel	resident
+request	test	tests/fixtures/codegen-baseline/shifted.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	linux	tests/fixtures/codegen-baseline/shifted.gaut
+artifact	shifted
+kernel	metrics
+binary	1	shifted
+metrics	shifted
+boot

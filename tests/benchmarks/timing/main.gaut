@@ -40,7 +40,7 @@ fn measure(trial, build, binary, input, expected) {
 
 fn main() {
   let argc = load64(host.startup());
-  if bitor(lt(argc, 5), lt(7, argc)) { drop io.fatal(text.args_error(), text.empty()); }
+  if bitor(lt(argc, 5), lt(8, argc)) { drop io.fatal(text.args_error(), text.empty()); }
   let count = sub(argc, 3);
   memory expected 9;
   let input = io.arg(add(count, 1));
@@ -53,6 +53,8 @@ fn main() {
   }
   let trials = 24;
   if eq(count, 2) { trials = 12; }
+  # Compare two Gaut builds, two C builds and Rust in four balanced cycles.
+  if eq(count, 5) { trials = 40; }
   let first = 0;
   let step = 1;
   let trial = 1;

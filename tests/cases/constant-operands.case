@@ -1,0 +1,104 @@
+# Build the same word checks for every profile. Run them on the host and at EL0.
+run-source	tests/fixtures/constant-operands/values.gaut
+request	linux	tests/fixtures/constant-operands/values.gaut
+artifact	linux
+request	macos	tests/fixtures/constant-operands/values.gaut
+artifact	macos
+request	gaut-os	tests/fixtures/constant-operands/values.gaut
+artifact	board
+request	test	tests/fixtures/constant-operands/values.gaut
+# Check bases immediately around a 4096-byte boundary and at the final word.
+begin	test
+source	pages
+line	fn main() {
+line	  memory start 4088;
+line	  memory before 8;
+line	  memory aligned 8;
+line	  memory after 8;
+line	  memory rest 913384;
+line	  memory last 8;
+line	  let failed = bitxor(sub(before, start), 4088);
+line	  failed = bitor(failed, bitxor(sub(aligned, start), 4096));
+line	  failed = bitor(failed, bitxor(sub(after, start), 4104));
+line	  failed = bitor(failed, bitxor(sub(last, start), 917496));
+line	  store64(42, last);
+line	  return bitor(failed, bitxor(load64(last), 42));
+line	}
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Direct device reads and writes interleave with a two-byte platform write.
+request	gaut-os	tests/fixtures/constant-operands/uart.gaut
+artifact	uart
+kernel	uart
+console	abcd
+expect	abbacd!
+boot
+
+# Each of ten modules expands the same word mixer 880 times. The former
+# eight instructions per update exceeded the 256 KiB image limit.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+line	a = a.gaut
+line	b = b.gaut
+line	c = c.gaut
+line	d = d.gaut
+line	e = e.gaut
+line	f = f.gaut
+line	g = g.gaut
+line	h = h.gaut
+line	i = i.gaut
+line	j = j.gaut
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn main() { return bitxor(j.mix(i.mix(h.mix(g.mix(f.mix(e.mix(d.mix(c.mix(b.mix(a.mix(0x9e3779b97f4a7c15)))))))))), 0x9e3779b9433a0a7e); }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn mix(x) {
+repeat	880	x=add(bitxor(x,shr(x,7)),4095);\n
+line	return x; }
+end-source	28184
+save-source	a.gaut
+save-source	b.gaut
+save-source	c.gaut
+save-source	d.gaut
+save-source	e.gaut
+save-source	f.gaut
+save-source	g.gaut
+save-source	h.gaut
+save-source	i.gaut
+save-source	j.gaut
+enter-release
+run-source	gaut.project
+compile	linux	gaut.project	mix.elf
+compile	macos	gaut.project	mix.macho
+compile	gaut-os	gaut.project	mix.img
+compile	child	gaut.project	mix.child
+flash	mix.flash
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored a\ngaut-os: ready\ngaut-os: stored b\ngaut-os: ready\n
+expect	gaut-os: stored c\ngaut-os: ready\ngaut-os: stored d\ngaut-os: ready\n
+expect	gaut-os: stored e\ngaut-os: ready\ngaut-os: stored f\ngaut-os: ready\n
+expect	gaut-os: stored g\ngaut-os: ready\ngaut-os: stored h\ngaut-os: ready\n
+expect	gaut-os: stored i\ngaut-os: ready\ngaut-os: stored j\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

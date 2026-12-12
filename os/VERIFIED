@@ -1,6 +1,32 @@
 Gaut verification
 2026-12-12
 
+AArch64 immediate and shifted operands (2026-12-12)
+
+All 45 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained ed309cc compiler built a
+transition compiler. The next two generations matched byte for byte
+and each matched the corresponding native freestanding build.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   8cae5c082ad8396618c827f560deddb9b24c0b95901d0de086ae6c7faeb9e856
+virt-net               131072   ff6e57fba1dd085d1f4993978784092e4a8f9739a67b1875bf698f4b63b2f6c1
+nvdla-vp/resident      131072   55b4a5758059b3c48858198e58f540e0e6f0d93aecb4296d39d397bd8d368ea1
+
+The five code generation fixtures matched their instruction and stack
+counts. For 2260 expressions over 64 inputs all 144640 words matched
+ed309cc and an independent reference. The guest checked operations
+across calls, spills, branches, page boundaries and the last arena word.
+PL011 input abcd produced abbacd! in order. The 11-module workload with
+8800 updates built on all profiles and passed on macOS, AArch64 Linux
+and Gaut OS. Linux reproduced the native compiler and virt-net image.
+
+On the NVDLA virtual platform the driver, service, application and
+self-build UART transcripts matched all 166, 13, 562 and 885 bytes
+respectively. A request succeeded after timeout. The application ran
+after the compiler rebuilt itself and produced 02 03 06 07. Guests
+requested shutdown, QEMU exited with status zero and no emulator remained.
+
 Single fixed-block analysis before emission (2026-12-12)
 
 All 44 cases, four release profiles and four dist checksums passed.

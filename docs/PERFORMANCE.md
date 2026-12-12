@@ -303,12 +303,84 @@ on hash. Both runs showed the same direction. The machine was busy, with
 one-minute load averages from 6.0 to 8.7. These measurements cover two
 workloads and include startup and I/O.
 
-Disassembly shows 21 instructions in Gaut's integer loop and 19 in the
-inner hash loop. Both C optimization levels used five and six respectively.
-Gaut loads the shift count, shifts and then applies XOR. Clang uses one
-shifted XOR. The hash loop also materializes its buffer base and constants
-on every iteration. Instruction counts alone cannot establish the cause
-of the timing differences.
+Before the constant-operand changes, Gaut's integer loop contained 21
+instructions and the inner hash loop contained 19. Both C optimization
+levels used five and six respectively. Gaut loaded the shift count,
+shifted and then applied XOR. Clang used one shifted XOR. The Gaut hash
+loop also materialized its buffer base and constants on every iteration.
+Instruction counts alone cannot establish the cause of timing differences.
+
+## AArch64 constant operands
+
+The emitter uses 12-bit unsigned immediates for the right operand of
+`add`, `sub`, `eq` and `lt`, including a field shifted by 12 bits.
+It splits fixed block addresses into the page displacement from the arena
+register and an optional byte displacement within the page. A literal
+shift uses the low six bits of the count. The existing operand record
+can hold one pending shift. An arithmetic, logical or compare instruction
+that supports this right operand can consume the shift directly. Other
+consumers materialize the shifted word, including when spilling before a
+call. Explicit loads and device effects still execute in source order.
+
+The [capacity case](../tests/cases/constant-operands.case) expands
+`x = add(bitxor(x, shr(x, 7)), 4095);` across ten modules. The old
+compiler emitted eight instructions per update and the revised compiler
+emits five. At 7900 updates the Linux image fell from 253952 to 159744
+bytes. At 8800 updates `ed309cc` failed on all four profiles. The same
+281979 source bytes now fit on all four without changing the 256 KiB
+limit. macOS, AArch64 Linux and a Gaut OS child produced the expected
+word `0x9e3779b9433a0a7e` from `0x9e3779b97f4a7c15`.
+
+### Code size and build time
+
+Both compilers built the same revised sources. The counts exclude
+padding and the 120-byte Linux ELF header. The NVDLA cell uses the child
+profile. The compiler board images use the freestanding profile.
+
+| Program | Instructions with `ed309cc` | Revised | Reduction |
+| --- | ---: | ---: | ---: |
+| Linux native compiler | 29263 | 27555 | 5.84% |
+| Gaut OS compiler | 32021 | 30251 | 5.53% |
+| virt-net compiler | 33888 | 32049 | 5.43% |
+| NVDLA resident compiler | 33772 | 31900 | 5.54% |
+| NVDLA cell | 357 | 326 | 8.68% |
+
+On December 12, 2026, an Apple M4 built the revised `gaut/native` for
+macOS. After warmup, 40 pairs alternated compiler order. Each result
+matched that compiler's clean reference. Median child CPU fell from
+14.614 to 14.233 ms for full builds and from 6.244 to 5.871 ms with all
+16 modules reused. Each compiler had its own cache.
+
+### Execution time
+
+On the same M4 running macOS 27.2.1, the [Gaut timer](../tests/benchmarks/timing/main.gaut)
+compared two Gaut builds, Apple Clang 21.0.0 at two optimization levels
+and rustc 1.87.0. Each value is the median child user plus system CPU
+time over 80 samples, including startup and I/O. All 800 timed processes
+exited successfully and returned the expected eight bytes.
+
+| Workload | Gaut `ed309cc` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 71.126 | 70.095 | 69.941 | 70.000 | 70.1575 |
+| Hash, ms | 33.179 | 32.3695 | 31.6905 | 31.735 | 31.987 |
+| Integer loop instructions | 21 | 14 | 5 | 5 | 5 |
+| Inner hash loop instructions | 19 | 14 | 6 | 6 | 7 |
+
+Median CPU fell 1.45% for integer and 2.44% for hash. Revised Gaut used
+less CPU than the previous build in 63 and 69 of the 80 paired rounds,
+respectively. Integer medians were within 0.23% of all three references.
+Hash used 2.14% more CPU than C `-O2`, 2.00% more than C `-O3` and 1.20%
+more than Rust. The hash gap to C `-O2` varied from 2.75% in the first
+series to 0.25% in the second. These figures describe two workloads on
+one machine. The one-minute load average was about 2.0 to 2.5.
+
+Use the [same sources, flags and inputs](#four-way-native-benchmark-with-rust).
+Also build the two Gaut workloads with the compiler from `ed309cc`.
+Pass five executable paths followed by the input and expected output paths.
+For the first series use the table order, integer then hash. For the second
+use C `-O3`, revised Gaut, Rust, previous Gaut and C `-O2`, hash then integer.
+Each invocation warms every program once. Across 40 rounds each program
+runs in each position eight times and precedes each other program 20 times.
 
 ## Native comparison with optimized C
 
@@ -337,9 +409,9 @@ Gaut compiler's programs took 4.22× and 2.52× the CPU time of C respectively.
 All 288 timed invocations across both comparisons produced the expected eight
 bytes and exited successfully.
 
-The integer inner loop has 21 instructions in Gaut and five in C at both
-optimization levels. For example, Clang folds a shift into the corresponding
-`eor` instruction. The hash inner loop has 19 instructions in Gaut and six in
+The integer inner loop had 21 instructions in that Gaut build and five in C
+at both optimization levels. Clang folded a shift into the corresponding
+`eor` instruction. The hash inner loop had 19 instructions in Gaut and six in
 C, with one input-byte load in each. The two C hash executables were identical
 byte for byte. Adding `-mcpu=native` to `-O3` also reproduced both measured
 `-O3` executables byte for byte. These timings describe the two scalar kernels
@@ -548,7 +620,12 @@ artifacts without charging unused adapter code.
 | constant | 4096 | 188 | 17 | 1 | 1 |
 | binary | 4096 | 212 | 23 | 1 | 1 |
 | call | 4096 | 236 | 29 | 2 | 2 |
-| memory | 4096 | 220 | 25 | 1 | 1 |
+| memory | 4096 | 204 | 21 | 1 | 1 |
+| shifted | 4096 | 236 | 29 | 1 | 1 |
+
+Constant operands removed four instructions from the two block addresses
+in `memory`. The `shifted` fixture combines a shifted addition and a
+subtraction by 4096. Its result is also checked in a Gaut OS child.
 
 The persistent workspace gate added two ordinary hosted `platform` stubs to
 every Linux-profile image. This deliberately moved each fixture by 88 used
