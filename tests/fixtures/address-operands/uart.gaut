@@ -1,0 +1,22 @@
+fn read(data, index) {
+  while bitand(load32(add(data, 24)), 16) {}
+  return bitand(load32(add(data, shl(index, 2))), 255);
+}
+
+fn echo_base(data) {
+  store32(read(data, 0), data);
+  return data;
+}
+
+fn echo_index(data) {
+  store32(sub(read(data, 0), 32), data);
+  return 0;
+}
+
+fn main() {
+  let data = 0x09000000;
+  store32(62, data);
+  # Echo b unchanged and c in uppercase before storing the first byte as A.
+  store32(sub(read(data, 0), 32), add(echo_base(data), shl(echo_index(data), 2)));
+  return 0;
+}

@@ -1,0 +1,16 @@
+fn probe(base, index) {
+  store64(40, add(base, 8));
+  store32(2, add(base, mul(index, 4)));
+  let end = add(base, 24);
+  store8(3, sub(end, 1));
+  # This page displacement fits ADD but exceeds the store offset.
+  store64(45, add(base, 0x12000));
+  let total = add(load64(add(base, shl(index, 3))), load32(add(4, base)));
+  total = add(total, load8(sub(end, 1)));
+  return bitxor(total, load64(add(base, 0x12000)));
+}
+
+fn main() {
+  memory block 73736;
+  return probe(block, 1);
+}

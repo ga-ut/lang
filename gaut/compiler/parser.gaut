@@ -1,6 +1,27 @@
-fn emit_callable(state, info, address, length, arguments) {
+# Only the final argument of a load or store is an address. Leave its
+# two operands in place until the enclosing access has also been checked.
+# The upper half of the parent's primitive field is cleared on each push.
+fn defer_address(state, frame, id) {
+  let deferred = 0;
+  if bitand(lt(sub(id, 16), 2), lt(add(state, 32768), frame)) {
+    let parent = sub(frame, 64);
+    let access = load8(add(parent, 16));
+    if lt(sub(access, 32), 6) {
+      if eq(add(load64(add(parent, 24)), 1), load64(add(parent, 32))) {
+        store32(id, add(parent, 20));
+        deferred = 1;
+      }
+    }
+  }
+  return deferred;
+}
+
+fn emit_callable(state, frame, arguments) {
+  let info = load64(add(frame, 16));
   let id = bitand(info, 255);
   if eq(info, 0) {
+    let address = load64(frame);
+    let length = load64(add(frame, 8));
     let unit = compiler.state_get(state, 176);
     let entry = symbols.function_resolve(state, address, length, unit);
     if bitand(eq(eq(compiler.state_get(state, 216), 1), 0), eq(entry, 0)) { drop compiler.fail(state); }
@@ -10,9 +31,11 @@ fn emit_callable(state, info, address, length, arguments) {
       drop symbols.call_add(state, address, length, unit, arguments, entry);
     }
   } else {
-    if lt(id, 32) { drop emitter.emit_arithmetic(state, id); }
+    if lt(id, 32) {
+      if eq(defer_address(state, frame, id), 0) { drop operands.emit_arithmetic(state, id); }
+    }
     else {
-      if lt(id, 64) { drop emitter.emit_access(state, id); }
+      if lt(id, 64) { drop operands.emit_access(state, id, shr(info, 32)); }
       else {
         drop emitter.emit_effect(state, id);
       }
@@ -395,7 +418,7 @@ fn parse_expression(state, locals, fact) {
 
             if eq(compiler.state_get(state, 32), 4) {
               drop compiler.check_arity(state, address, length, arity, 0);
-              drop emit_callable(state, info, address, length, 0);
+              drop emit_callable(state, frame, 0);
               result_outputs = outputs;
               drop expression_pop(state);
               drop lexer.next_token(state);
@@ -416,7 +439,7 @@ fn parse_expression(state, locals, fact) {
             } else {
               if eq(load64(add(entry, 16)), 2) {
                 if analysis { store64(load32(add(entry, 28)), fact); }
-                drop emitter.emit_memory_base(state, load32(add(entry, 24)));
+                drop operands.emit_memory_base(state, load32(add(entry, 24)));
               } else {
                 drop compiler.fail(state);
               }
@@ -464,13 +487,12 @@ fn parse_expression(state, locals, fact) {
             need_value = 1;
           } else {
             if eq(compiler.state_get(state, 32), 4) {
-              info = load64(add(frame, 16));
               address = load64(frame);
               length = load64(add(frame, 8));
               drop compiler.check_arity(state, address, length, load64(add(frame, 32)), arguments);
               if analysis { drop finish_fact(state, frame, fact); }
               result_outputs = load64(add(frame, 40));
-              drop emit_callable(state, info, address, length, arguments);
+              drop emit_callable(state, frame, arguments);
               drop expression_pop(state);
               drop lexer.next_token(state);
               need_value = 0;

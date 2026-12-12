@@ -3,6 +3,7 @@ compiler = ../../../gaut/compiler/compiler.gaut
 emitter = ../../../gaut/compiler/emitter.gaut
 incremental = ../../../gaut/compiler/incremental.gaut
 lexer = ../../../gaut/compiler/lexer.gaut
+operands = ../../../gaut/compiler/operands.gaut
 parser = ../../../gaut/compiler/parser.gaut
 original = ../../../gaut/compiler/request.gaut
 request = observe.gaut

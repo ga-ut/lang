@@ -393,9 +393,11 @@ compiler can now wait for delayed serial input through `WFI` without consuming
 a host CPU core. A rejected Gaut source emits the canonical compiler diagnostic
 and returns to `ready` without rebooting. Named sources, replacement order, and
 the compiler workspace survive clean shutdown through the profile-supplied CFI
-adapter. The emitter now retains one pending expression value in an existing
-register and uses the previous evaluation stack only when that bounded contract
-is insufficient. The compiler now assigns fixed local ranges from its acyclic
+adapter. The emitter can keep six expression operands in registers and
+spills live values at calls and on overflow. A load or store can use an
+[immediate or indexed address](docs/PERFORMANCE.md#aarch64-memory-operands)
+while preserving the order of explicit device accesses.
+The compiler assigns fixed local ranges from its acyclic
 call graph, so non-overlapping functions reuse storage without runtime work. The
 bounded catalog now keeps source payloads out of resident RAM and supports the
 full 64-unit request inventory. Full validation now precedes reachable-only

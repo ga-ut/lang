@@ -271,13 +271,24 @@ preserve arbitrary word strides, displacements and wrapping arithmetic.
 [Scaled access tests](../tests/cases/fixed-memory-scale.case) ·
 [Build cost and limits](PERFORMANCE.md#scaled-indices-and-byte-counts)
 
-Next, measure AArch64 address selection. A read through
-`load64(add(base, shl(index, 3)))` still emits an addition followed by a
-load. A store to `add(base, 8)` uses a separate addition as well. Select
-offset addressing where the access width and word semantics permit it.
-Preserve evaluation order through calls, spills, branches and device
-accesses. Compare instruction counts, actual image sizes and timing on
-the compiler, integer and hash workloads, including optimized C and Rust.
+The AArch64 backend now uses offset addressing for reads and writes.
+`load64(add(base, shl(index, 3)))` can use one indexed load. A store to
+`add(base, 8)` can encode the displacement in the store. The address
+fixture fell from 77 instructions to 68 and the Gaut OS compiler image
+fell from 135168 bytes to 131072. All four profiles now fit 7680
+read-modify-write operations across 17 modules within the same output
+limit. The PL011 test consumes three bytes while evaluating the
+value, base and index of one store.
+[Address tests](../tests/cases/address-operands.case) ·
+[Sizes and timing](PERFORMANCE.md#aarch64-memory-operands)
+
+Next, measure conditional branches. Both integer and hash loops still
+materialize a comparison as a word with `CSET` before `CBZ`. Select a
+direct conditional branch when the comparison is consumed only by an
+`if` or `while`. Preserve full word results in every other context.
+Check both branch directions, unsigned extremes, nested blocks, cached
+call displacements and device ordering. Compare instruction counts,
+image sizes and CPU time with the same Gaut, C and Rust controls.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

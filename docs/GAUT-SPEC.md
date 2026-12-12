@@ -582,11 +582,14 @@ There is no second source-to-instruction route. Compiler, kernel, and user
 programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
 
-The reference parser passes primitive IDs and control-flow operations to
-`gaut/compiler/emitter.gaut`. This Gaut module selects AArch64 instructions
-for arithmetic, memory access, calls, branches and returns. It also lowers
-platform effects according to the build profile. The build request module
-writes the ELF or Mach-O header once it knows the final image size.
+The reference parser passes arithmetic and memory primitive IDs to
+`gaut/compiler/operands.gaut`. It can defer the final address addition
+or subtraction until the enclosing load or store has been checked.
+The access still occurs at its original position and width. The selector
+uses the existing operand registers and instruction writer in
+`gaut/compiler/emitter.gaut`, which also lowers calls, branches, returns
+and platform effects. The build request module writes the ELF or Mach-O
+header once it knows the final image size.
 
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every

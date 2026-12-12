@@ -1,0 +1,194 @@
+fn emit_memory_base(state, offset) {
+  let target = emitter.remember(state, 3, 0);
+  # The fixed arena fits in a page count plus a byte displacement.
+  let low = bitand(offset, 4095);
+  let pages = add(0x10000, sub(offset, low));
+  drop emitter.emit_word(state, bitor(immediate(0x91000260, pages), target));
+  if low {
+    drop emitter.emit_word(state, bitor(immediate(0x91000000, low), bitor(shl(target, 5), target)));
+  }
+  return 0;
+}
+
+# ADD, SUB and CMP accept a 12-bit field, optionally shifted by twelve.
+fn immediate(opcode, value) {
+  let result = 0;
+  if lt(value, 4096) { result = bitor(opcode, shl(value, 10)); }
+  else {
+    if bitand(lt(value, 0x1000000), eq(bitand(value, 4095), 0)) {
+      result = bitor(bitor(opcode, 0x400000), shr(value, 2));
+    }
+  }
+  return result;
+}
+
+fn emit_arithmetic(state, id) {
+  let opcode = 0;
+  if eq(id, 16) { opcode = 0x8b000000; }
+  if eq(id, 17) { opcode = 0xcb000000; }
+  if eq(id, 18) { opcode = 0x9b007c00; }
+  if eq(id, 19) { opcode = 0x8a000000; }
+  if eq(id, 20) { opcode = 0xaa000000; }
+  if eq(id, 21) { opcode = 0xca000000; }
+  if eq(id, 22) { opcode = 0x9ac02000; }
+  if eq(id, 23) { opcode = 0x9ac02400; }
+  if eq(id, 24) { opcode = 0x9a9f17e0; }
+  if eq(id, 25) { opcode = 0x9a9f27e0; }
+  if eq(opcode, 0) { drop compiler.fail(state); }
+  let comparison = lt(23, id);
+  let shifting = bitor(eq(id, 22), eq(id, 23));
+  let instruction = opcode;
+  if comparison { instruction = 0xeb00001f; }
+  let count = compiler.state_get(state, 200);
+  let direct = 0;
+  let deferred = 0;
+  if count {
+    let top = add(add(state, 288), mul(sub(count, 1), 16));
+    if eq(load64(top), 1) {
+      let value = load64(add(top, 8));
+      if eq(id, 16) { direct = immediate(0x91000000, value); }
+      if eq(id, 17) { direct = immediate(0xd1000000, value); }
+      if comparison { direct = immediate(0xf100001f, value); }
+      # Word multiplication by a single set bit is a left shift, even
+      # when the product wraps. Keep it available to an enclosing access.
+      if bitand(eq(id, 18), lt(0, value)) {
+        if eq(bitand(value, sub(value, 1)), 0) {
+          let factor = value;
+          value = 0;
+          while lt(1, factor) { factor = shr(factor, 1); value = add(value, 1); }
+          shifting = 1;
+        }
+      }
+      if bitand(lt(1, count), shifting) {
+        # Keep one shift on the preceding operand. A nested shift or a
+        # spilled left operand uses the ordinary register form instead.
+        let pending = add(sub(top, 16), 4);
+        if eq(load32(pending), 0) {
+          store32(bitor(shl(eq(id, 23), 22), shl(bitand(value, 63), 10)), pending);
+          deferred = 1;
+        }
+      }
+    }
+    if bitor(lt(0, direct), deferred) {
+      drop compiler.state_set(state, 200, sub(count, 1));
+    } else {
+      # Multiply and variable shifts do not accept a shifted operand.
+      if eq(bitor(shifting, eq(id, 18)), 0) {
+        instruction = bitor(instruction, load32(add(top, 4)));
+        store32(0, add(top, 4));
+      }
+    }
+  }
+  if eq(deferred, 0) {
+    if direct { instruction = direct; }
+    else { instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 16)); }
+    instruction = bitor(instruction, shl(emitter.take_operand(state, 0, 1), 5));
+    let target = emitter.remember(state, 3, 0);
+    if comparison { drop emitter.emit_word(state, instruction); instruction = opcode; }
+    drop emitter.emit_word(state, bitor(instruction, target));
+  }
+  return 0;
+}
+
+# Prefer a 12-bit unsigned element offset. LDUR and STUR also accept a
+# signed nine-bit byte offset, independent of the element width.
+fn displacement(opcode, value) {
+  let scale = shr(opcode, 30);
+  let elements = shr(value, scale);
+  let instruction = 0;
+  if bitand(lt(elements, 4096), eq(shl(elements, scale), value)) {
+    instruction = bitor(opcode, shl(elements, 10));
+  } else {
+    if lt(add(value, 256), 512) {
+      instruction = bitor(bitxor(opcode, 0x01000000), shl(bitand(value, 511), 12));
+    }
+  }
+  return instruction;
+}
+
+# An index may be unshifted or scaled by the element width. Exchange
+# register fields only, never evaluation of the two source expressions.
+# Reserve x0 for the store value even when all three words have spilled.
+fn register_address(state, opcode, top, count) {
+  let scale = shl(shr(opcode, 30), 10);
+  let shift = 0;
+  let swap = 0;
+  if count { shift = load32(add(top, 4)); }
+  if bitand(lt(1, count), bitand(eq(shift, 0), lt(0, scale))) {
+    if eq(load32(add(sub(top, 16), 4)), scale) { swap = 1; shift = scale; }
+  }
+  let instruction = 0;
+  if bitor(eq(shift, 0), eq(shift, scale)) {
+    instruction = bitxor(opcode, 0x01206800);
+    if shift {
+      store32(0, add(sub(top, mul(swap, 16)), 4));
+      instruction = bitor(instruction, 0x1000);
+    }
+    let right = emitter.take_operand(state, 2, 1);
+    let left = emitter.take_operand(state, 1, 1);
+    if swap {
+      instruction = bitor(instruction, bitor(shl(left, 16), shl(right, 5)));
+    } else {
+      instruction = bitor(instruction, bitor(shl(right, 16), shl(left, 5)));
+    }
+  }
+  return instruction;
+}
+
+# Consume both terms or leave them intact for ordinary arithmetic.
+fn offset_address(state, opcode, operation) {
+  let count = compiler.state_get(state, 200);
+  let top = sub(add(add(state, 288), mul(count, 16)), 16);
+  let instruction = 0;
+  let indexed = eq(operation, 16);
+  if count {
+    if eq(load64(top), 1) {
+      let offset = load64(add(top, 8));
+      if eq(operation, 17) { offset = sub(0, offset); }
+      instruction = displacement(opcode, offset);
+      if instruction {
+        drop compiler.state_set(state, 200, sub(count, 1));
+        instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 5));
+      } else {
+        # A page offset may fit ADD while materializing it for a
+        # register offset would require multiple move instructions.
+        if immediate(0x91000000, offset) { indexed = 0; }
+      }
+    }
+  }
+  if bitand(indexed, eq(instruction, 0)) {
+    if lt(1, count) {
+      let left = sub(top, 16);
+      if eq(load64(left), 1) {
+        instruction = displacement(opcode, load64(add(left, 8)));
+        if instruction {
+          instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 5));
+          drop compiler.state_set(state, 200, sub(count, 2));
+        }
+      }
+    }
+    if eq(instruction, 0) { instruction = register_address(state, opcode, top, count); }
+  }
+  return instruction;
+}
+
+fn emit_access(state, id, operation) {
+  let opcode = 0;
+  if eq(id, 32) { opcode = 0x39400000; }
+  if eq(id, 33) { opcode = 0xb9400000; }
+  if eq(id, 34) { opcode = 0xf9400000; }
+  if eq(id, 35) { opcode = 0x39000000; }
+  if eq(id, 36) { opcode = 0xb9000000; }
+  if eq(id, 37) { opcode = 0xf9000000; }
+  if eq(opcode, 0) { drop compiler.fail(state); }
+  let instruction = 0;
+  if operation { instruction = offset_address(state, opcode, operation); }
+  if eq(instruction, 0) {
+    if operation { drop emit_arithmetic(state, operation); }
+    instruction = bitor(opcode, shl(emitter.take_operand(state, lt(34, id), 1), 5));
+  }
+  let data = 0;
+  if lt(id, 35) { data = emitter.remember(state, 3, 0); }
+  else { data = emitter.take_operand(state, 0, 1); }
+  return emitter.emit_word(state, bitor(instruction, data));
+}

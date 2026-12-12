@@ -472,6 +472,96 @@ requires explicit validation.
 [Regression cases](../tests/cases/fixed-memory-scale.case) ·
 [Cache format](HOST-TOOLS.md#incremental-builds)
 
+## AArch64 memory operands
+
+The [address fixture](../tests/fixtures/codegen-baseline/address.gaut)
+exercises the same memory primitives as the compiler, OS and device
+drivers. A read of `load64(add(base, shl(index, 3)))` now lowers to
+`ldr x10, [x1, x2, lsl #3]` once the inputs are in registers. The
+previous compiler added the shifted index to the base in a separate
+instruction. A multiplication by a literal power of two on the right
+can supply the same shift under 64-bit wrapping arithmetic.
+
+The [selector](../gaut/compiler/operands.gaut) accepts an unsigned
+offset of up to 4095 elements, a signed byte displacement from −256
+through 255, or a register with either no shift or the element-size
+shift. It preserves the page addition for large offsets such as
+`0x12000`. The parser defers only the last arithmetic operation on the
+address. Explicit loads, calls and platform effects retain their
+positions. The [ordering test](../tests/fixtures/address-operands/uart.gaut)
+reads `abc` from PL011 while computing the value, base and index of a
+store. It must write exactly `>bCA`.
+
+### Generated code
+
+Both `c506131` and the revised compiler built the same revised sources.
+The instruction counts exclude padding and the 120-byte header on
+Linux. File sizes include padding. The first two rows use Linux ELF,
+the next three use freestanding images, and the NVDLA cell uses the
+child profile.
+
+| Program | Instructions before → after | File bytes before → after |
+| --- | ---: | ---: |
+| Linux native compiler | 30651 → 29663 | 122880 → 118784 |
+| Linux hosted compiler | 27722 → 26844 | 114688 → 110592 |
+| Gaut OS compiler | 33347 → 32313 | 135168 → 131072 |
+| virt-net compiler | 35145 → 34071 | 143360 → 139264 |
+| NVDLA resident compiler | 34996 → 33883 | 143360 → 139264 |
+| NVDLA cell | 326 → 315 | 4096 → 4096 |
+| Linux address fixture | 77 → 68 | 4096 → 4096 |
+
+The retained `c506131` compiler originally produced a 139264-byte
+image for each optional board from its own sources. The two revised
+board images also occupy 139264 bytes. The one-page savings in the
+table measure instruction selection on identical source.
+
+The [capacity check](../tests/cases/address-operands.case) calls 16
+modules from one entry module. Each call updates the same 64-bit word
+within its own block 480 times and checks the final value. With 390
+updates per module the Linux file shrank from 225280 to 176128 bytes.
+With 480 updates, `c506131` rejected the 378499 bytes of Gaut source
+on every profile. The revised compiler accepted all 7680 updates
+under the existing 256 KiB output limit. The resulting files occupy
+234065 bytes on macOS, 217088 bytes for Linux and the freestanding
+board, and 212992 bytes for the child.
+
+### Build and execution time
+
+On December 12, 2026 an Apple M4 running macOS 27.2.1 built the revised
+`gaut/native` with both compilers. In each mode 40 timed pairs alternated
+compiler order after warmup. Each file matched its compiler's clean
+reference. All warm builds reused all 17 modules in separate caches.
+Median child CPU time for a full build fell from 16.126 to 16.027 ms
+(−0.61%, lower in 31 of 40 pairs). Warm incremental builds went from
+6.6975 to 6.7095 ms (+0.18%, lower in 22 pairs).
+
+On the same machine, the [five-program timing procedure](#execution-time)
+used `c506131` as the previous Gaut compiler and the same
+[reference inputs, sources and flags](#four-way-native-benchmark-with-rust).
+The controls used Apple Clang 21.0.0 and rustc 1.87.0. All 800 timed
+processes returned the expected eight bytes and exited zero. Each time
+below is the median of 80 child CPU samples including startup and I/O.
+No emulator ran during measurement.
+
+| Workload | Gaut `c506131` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 75.426 | 75.406 | 74.9865 | 74.8485 | 75.3145 |
+| Hash, ms | 34.3855 | 34.3455 | 34.207 | 34.1895 | 34.4835 |
+| Integer loop instructions | 14 | 14 | 5 | 5 | 5 |
+| Inner hash loop instructions | 14 | 13 | 6 | 6 | 7 |
+
+The two Gaut integer executables were byte-identical. Their 0.03%
+difference measures run variation. In the hash loop an indexed byte
+load replaced an addition and a load. Median CPU fell 0.12% and the
+new build used less CPU in 48 of 80 pairs. The first series measured
+a 0.11% increase and the second a 0.31% decrease. The smaller loop
+did not yield a consistent timing improvement.
+
+Both Clang levels emitted identical hot loops for each workload.
+Revised Gaut used 0.56% and 0.74% more CPU than the two C medians for
+integer, and 0.40% and 0.46% more for hash. Relative to Rust the changes
+were +0.12% and −0.40%. These small differences describe this run only.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
@@ -692,7 +782,7 @@ varied with host timing. [Regression case](../tests/cases/loop-registers.case) �
 
 ## Deterministic code-generation baseline
 
-`tests/cases/codegen-baseline.case` builds four small programs with the selected Gaut OS
+`tests/cases/codegen-baseline.case` builds six small programs with the selected Gaut OS
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
@@ -712,10 +802,13 @@ artifacts without charging unused adapter code.
 | call | 4096 | 236 | 29 | 2 | 2 |
 | memory | 4096 | 204 | 21 | 1 | 1 |
 | shifted | 4096 | 236 | 29 | 1 | 1 |
+| address | 4096 | 392 | 68 | 3 | 3 |
 
 Constant operands removed four instructions from the two block addresses
 in `memory`. The `shifted` fixture combines a shifted addition and a
 subtraction by 4096. Its result is also checked in a Gaut OS child.
+The `address` fixture checks scaled, signed and indexed accesses and
+an offset of 73728 bytes that still needs the original page addition.
 
 The persistent workspace gate added two ordinary hosted `platform` stubs to
 every Linux-profile image. This deliberately moved each fixture by 88 used

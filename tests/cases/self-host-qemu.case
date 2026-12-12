@@ -7,6 +7,7 @@ expect	gaut-os: stored compiler\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
 expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n
+expect	gaut-os: stored operands\ngaut-os: ready\n
 expect	gaut-os: stored parser\ngaut-os: ready\n
 expect	gaut-os: stored request\ngaut-os: ready\n
 expect	gaut-os: stored resident\ngaut-os: ready\n
@@ -23,6 +24,7 @@ expect	gaut-os: stored compiler\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
 expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n
+expect	gaut-os: stored operands\ngaut-os: ready\n
 expect	gaut-os: stored parser\ngaut-os: ready\n
 expect	gaut-os: stored request\ngaut-os: ready\n
 expect	gaut-os: stored resident\ngaut-os: ready\n

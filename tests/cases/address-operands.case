@@ -1,0 +1,95 @@
+# Compile the same accesses for all profiles and run them on the host and at EL0.
+run-source	tests/fixtures/address-operands/values.gaut
+request	linux	tests/fixtures/address-operands/values.gaut
+artifact	linux
+request	macos	tests/fixtures/address-operands/values.gaut
+artifact	macos
+request	gaut-os	tests/fixtures/address-operands/values.gaut
+artifact	board
+request	test	tests/fixtures/address-operands/values.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Three PL011 reads supply the value, base and index in that order.
+request	gaut-os	tests/fixtures/address-operands/uart.gaut
+artifact	uart
+kernel	uart
+console	abc
+expect	>bCA
+boot
+
+# The previous address sequence exceeded the 256 KiB code limit.
+# Each of 16 functions must perform 480 ordered read-modify-writes.
+kernel	resident
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+range	0	1	16	m% = m%.gaut\n
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn main() { let failed = 0;
+range	0	1	16	failed = bitor(failed, m%.check());\n
+line	return failed; }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn check() { memory data 16; store64(0, add(data,8));
+repeat	480	store64(add(load64(add(data,8)),1),add(data,8));\n
+line	return bitxor(load64(add(data,8)), 480); }
+end-source	23617
+save-source	m0.gaut
+save-source	m1.gaut
+save-source	m2.gaut
+save-source	m3.gaut
+save-source	m4.gaut
+save-source	m5.gaut
+save-source	m6.gaut
+save-source	m7.gaut
+save-source	m8.gaut
+save-source	m9.gaut
+save-source	m10.gaut
+save-source	m11.gaut
+save-source	m12.gaut
+save-source	m13.gaut
+save-source	m14.gaut
+save-source	m15.gaut
+enter-release
+run-source	gaut.project
+compile	macos	gaut.project	count.macho
+compile	linux	gaut.project	count.elf
+compile	gaut-os	gaut.project	count.img
+compile	child	gaut.project	count.child
+flash	count.flash
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored m0\ngaut-os: ready\n
+expect	gaut-os: stored m1\ngaut-os: ready\n
+expect	gaut-os: stored m2\ngaut-os: ready\n
+expect	gaut-os: stored m3\ngaut-os: ready\n
+expect	gaut-os: stored m4\ngaut-os: ready\n
+expect	gaut-os: stored m5\ngaut-os: ready\n
+expect	gaut-os: stored m6\ngaut-os: ready\n
+expect	gaut-os: stored m7\ngaut-os: ready\n
+expect	gaut-os: stored m8\ngaut-os: ready\n
+expect	gaut-os: stored m9\ngaut-os: ready\n
+expect	gaut-os: stored m10\ngaut-os: ready\n
+expect	gaut-os: stored m11\ngaut-os: ready\n
+expect	gaut-os: stored m12\ngaut-os: ready\n
+expect	gaut-os: stored m13\ngaut-os: ready\n
+expect	gaut-os: stored m14\ngaut-os: ready\n
+expect	gaut-os: stored m15\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

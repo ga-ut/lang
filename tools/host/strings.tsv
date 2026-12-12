@@ -100,7 +100,7 @@ case_cmd	case
 idle_error	serial wait exceeded its CPU or shutdown bound
 idle_record	Idle QEMU CPU in centiseconds over two seconds: 	Significant space
 compiler_dir	gaut/compiler
-compiler_layout	compiler\nemitter\nincremental\nlexer\nparser\nrequest\nresident\nshell\nspan\nstorage\nsymbols\nplatform\ndevices\ncell\nverification\n
+compiler_layout	compiler\nemitter\nincremental\nlexer\noperands\nparser\nrequest\nresident\nshell\nspan\nstorage\nsymbols\nplatform\ndevices\ncell\nverification\n
 work_test	workspace-test
 work_fixed	workspace-fixed-point
 unit_path	app.gaut

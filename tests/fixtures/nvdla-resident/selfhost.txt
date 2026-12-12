@@ -7,6 +7,8 @@ gaut-os: stored incremental
 gaut-os: ready
 gaut-os: stored lexer
 gaut-os: ready
+gaut-os: stored operands
+gaut-os: ready
 gaut-os: stored parser
 gaut-os: ready
 gaut-os: stored request

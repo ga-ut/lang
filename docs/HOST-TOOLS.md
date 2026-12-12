@@ -124,7 +124,7 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 6 cache stores each module's function records at a file-relative
+The version 7 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
@@ -157,7 +157,9 @@ The compiler checks both records before restoring that pair. It reconstructs
 the requirements using the current callees before emitting any module.
 Changing one argument or one offset can change the verdict without changing
 the callee's signature or machine-code size. Caches through version 5
-lack stride information and trigger a cold build.
+lack stride information. Version 6 uses the previous AArch64 address
+selection rules. The first build with either format regenerates the
+machine code and its layout from source.
 
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing

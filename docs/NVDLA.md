@@ -155,6 +155,9 @@ verification tools. All guest code, including the CPU oracle, is Gaut.
 One 32-request run under user-mode translation emitted every expected byte
 but failed during simulator exit. The same workload completed with exit
 status zero on a full x86-64 Linux guest running the official simulator.
+During the AArch64 address-selection tests a service run in a full
+guest also exited with status 139 after emitting the expected reply.
+Two subsequent boots with the same images passed all four scenarios.
 The acceptance includes both the UART comparison and the simulator status.
 [Recorded build and execution results](../os/VERIFIED)
 
@@ -189,7 +192,7 @@ device-access faults and a successful ordinary counter request.
 [CPU comparison in the app](../tests/fixtures/nvdla-resident/boundary/app.gaut)
 
 For the compiler fixed point, give a fresh boot the following input. The
-first request stream stores all 20 modules and selects them in manifest
+first request stream stores all 21 modules and selects them in manifest
 order. The 24-byte second request selects the same catalog in storage
 order. The generated compiler builds and compares the next image inside
 Gaut OS. It then compiles and runs the accelerator app.

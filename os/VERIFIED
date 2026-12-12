@@ -1,6 +1,47 @@
 Gaut verification
 2026-12-12
 
+AArch64 memory operands (2026-12-12)
+
+All 49 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained c506131 compiler built a
+transition compiler for each board. The two generations after that
+transition matched each other and the native freestanding build byte
+for byte. The default directory and project builds also matched.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   0e638e028a8421d6351518725b11b76d171e8b24822c06def2eed75773038858
+virt-net               139264   20f4a3891b1461fa0f4058ea24d79e298044c67370d72fb7582f6fb132ac0d3b
+nvdla-vp/resident      139264   70b35f0ed483b50bc01345457f72ee09df2b7ed0a5e66536fa67ab1b144edc76
+
+Networkless AArch64 Linux under HVF and TCG reproduced its native
+compiler twice, the hosted ELF and the three board images. After
+4096 indexed updates all 33040 bytes matched the independent model
+on Linux and macOS. Version 6 caches forced a rebuild on all four
+profiles. Version 7 reused the unchanged modules. A rejected edit
+preserved both the last successful image and the cache.
+
+The macOS comparison executed 134 programs with both compilers.
+The 992000 output words and 5113856 final memory bytes matched an
+independent model. Another 270 diagnostic checks agreed on 96 valid
+and 174 rejected builds. The address fixture dropped from 77 to 68
+instructions. The PL011 order test read abc and wrote exactly >bCA.
+
+The expanded address case passed twice. Its 17 modules performed 7680
+word updates and checked all 16 final values on macOS, AArch64 Linux
+and a Gaut OS child. The standalone board image also booted and shut
+down. Linux builds under HVF and TCG matched the 217088-byte ELF from
+macOS. The c506131 compiler rejected this source on all four profiles.
+
+On the first NVDLA virtual platform boot the service emitted its 13
+expected bytes but the simulator exited with status 139. That run
+failed. Two subsequent boots with the same images passed driver,
+service, application and 21-module self-host tests. Each simulator
+returned zero and UART matched all 166, 13, 562 and 925 bytes,
+respectively. The cause of the first exit remains unresolved.
+The QEMU guests requested shutdown, the emulators returned zero
+and no Gaut QEMU process remained.
+
 Scaled indices and byte counts (2026-12-12)
 
 All 48 cases, four release profiles and four dist checksums passed.
