@@ -431,12 +431,13 @@ fn require_span(state, head, slot, start, size, mask) {
     # Offsets wrap as words. Only compare distances that could fit in a
     # fixed block, so e.g. -8 and 0 describe neighbouring words.
     let distance = sub(start, prior);
-    if lt(distance, 917504) {
+    # An empty transfer can start exactly one full arena past the base.
+    if lt(distance, 917505) {
       start = prior;
       size = add(distance, size);
     } else {
       distance = sub(prior, start);
-      if lt(distance, 917504) { bytes = add(distance, bytes); }
+      if lt(distance, 917505) { bytes = add(distance, bytes); }
       else { bytes = 917505; }
     }
     if lt(size, bytes) { size = bytes; }
@@ -459,11 +460,13 @@ fn check_argument(state, functions, head, event, unit) {
   let kind = load32(add(event, 24));
   let offset = load64(add(event, 32));
   if eq(length, 0) {
-    # A byte permits every base, a four-byte word permits 0 and 4,
-    # and an eight-byte word permits only 0 before adding the offset.
+    # Only word primitives require alignment. A byte transfer of the
+    # same size permits every base.
     let bases = 255;
-    if eq(kind, 4) { bases = 17; }
-    if eq(kind, 8) { bases = 1; }
+    if eq(load32(add(event, 28)), 0) {
+      if eq(kind, 4) { bases = 17; }
+      if eq(kind, 8) { bases = 1; }
+    }
     drop require_span(state, head, slot, offset, kind, allowed_bases(bases, offset));
   } else {
     let name = add(load64(add(unit, 16)), load32(add(event, 12)));

@@ -1,0 +1,4 @@
+fn main() {
+  memory message 8;
+  return host.write(1, add(message, 8), 1);
+}

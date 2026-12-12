@@ -1,0 +1,19 @@
+fn suffix(end) {
+  return host.write(1, sub(end, 3), 3);
+}
+
+fn main() {
+  memory message 8;
+  let end = add(message, 8);
+  store8(65, sub(end, 3));
+  store8(66, sub(end, 2));
+  store8(67, sub(end, 1));
+  let failed = host.write(1, end, 0);
+  failed = bitor(failed, bitxor(suffix(end), 3));
+  store8(33, sub(end, 1));
+  store8(1, message);
+  failed = bitor(failed, bitxor(host.write(1, sub(end, 1), load8(message)), 1));
+  # A raw address inside the child's own data arena.
+  store8(10, 0x47e10080);
+  return bitor(failed, bitxor(host.write(1, 0x47e10080, 1), 1));
+}

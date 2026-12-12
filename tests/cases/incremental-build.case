@@ -14,6 +14,9 @@ stage	tests/fixtures/incremental-build/access/view.gaut	-	caller.gaut
 stage	tests/fixtures/incremental-build/access/past.gaut	-	past.gaut
 stage	tests/fixtures/incremental-build/access/seed.gaut	-	reader.gaut
 stage	tests/fixtures/incremental-build/access/outside.gaut	-	outside.gaut
+stage	tests/fixtures/incremental-build/io/view.gaut	-	message.gaut
+stage	tests/fixtures/incremental-build/io/seed.gaut	-	writer.gaut
+stage	tests/fixtures/incremental-build/io/outside.gaut	-	overrun.gaut
 begin	test
 source	fixture
 line	fn value() { return 7; }
@@ -222,3 +225,51 @@ shutdown
 expect	gaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
 expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
 export	calls.img
+
+# Four bytes of I/O at offset three must stay byte-aligned after cache replay.
+stage	message.gaut	-	view.gaut
+stage	writer.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	send
+same	clean	send
+stage	send.gaut-cache	-	message.cache
+stage	overrun.gaut	-	seed.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	send
+same	message.cache	send.gaut-cache
+same	clean	send
+stage	writer.gaut	-	seed.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	send
+same	clean	send
+expect	Gaut5\n
+execute	./send
+
+# Carry the byte count through flash, reject an edited caller, then restore it.
+request	gaut-os	gaut.project
+artifact	send.img
+flash	send.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	send.img
+stage	past.gaut	-	view.gaut
+# Send the manifest to retain the original diagnostic path.
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	message.gaut	-	view.gaut
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	send.img

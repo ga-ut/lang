@@ -228,6 +228,28 @@ NVDLA application matched for the child profile. The compiler emits no
 runtime instructions for this check. [Rules](GAUT-SPEC.md#8-canonical-memory-primitives)
 · [Incremental regression](../tests/cases/incremental-build.case)
 
+## Byte counts for host I/O
+
+On 2026-12-12 the same M4 procedure compared `e67bb23` with the compiler
+checking constant byte counts. Both built the same updated `gaut/native`
+sources for macOS. Each mode alternated the order of 20 pairs after warmup.
+
+| Mode | Previous median (range), ms | New median (range), ms |
+| --- | ---: | ---: |
+| Full | 14.969 (14.728–15.503) | 15.025 (14.804–15.867) |
+| Warm incremental | 6.118 (5.993–6.519) | 6.115 (6.026–6.649) |
+
+Both changes were under 0.4% with overlapping ranges. One more 32-byte
+access record brought the cache from 504808 to 504840 bytes. The parser
+keeps the preceding operand in the existing expression frame. Byte counts
+use the same access table as loads and stores. Counts exceeding the entire
+917504-byte arena share one impossible width before conversion to 32 bits.
+
+The 19 outputs above and seven more I/O outputs were identical to the
+previous compiler's output. These include all four profiles for writes and
+all three profiles supporting reads. The [serial test](../tests/cases/fixed-memory-io.case)
+checks device order and distinguishes raw and framed zero-byte reads.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

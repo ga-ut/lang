@@ -279,8 +279,17 @@ An access or forwarding call inside a conditional or loop body does not
 impose an unconditional requirement on its function's parameters. A loaded
 word, function result, separately supplied variable index or unknown raw
 address carries the ordinary word contract. The caller must validate those
-accesses. These checks apply to the six memory primitives and emit no
-instructions.
+accesses.
+
+The same block and offset rules apply to `host.read` and `host.write` when
+the byte count is a known word constant. A transfer can start at any byte.
+Its offset must be at most the block size and its count must fit in the
+remaining bytes. At the end of a block only a count of zero fits. Even an
+empty transfer evaluates its arguments and invokes the selected adapter.
+An unconditional transfer from a parameter with a constant count carries
+this requirement back to its callers. A count supplied at runtime still
+requires explicit validation. These checks for memory primitives and I/O
+emit no instructions and do not change the order of effects.
 
 For a buffer whose length arrives at runtime, a project can include
 the ordinary Gaut module `span = path/to/span.gaut`. Its function

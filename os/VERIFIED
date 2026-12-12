@@ -1,6 +1,30 @@
 Gaut verification
 2026-12-12
 
+Known byte counts for host.read and host.write (2026-12-12)
+
+All 44 cases, four build profiles and four dist checksums passed.
+The retained compiler built two generations in networkless QEMU.
+Each matched the native freestanding build. The guest shut down with
+status zero and no QEMU process remained.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   519e9a205ba890fdb7adaadaa1797c570ef5e68bc29bbdf23cfdec81479d0ff6
+virt-net               135168   26cecf4b31c4cdd7c184d8330d1dae02b103cd98f35a6a2b2b0d5d85fdf724d8
+nvdla-vp/resident      135168   ab2b537cb562ca38e07da8f2650d22cac0b35b5e861340f6c8ba44b17726ba5d
+
+For seven supported profile/effect pairs a separate macOS build matrix
+rejected 196 invalid inputs in both full and incremental modes. The 301
+valid builds matched each other and e67bb23. The child profile rejected
+host.read as before. The NVDLA comparison covers compiler images only.
+
+The guest emitted ABC! and LF after rejected requests. The PL011 test
+emitted [abcDE] with distinct raw and framed empty-read results. The
+maximum block accepted an empty request at its end in both access orders.
+macOS, AArch64 Linux and Gaut OS reported a range error at view.gaut:5:10,
+then reused four restored modules and reproduced the full build. Linux
+also rebuilt its native compiler and virt-net image byte for byte.
+
 Fixed-block arguments across Gaut calls (2026-12-12)
 
 All 43 cases and four release profiles passed. All four dist checksums

@@ -24,7 +24,8 @@ fn copy(to, from, size) {
 }
 
 # A 32-byte fact omits the in-memory link. The owning function ID is
-# module-relative. A zero spelling length denotes a primitive access.
+# module-relative. A zero spelling length denotes a required access.
+# The transfer flag distinguishes byte counts from aligned word widths.
 fn valid_accesses(bank, bytes, module) {
   let offset = load64(add(module, 96));
   let count = load64(add(module, 104));
@@ -40,20 +41,27 @@ fn valid_accesses(bank, bytes, module) {
     let length = load32(add(record, 8));
     let slot = load32(add(record, 12));
     let kind = load32(add(record, 16));
-    ok = bitand(lt(id, load64(add(module, 40))), eq(load32(add(record, 20)), 0));
+    let transfer = load32(add(record, 20));
+    ok = lt(id, load64(add(module, 40)));
     if ok {
       let arity = load64(add(function_record(bank, module, id), 16));
       if length {
-        ok = bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length));
+        ok = bitand(eq(transfer, 0), bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length)));
         if lt(kind, 0x100000) {
           ok = bitand(ok, bitand(lt(0, kind), lt(kind, 917505)));
         } else {
           ok = bitand(ok, lt(sub(kind, 0x100000), arity));
         }
       } else {
-        # Even the shortest memory primitive (load8) occupies five bytes.
-        ok = bitand(lt(slot, arity), span.contains(source_size, spelling_offset, 5));
-        ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+        ok = lt(slot, arity);
+        if transfer {
+          # host.read is nine bytes. Counts saturate at one past the arena.
+          ok = bitand(ok, bitand(eq(transfer, 1), lt(kind, 917506)));
+          ok = bitand(ok, span.contains(source_size, spelling_offset, 9));
+        } else {
+          ok = bitand(ok, span.contains(source_size, spelling_offset, 5));
+          ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+        }
       }
     }
     i = add(i, 1);
@@ -276,7 +284,8 @@ fn replay(state, unit, old) {
     remaining = sub(remaining, 1);
     let record = add(facts, mul(remaining, 32));
     drop compiler.note_access(state, add(first, load32(record)), load32(add(record, 4)),
-      load32(add(record, 8)), load32(add(record, 12)), load32(add(record, 16)), load64(add(record, 24)));
+      load32(add(record, 8)), load32(add(record, 12)), load32(add(record, 16)),
+      load32(add(record, 20)), load64(add(record, 24)));
   }
   if eq(eq(load64(add(old, 48)), load64(add(old, 56))), 0) { store64(load64(add(old, 56)), add(state, 88)); }
   return 0;
@@ -293,7 +302,7 @@ fn save_accesses(state, session, module, first) {
       store32(sub(load32(add(event, 8)), first), record);
       store32(load32(add(event, 12)), add(record, 4));
       store64(load64(add(event, 16)), add(record, 8));
-      store64(load32(add(event, 24)), add(record, 16));
+      store64(load64(add(event, 24)), add(record, 16));
       store64(load64(add(event, 32)), add(record, 24));
       event = load64(event);
     }

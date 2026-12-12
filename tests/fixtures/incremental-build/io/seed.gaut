@@ -1,0 +1,1 @@
+fn value(address) { return host.write(1, address, 4); }

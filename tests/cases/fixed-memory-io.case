@@ -1,0 +1,105 @@
+# Bad requests are image builds only. Even an old compiler cannot run them.
+request	gaut-os	tests/fixtures/fixed-memory-io/read_past.gaut
+request	test	tests/fixtures/fixed-memory-io/write_valid.gaut
+
+# Two offsets and a constant length in a different module exceed the end by one.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return relay.send(add(block, 1)); }
+end-source
+source	relay
+line	fn send(base) { return output.send(add(base, 2)); }
+end-source
+source	output
+line	fn send(address) { return host.write(1, address, add(3, 3)); }
+end-source
+emit
+
+# Count addition would wrap. A forwarded count must also retain its high bits.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; let count = sub(0, 1); return host.write(1, add(block, 2), count); }
+end-source
+emit
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return fill(block); }
+line	fn fill(address) { return host.read(3, address, 0x100000001); }
+end-source
+emit
+
+# An empty range can start exactly at the end, but cannot start beyond it.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return host.write(1, add(block, 9), 0); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-io/write_valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nABC!\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nABC!\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# An aligned word at the start and an empty byte range at the end use
+# exactly one full arena. Check both orders of combining the requirements.
+begin	test
+source	app
+line	fn main() {
+line	  memory arena 917504;
+line	  store64(0, arena);
+line	  return bitor(first(arena), last(arena));
+line	}
+line	fn first(base) { return bitor(load64(base), host.write(1, add(base, 917504), 0)); }
+line	fn last(base) { return bitor(host.write(1, add(base, 917504), 0), load64(base)); }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-io/uart.gaut
+artifact	uart
+kernel	uart
+console	abcDE
+expect	[abcDE]
+boot
+
+# Check both acceptance and the exact rejection location on each supported profile.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-io/write_past.gaut	-	write_past.gaut
+stage	tests/fixtures/fixed-memory-io/read_past.gaut	-	read_past.gaut
+stage	tests/fixtures/fixed-memory-io/write_valid.gaut	-	write_valid.gaut
+stage	tests/fixtures/fixed-memory-io/uart.gaut	-	uart.gaut
+enter-release
+compile	macos	write_valid.gaut	app
+compile	linux	write_valid.gaut	app
+compile	gaut-os	write_valid.gaut	app
+compile	child	write_valid.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	child	write_past.gaut	app
+compile	macos	uart.gaut	app
+compile	linux	uart.gaut	app
+compile	gaut-os	uart.gaut	app
+expect	read_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	read_past.gaut	app
+expect	read_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	read_past.gaut	app
+expect	read_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	read_past.gaut	app

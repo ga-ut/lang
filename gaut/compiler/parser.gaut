@@ -122,18 +122,29 @@ fn new_local_name(state, function_address, function_length) {
 
 # A fact holds (extent, offset). Zero is unknown, all ones a literal.
 # Block sizes stop at 917504. Tags from 0x100000 identify parameter slots.
-fn record_access(state, frame, length, slot, kind, offset) {
+fn record_access(state, frame, length, slot, kind, transfer, offset) {
   let unit = request.entry(load64(add(state, 240)), load64(add(state, 176)));
   let position = sub(load64(frame), load64(add(unit, 16)));
-  return compiler.note_access(state, load64(add(state, 184)), position, length, slot, kind, offset);
+  return compiler.note_access(state, load64(add(state, 184)), position, length, slot, kind, transfer, offset);
 }
 
-fn check_access(state, frame, extent, offset, width) {
-  if bitor(lt(extent, width), lt(sub(extent, width), offset)) {
-    drop compiler.fail_access(state, load64(frame), 0);
-  }
-  if bitand(offset, sub(width, 1)) {
-    drop compiler.fail_access(state, load64(frame), 1);
+fn check_access(state, frame, extent, offset, width, transfer) {
+  if bitand(lt(0, extent), lt(extent, 0xffffffffffffffff)) {
+    if lt(extent, 0x100000) {
+      if eq(span.contains(extent, offset, width), 0) {
+        drop compiler.fail_access(state, load64(frame), 0);
+      }
+      if eq(transfer, 0) {
+        if bitand(offset, sub(width, 1)) { drop compiler.fail_access(state, load64(frame), 1); }
+      }
+    } else {
+      # A guarded access may never execute for this argument. Saturate
+      # impossible counts before storing a full word in a 32-bit field.
+      if bitand(eq(load64(add(state, 216)), 1), eq(load64(add(state, 112)), 0)) {
+        if lt(917504, width) { width = 917505; }
+        drop record_access(state, frame, 0, sub(extent, 0x100000), width, transfer, offset);
+      }
+    }
   }
   return 0;
 }
@@ -160,18 +171,14 @@ fn finish_fact(state, frame, fact) {
   } else {
     # For all six memory primitives the address is the final operand.
     if bitand(lt(31, id), lt(id, 38)) {
-      if bitand(lt(0, extent), lt(extent, literal)) {
-        let width = 1;
-        if bitor(eq(id, 33), eq(id, 36)) { width = 4; }
-        if bitor(eq(id, 34), eq(id, 37)) { width = 8; }
-        if lt(extent, 0x100000) {
-          drop check_access(state, frame, extent, offset, width);
-        } else {
-          # A guarded load or store may never execute for this argument.
-          if bitand(eq(load64(add(state, 216)), 1), eq(load64(add(state, 112)), 0)) {
-            drop record_access(state, frame, 0, sub(extent, 0x100000), width, offset);
-          }
-        }
+      let width = 1;
+      if bitor(eq(id, 33), eq(id, 36)) { width = 4; }
+      if bitor(eq(id, 34), eq(id, 37)) { width = 8; }
+      drop check_access(state, frame, extent, offset, width, 0);
+    } else {
+      # host.read and host.write take an address followed by a byte count.
+      if bitand(bitor(eq(id, 64), eq(id, 65)), eq(extent, literal)) {
+        drop check_access(state, frame, load64(add(frame, 48)), load64(add(frame, 56)), offset, 1);
       }
     }
   }
@@ -389,16 +396,16 @@ fn parse_expression(state, locals, fact) {
             if bitand(lt(0, origin), lt(origin, 0xffffffffffffffff)) {
               if bitor(lt(origin, 0x100000), eq(load64(add(state, 112)), 0)) {
                 drop record_access(state, frame, load64(add(frame, 8)), sub(arguments, 1),
-                                   origin, load64(add(fact, 8)));
+                                   origin, 0, load64(add(fact, 8)));
               }
             }
           }
 
           if eq(compiler.state_get(state, 32), 7) {
-            if eq(arguments, 1) {
-              store64(load64(fact), add(frame, 48));
-              store64(load64(add(fact, 8)), add(frame, 56));
-            }
+            # Keep the operand immediately before the last one. This is
+            # the left side of add/sub or the buffer of a byte transfer.
+            store64(load64(fact), add(frame, 48));
+            store64(load64(add(fact, 8)), add(frame, 56));
             drop lexer.next_token(state);
             need_value = 1;
           } else {

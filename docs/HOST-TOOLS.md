@@ -133,7 +133,9 @@ compiles from source.
 Each 112-byte module header includes an offset and count for 32-byte access
 records. A record describes a parameter access or one argument at a call
 site. It stores the source position, parameter or argument index, width or
-address origin, and displacement. On a cache hit the compiler restores these
+address origin, a byte-transfer flag and displacement. The flag uses the
+previously reserved word at offset 20. It keeps an unaligned four-byte
+transfer distinct from an aligned word load. On a cache hit the compiler restores these
 local facts and checks them against the current callees before emitting any
 module. An unchanged signature and unchanged machine-code size do not imply
 unchanged memory requirements.
@@ -208,8 +210,10 @@ source continues to use the general compiler diagnostic. A rejected build
 preserves the previous output. Restore the zero-argument call, repeat the build
 and run the same test to receive `gaut-os: test passed` for all three requests.
 
-Invalid fixed-block loads and stores use the same location prefix and point to
-the load/store name. Their final message identifies either `fixed-block access
+Invalid fixed-block loads, stores and constant-size transfers use the same
+location prefix and point to the failing operation. For an error established
+at a call with a known block argument, the position identifies the caller's
+use of that function. The final message identifies either `fixed-block access
 is out of bounds` or `fixed-block access is misaligned for its width`. Columns
 count bytes, so a multibyte UTF-8 character occupies multiple columns. Requests
 without an opened project path retain the general compiler diagnostic.
