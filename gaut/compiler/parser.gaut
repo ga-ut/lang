@@ -152,6 +152,7 @@ fn record_access(state, frame, length, slot, kind, transfer, offset) {
   # Keep an open call's head and tail in the expression frame. Inner
   # calls finish first and cannot split the outer argument list.
   if bitand(lt(0, length), eq(transfer, 0)) { list = add(frame, 48); }
+  if load64(add(state, 112)) { transfer = add(transfer, 8); }
   let event = compiler.note_access(state, list, load64(add(state, 184)), position,
                                    length, slot, kind, transfer, offset);
   if eq(list, add(frame, 48)) {
@@ -172,7 +173,7 @@ fn check_access(state, frame, extent, offset, width, transfer) {
     } else {
       # A guarded access may never execute for this argument. Saturate
       # impossible counts before storing a full word in a 32-bit field.
-      if eq(load64(add(state, 112)), 0) {
+      if bitor(compiler.pending(extent), eq(load64(add(state, 112)), 0)) {
         if lt(917504, width) { width = 917505; }
         drop record_access(state, frame, 0, extent, width, transfer, offset);
       }
@@ -187,7 +188,9 @@ fn check_transfer(state, frame, count, bytes) {
   if eq(count, 0xffffffff) {
     drop check_access(state, frame, base, start, bytes, 1);
   } else {
-    if bitand(compiler.count_term(state, count), eq(load64(add(state, 112)), 0)) {
+    let later = bitor(compiler.pending(base), compiler.pending(count));
+    if bitand(bitor(compiler.pending(count), compiler.count_term(state, count)),
+              bitor(later, eq(load64(add(state, 112)), 0))) {
       if compiler.address_origin(state, base) {
         let length = load64(add(frame, 8));
         drop record_access(state, frame, length, 1, base, 1, start);
@@ -198,36 +201,14 @@ fn check_transfer(state, frame, count, bytes) {
   return 0;
 }
 
-fn scaled_fact(state, fact, origin, offset, factor) {
-  store64(compiler.scale_origin(state, origin, factor), fact);
-  store64(mul(offset, factor), add(fact, 8));
-  return 0;
-}
-
 fn finish_fact(state, frame, fact) {
   let id = bitand(load64(add(frame, 16)), 255);
   let extent = load64(fact);
   let offset = load64(add(fact, 8));
-  store64(0, fact);
-  if bitor(eq(id, 16), eq(id, 17)) {
-    let left_extent = load64(add(frame, 48));
-    let left = load64(add(frame, 56));
-    store64(compiler.combine(state, left_extent, extent, eq(id, 17)), fact);
-    if eq(id, 17) { store64(sub(left, offset), add(fact, 8)); }
-    else { store64(add(left, offset), add(fact, 8)); }
+  if bitor(lt(sub(id, 16), 3), eq(id, 22)) {
+    drop compiler.combine_facts(state, fact, id, add(frame, 48));
   } else {
-    # Multiplication may put the constant on either side. Only the
-    # right operand of a left shift determines the multiplier.
-    if bitor(eq(id, 18), eq(id, 22)) {
-      if eq(extent, 0xffffffff) {
-        if eq(id, 22) { offset = shl(1, offset); }
-        drop scaled_fact(state, fact, load64(add(frame, 48)), load64(add(frame, 56)), offset);
-      } else {
-        if bitand(eq(id, 18), eq(load64(add(frame, 48)), 0xffffffff)) {
-          drop scaled_fact(state, fact, extent, offset, load64(add(frame, 56)));
-        }
-      }
-    }
+    store64(0, fact);
     # For all six memory primitives the address is the final operand.
     if bitand(lt(31, id), lt(id, 38)) {
       let width = 1;
@@ -241,10 +222,14 @@ fn finish_fact(state, frame, fact) {
       }
       if eq(id, 0) {
         let first = load64(add(frame, 48));
-        if first {
-          store64(load64(add(state, 2096)), load64(add(frame, 56)));
-          store64(first, add(state, 2096));
+        if eq(first, 0) {
+          # A call without known arguments may still return a constant.
+          drop record_access(state, frame, load64(add(frame, 8)), 256, 0, 0, 0);
+          first = load64(add(frame, 48));
         }
+        store64(load64(add(state, 2096)), load64(add(frame, 56)));
+        store64(first, add(state, 2096));
+        drop compiler.next_result(state, fact);
       }
     }
   }
@@ -306,7 +291,7 @@ fn join_facts(state, locals, saved) {
       let previous = sub(limit, mul(add(slot, 1), 16));
       if eq(bitand(eq(load64(current), load64(previous)),
                    eq(load64(add(current, 8)), load64(add(previous, 8)))), 0) {
-        store64(0, current);
+        drop compiler.combine_facts(state, current, 0, previous);
       }
     } else { store64(0, current); }
     slot = add(slot, 1);
@@ -421,6 +406,7 @@ fn parse_expression(state, locals, fact, condition) {
 
             if eq(compiler.state_get(state, 32), 4) {
               drop compiler.check_arity(state, address, length, arity, 0);
+              if bitand(analysis, eq(info, 0)) { drop finish_fact(state, frame, fact); }
               drop emit_callable(state, frame, 0);
               result_outputs = outputs;
               drop expression_pop(state);
@@ -471,11 +457,8 @@ fn parse_expression(state, locals, fact, condition) {
             if origin {
               # Literal arguments retain all 64 value bits. A callee may
               # subtract a large constant before using the byte count.
-              let literal = eq(origin, 0xffffffff);
-              if bitor(literal, bitor(lt(origin, 0x100000), eq(load64(add(state, 112)), 0))) {
-                drop record_access(state, frame, load64(add(frame, 8)), sub(arguments, 1),
-                                   origin, 0, load64(add(fact, 8)));
-              }
+              drop record_access(state, frame, load64(add(frame, 8)), sub(arguments, 1),
+                                 origin, 0, load64(add(fact, 8)));
             }
           }
 
@@ -644,6 +627,7 @@ fn parse_function(state) {
     }
   }
   drop compiler.state_set(state, 184, function_index);
+  drop compiler.state_set(state, 456, 0);
   if is_main {
     store64(function_index, add(state, 2088));
     drop compiler.state_set(state, 144, code_start);
@@ -730,6 +714,7 @@ fn parse_function(state) {
 
         drop lexer.next_token(state);
         drop parse_value(state, locals, fact);
+        if analysis { drop compiler.note_return(state, fact); }
         drop lexer.consume(state, 9);
         drop lexer.require_kind(state, 6);
 

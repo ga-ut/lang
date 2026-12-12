@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x30314e4954554147; } # GAUTIN10
+fn magic() { return 0x31314e4954554147; } # GAUTIN11
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
@@ -24,7 +24,7 @@ fn copy(to, from, size) {
 }
 
 # A 32-byte fact omits the in-memory link. The owning function ID is
-# module-relative. A zero spelling length denotes a required access.
+# module-relative. A zero spelling length denotes an access or expression.
 # Named transfers store count then base in the newest-first disk list.
 # Validate the pair together before restoring either half.
 fn valid_base(kind, arity) {
@@ -64,15 +64,30 @@ fn valid_count(bank, bytes, kind, arity) {
   return ok;
 }
 
-fn valid_pair(bank, bytes, record, arity) {
-  let base = add(record, 32);
-  let ok = eq(load64(record), load64(base));
-  ok = bitand(ok, eq(load32(add(record, 8)), load32(add(base, 8))));
-  ok = bitand(ok, eq(load32(add(record, 12)), 2));
-  ok = bitand(ok, valid_count(bank, bytes, load32(add(record, 16)), arity));
+# Results must refer to an earlier operation of this function. Validate
+# in evaluation order, walking from the end of the on-disk list.
+fn valid_value(bank, bytes, kind, arity, results, role) {
+  let ok = 0;
+  if compiler.pending(kind) { ok = lt(sub(kind, 0xc0000000), results); }
+  else {
+    if eq(role, 2) { ok = valid_count(bank, bytes, kind, arity); }
+    else {
+      ok = valid_origin(bank, bytes, kind, arity, role);
+      if role { ok = bitor(ok, bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity))); }
+    }
+  }
+  return ok;
+}
+
+fn valid_pair(bank, bytes, base, arity, results) {
+  let count = sub(base, 32);
+  let ok = eq(load64(count), load64(base));
+  ok = bitand(ok, eq(load32(add(count, 8)), load32(add(base, 8))));
+  ok = bitand(ok, eq(load32(add(count, 12)), 2));
+  ok = bitand(ok, valid_value(bank, bytes, load32(add(count, 16)), arity, results, 2));
   ok = bitand(ok, eq(load32(add(base, 12)), 1));
-  ok = bitand(ok, valid_origin(bank, bytes, load32(add(base, 16)), arity, 0));
-  return bitand(ok, eq(load32(add(base, 20)), 1));
+  ok = bitand(ok, valid_value(bank, bytes, load32(add(base, 16)), arity, results, 0));
+  return bitand(ok, eq(load32(add(count, 20)), load32(add(base, 20))));
 }
 
 fn valid_accesses(bank, bytes, module) {
@@ -82,41 +97,71 @@ fn valid_accesses(bank, bytes, module) {
   let ok = bitand(eq(lt(offset, data_start()), 0), eq(bitand(offset, 7), 0));
   if ok { ok = eq(lt(shr(bytes, 5), count), 0); }
   if ok { ok = span.contains(bytes, offset, mul(count, 32)); }
-  let i = 0;
-  while bitand(ok, lt(i, count)) {
-    let record = add(add(bank, offset), mul(i, 32));
+  let owner = 0;
+  let results = 0;
+  let returned = 0;
+  while bitand(ok, lt(0, count)) {
+    count = sub(count, 1);
+    let record = add(add(bank, offset), mul(count, 32));
     let id = load32(record);
     let spelling_offset = load32(add(record, 4));
     let length = load32(add(record, 8));
     let slot = load32(add(record, 12));
     let kind = load32(add(record, 16));
-    let transfer = load32(add(record, 20));
-    ok = lt(id, load64(add(module, 40)));
+    let tag = load32(add(record, 20));
+    if lt(owner, id) { owner = id; results = 0; returned = 0; }
+    ok = bitand(eq(owner, id), bitand(eq(returned, 0), lt(id, load64(add(module, 40)))));
     if ok {
       let arity = load64(add(function_record(bank, module, id), 16));
       if length {
-        ok = bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length));
-        if transfer {
-          i = add(i, 1);
-          ok = bitand(ok, bitand(eq(transfer, 1), lt(i, count)));
-          if ok { ok = valid_pair(bank, bytes, record, arity); }
+        ok = span.contains(source_size, spelling_offset, length);
+        if eq(bitand(tag, 0xfffffff7), 1) {
+          ok = bitand(ok, lt(0, count));
+          if ok { ok = valid_pair(bank, bytes, record, arity, results); count = sub(count, 1); }
         } else {
-          let scalar = bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity));
-          ok = bitand(ok, bitor(scalar, valid_origin(bank, bytes, kind, arity, 1)));
+          ok = bitand(ok, eq(bitand(tag, 0xfffffff7), 0));
+          if eq(slot, 256) { ok = bitand(ok, eq(kind, 0)); }
+          else {
+            ok = bitand(ok, bitand(lt(slot, 256), valid_value(bank, bytes, kind, arity, results, 1)));
+          }
+          # The last argument completes exactly one call.
+          let more = 0;
+          if count {
+            let next = sub(record, 32);
+            more = bitand(eq(load64(next), load64(record)), eq(load32(add(next, 20)), tag));
+          }
+          if eq(more, 0) { results = add(results, 1); }
         }
       } else {
-        ok = bitand(lt(0xfffff, slot), valid_origin(bank, bytes, slot, arity, 0));
-        if transfer {
-          # host.read is nine bytes. Counts saturate at one past the arena.
-          ok = bitand(ok, bitand(eq(transfer, 1), lt(kind, 917506)));
-          ok = bitand(ok, span.contains(source_size, spelling_offset, 9));
+        if eq(tag, 2) {
+          ok = bitand(eq(kind, 0), valid_value(bank, bytes, slot, arity, results, 1));
+          returned = 1;
         } else {
-          ok = bitand(ok, span.contains(source_size, spelling_offset, 5));
-          ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+          if eq(tag, 3) {
+            ok = bitand(lt(0, count), bitor(eq(kind, 0), bitor(lt(sub(kind, 16), 3), eq(kind, 22))));
+            if ok {
+              count = sub(count, 1);
+              let right = sub(record, 32);
+              ok = bitand(eq(id, load32(right)), eq(load32(add(right, 8)), 0));
+              ok = bitand(ok, eq(load64(add(right, 16)), add(shl(4, 32), kind)));
+              ok = bitand(ok, valid_value(bank, bytes, slot, arity, results, 1));
+              ok = bitand(ok, valid_value(bank, bytes, load32(add(right, 12)), arity, results, 1));
+              results = add(results, 1);
+            }
+          } else {
+            ok = bitand(lt(0xfffff, slot), valid_value(bank, bytes, slot, arity, results, 0));
+            if bitand(tag, 1) {
+              # Counts saturate at one past the arena.
+              ok = bitand(ok, bitand(lt(kind, 917506), span.contains(source_size, spelling_offset, 9)));
+            } else {
+              ok = bitand(ok, span.contains(source_size, spelling_offset, 5));
+              ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+            }
+            ok = bitand(ok, lt(bitand(tag, 0xfffffff7), 2));
+          }
         }
       }
     }
-    i = add(i, 1);
   }
   return ok;
 }

@@ -1,0 +1,94 @@
+# Reject images at compile time and check that a valid child still runs.
+request	gaut-os	tests/fixtures/fixed-memory-returns/past.gaut
+request	gaut-os	tests/fixtures/fixed-memory-returns/unaligned.gaut
+request	test	tests/fixtures/fixed-memory-returns/valid.gaut
+
+# Both returned offsets count, even across modules.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; store8(42, relay.next(block)); return 0; }
+end-source
+source	relay
+line	fn next(p) { return add(leaf.move(p), leaf.step()); }
+end-source
+source	leaf
+line	fn move(p) { return add(p, 4); }
+line	fn step() { return 4; }
+end-source
+emit
+
+# The returned address is aligned but only four bytes remain.
+begin	gaut-os
+source	app
+line	fn main() { memory block 12; return load64(end(block)); }
+line	fn end(p) { return add(p, 8); }
+end-source
+emit
+
+# Independent calls agree at the join, even though the condition is unknown.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory block 8;
+line	  store8(1, block);
+line	  let address = end(block);
+line	  if load8(block) { address = end(block); }
+line	  return load8(address);
+line	}
+line	fn end(p) { return add(p, 8); }
+end-source
+emit
+
+# A transfer must fit from the returned address to the end of the block.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return host.write(1, start(block), count()); }
+line	fn start(p) { return add(p, 5); }
+line	fn count() { return 4; }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-returns/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-returns/uart.gaut
+artifact	uart
+kernel	uart
+console	abcd
+expect	aBcD
+boot
+
+# The diagnostic belongs to the access, not the function returning the address.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-returns/valid.gaut	-	valid.gaut
+stage	tests/fixtures/fixed-memory-returns/past.gaut	-	past.gaut
+stage	tests/fixtures/fixed-memory-returns/unaligned.gaut	-	unaligned.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	past.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	child	past.gaut	app
+expect	unaligned.gaut:4:10: module app: fixed-block access is misaligned for its width\n
+compile	macos	unaligned.gaut	app

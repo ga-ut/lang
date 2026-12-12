@@ -295,10 +295,34 @@ can compose through unconditional calls. With a 16-byte block,
 `load64(add(p, shl(i, 3)))` accepts index one and rejects index two.
 Multiplication by a runtime stride still requires explicit validation.
 
+When a function returns a known constant or a supported expression of
+its parameters, the caller substitutes the arguments from that call.
+This applies through forward references, module boundaries and aliases.
+Two separately computed results at a branch join can agree after
+substitution. The same arithmetic rules apply to returned addresses,
+indices and transfer counts. For example, with the following helper an
+eight-byte block may supply the end address to a caller.
+
+```gaut
+fn end(p) { return add(p, 8); }
+
+fn main() {
+  memory block 8;
+  let edge = end(block);
+  store8(42, sub(edge, 1));
+  return load8(sub(edge, 1));
+}
+```
+
+The example returns 42. Replacing the last expression with `load8(edge)`
+is a compile error at the load. Returning an address does not extend
+the lifetime of a function's own block. The compiler does not yet
+diagnose all uses of such expired addresses.
+
 An access or forwarding call inside a conditional or loop body does not
 impose an unconditional requirement on its function's parameters. A loaded
-word, function result, index unknown at compile time or raw address carries
-the ordinary word contract. The caller must validate those accesses.
+word, an unresolved function result, an unknown index or a raw address
+carries the ordinary word contract. The caller must validate those accesses.
 
 The same block and offset rules apply to `host.read` and `host.write` when
 the byte count is a known word constant. A transfer can start at any byte.

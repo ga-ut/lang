@@ -1,0 +1,2 @@
+fn value() { return 1; }
+fn tail(base) { return add(base, 1); }

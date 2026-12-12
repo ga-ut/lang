@@ -1,0 +1,6 @@
+fn main() {
+  memory block 8;
+  return load8(end(block));
+}
+
+fn end(p) { return add(p, 8); }

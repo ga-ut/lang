@@ -460,7 +460,7 @@ fn check_span(state, current, name, origin, start, size, mask) {
     if eq(span.contains(origin, start, size), 0) { drop compiler.fail_access(state, name, 0); }
     if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
   } else {
-    drop require_span(state, add(current, 8), origin, start, size, mask);
+    if current { drop require_span(state, add(current, 8), origin, start, size, mask); }
   }
   return 0;
 }
@@ -538,9 +538,17 @@ fn substitute(state, args, origin, displacement) {
     slot = compiler.index_slot(origin);
     if compiler.subtract_index(origin) { stride = 0xffffffffffffffff; }
   } else {
+    # A scaled or negated scalar has an implicit constant zero base.
+    if compiler.negated(origin) {
+      base = 0xffffffff;
+      slot = bitand(origin, 255);
+      stride = 0xffffffffffffffff;
+      indexed = 1;
+    }
     if compiler.scaled(origin) {
       let entry = compiler.scale_record(state, origin);
       base = load32(add(entry, 8));
+      if eq(base, 0) { base = 0xffffffff; }
       slot = load32(add(entry, 12));
       stride = load64(add(entry, 16));
       indexed = 1;
@@ -562,44 +570,33 @@ fn substitute(state, args, origin, displacement) {
       offset = add(offset, mul(load64(add(index, 32)), stride));
     } else { base = 0; }
   }
-  # Only a block or an unresolved address can impose a requirement.
-  if eq(compiler.address_origin(state, base), 0) { base = 0; }
   store64(offset, displacement);
   return base;
+}
+
+fn check_transfer(state, current, name, base, start, count, bytes, extra) {
+  if compiler.address_origin(state, base) {
+    if eq(count, 0xffffffff) {
+      drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
+    } else {
+      if bitand(lt(0, current), compiler.count_term(state, count)) {
+        drop require_pair(state, current, base, start, count, bytes, extra);
+      }
+    }
+  }
+  return 0;
 }
 
 fn apply_pair(state, current, name, args, item, displacement) {
   let base = load32(add(item, 8));
   let start = load64(add(item, 16));
-  # The byte count is an independent term. Scale the caller's
-  # displacement before adding the callee's displacement.
-  let term = load32(add(item, 12));
-  let slot = bitand(term, 255);
-  let factor = 1;
-  if compiler.negated(term) { factor = 0xffffffffffffffff; }
-  if compiler.scaled(term) {
-    let entry = compiler.scale_record(state, term);
-    slot = load32(add(entry, 12));
-    factor = load64(add(entry, 16));
-  }
-  let count = load64(add(args, mul(slot, 8)));
-  let extra = load64(add(item, 32));
   if base {
     base = substitute(state, args, base, displacement);
     start = add(start, load64(displacement));
   } else { base = 917504; }
-  # An unknown address, raw literal address or nonnumeric count gives
-  # no fixed-block proof. Only use the actuals from this call.
-  if bitand(lt(0, count), lt(0, base)) {
-    let origin = compiler.scale_origin(state, load32(add(count, 24)), factor);
-    let bytes = add(mul(load64(add(count, 32)), factor), load64(add(item, 24)));
-    if eq(origin, 0xffffffff) {
-      drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
-    } else {
-      if compiler.count_term(state, origin) { drop require_pair(state, current, base, start, origin, bytes, extra); }
-    }
-  }
-  return 0;
+  let count = substitute(state, args, load32(add(item, 12)), displacement);
+  let bytes = add(load64(add(item, 24)), load64(displacement));
+  return check_transfer(state, current, name, base, start, count, bytes, load64(add(item, 32)));
 }
 
 fn check_call(state, functions, current, event, unit, args) {
@@ -611,23 +608,29 @@ fn check_call(state, functions, current, event, unit, args) {
   let first = event;
   let needed = load64(add(callee, 8));
   let pair = load64(add(callee, 16));
-  let checking = bitor(needed, pair);
+  let returned = load64(callee);
+  let checking = bitor(returned, bitor(needed, pair));
   let same = 1;
   while same {
     let slot = load32(add(event, 20));
-    if eq(lt(slot, load64(add(target, 16))), 0) { drop compiler.fail(state); }
-    if checking { store64(event, add(args, mul(slot, 8))); }
+    if lt(slot, 256) {
+      if eq(lt(slot, load64(add(target, 16))), 0) { drop compiler.fail(state); }
+      if checking {
+        drop compiler.resolve_value(state, event, 24);
+        store64(event, add(args, mul(slot, 8)));
+      }
+    }
     event = load64(event);
     same = 0;
     if event {
-      same = bitand(eq(load32(add(event, 12)), position), eq(load32(add(event, 28)), 0));
+      same = bitand(eq(load32(add(event, 12)), position), eq(load32(add(event, 28)), load32(add(first, 28))));
     }
   }
   if checking {
     memory displacement 8;
     while needed {
       let origin = substitute(state, args, load32(add(needed, 8)), displacement);
-      if origin {
+      if compiler.address_origin(state, origin) {
         let offset = load64(displacement);
         let start = add(offset, load64(add(needed, 16)));
         let mask = allowed_bases(load32(add(needed, 12)), offset);
@@ -639,31 +642,46 @@ fn check_call(state, functions, current, event, unit, args) {
       drop apply_pair(state, current, name, args, pair, displacement);
       pair = load64(pair);
     }
+    let result = 0;
+    let delta = 0;
+    if returned {
+      result = substitute(state, args, load32(add(returned, 20)), displacement);
+      delta = add(load64(add(returned, 32)), load64(displacement));
+    }
+    drop compiler.publish(state, result, delta);
     while eq(eq(first, event), 0) {
-      store64(0, add(args, mul(load32(add(first, 20)), 8)));
+      let number = load32(add(first, 20));
+      if lt(number, 256) { store64(0, add(args, mul(number, 8))); }
       first = load64(first);
     }
-  }
+  } else { drop compiler.publish(state, 0, 0); }
   return event;
 }
 
-fn check_event(state, functions, current, event, unit, args) {
+fn check_use(state, functions, current, event, unit, args) {
   let kind = load32(add(event, 24));
-  let offset = load64(add(event, 32));
-  let transfer = load32(add(event, 28));
+  let transfer = bitand(load32(add(event, 28)), 1);
+  if bitand(load32(add(event, 28)), 8) { current = 0; }
   let next = load64(event);
+  let name = add(load64(add(unit, 16)), load32(add(event, 12)));
   if eq(load32(add(event, 16)), 0) {
+    let origin = compiler.resolve_value(state, event, 20);
+    let offset = load64(add(event, 32));
     # Only word primitives require alignment, even at equal widths.
     let bases = 255;
     if eq(transfer, 0) {
       if eq(kind, 4) { bases = 17; }
       if eq(kind, 8) { bases = 1; }
     }
-    drop require_span(state, add(current, 8), load32(add(event, 20)), offset, kind,
-                      allowed_bases(bases, offset));
+    if compiler.address_origin(state, origin) {
+      drop check_span(state, current, name, origin, offset, kind, allowed_bases(bases, offset));
+    }
   } else {
     if transfer {
-      drop require_pair(state, current, kind, offset, load32(add(next, 24)), load64(add(next, 32)), 0);
+      let base = compiler.resolve_value(state, event, 24);
+      let count = compiler.resolve_value(state, next, 24);
+      drop check_transfer(state, current, name, base, load64(add(event, 32)),
+                          count, load64(add(next, 32)), 0);
       next = load64(next);
     } else { next = check_call(state, functions, current, event, unit, args); }
   }
@@ -703,12 +721,27 @@ fn check_arguments(state, queue) {
       let current = add(functions, mul(id, 24));
       event = load64(current);
       if event {
+        # Reuse the list head for this function's resolved return.
+        store64(0, current);
+        let limit = load64(add(state, 2064));
+        store64(limit, add(state, 456));
         let module = load32(add(compiler.function_at(state, id), 12));
         store64(module, add(state, 176));
         let unit = request.entry(load64(add(state, 240)), module);
         while event {
-          event = check_event(state, functions, current, event, unit, args);
+          let tag = load32(add(event, 28));
+          if eq(tag, 2) {
+            let origin = compiler.resolve_value(state, event, 20);
+            if origin {
+              if compiler.returnable(state, origin) { store64(event, current); }
+            }
+            event = load64(event);
+          } else {
+            if eq(tag, 3) { event = compiler.finish_binary(state, event); }
+            else { event = check_use(state, functions, current, event, unit, args); }
+          }
         }
+        store64(limit, add(state, 2064));
       }
     }
     store64(0, add(state, 2096));

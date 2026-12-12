@@ -1,6 +1,39 @@
 Gaut verification
 2026-12-12
 
+Fixed-block returns (2026-12-12)
+
+All 53 regression cases, four profiles and four checksums passed.
+In networkless AArch64 QEMU, the ab098a9 resident compiler built the
+transition images. Each of the following two generations matched
+the native freestanding build and the transition byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   f6b13a030c5d676c9c1d0c0b62e8a6e5578a135755b405a4e6ffab4be10053e6
+virt-net               143360   bd43c35e5cad7a285397c16656a01607e577248a067d59f7eed546fc6a18098c
+nvdla-vp/resident      143360   e8c21de1ca61c4d6a3e8457a2f3b0a940927b2dfd313984a14c6f9afeae70e61
+
+The four profiles rejected six previously accepted invalid programs
+each. A single resident session recovered from six rejections and ran
+two valid children. The PL011 handshake echoed abcd as aBcD and WXYZ
+as WxYz. Each byte arrived after the preceding response.
+
+In a four-module project, a cached load at view.gaut:4:10 read byte
+6, rejected byte 8 after a callee edit and accepted byte 7 after a
+correction. Restoring the original source reused all four modules in
+Gaut OS. Only independent recompiled for the correction. Both valid
+exports matched the corresponding clean builds. Linux AArch64 under
+HVF and TCG reproduced both compiler generations, the hosted ELF and
+all three images. Across 4096 iterations the 98304 effect bytes and
+32768 result bytes matched an independent calculation.
+
+Two offline NVDLA virtual platform runs each passed seven CPU
+comparisons, two timeout recoveries and a 21-module self-build.
+Driver, service, application and self-build transcripts matched
+166, 13, 562 and 925 bytes respectively. All eight QBox runs exited
+zero. Guests requested shutdown, QEMU returned zero and no Gaut
+emulator remained.
+
 Loop literals (2026-12-12)
 
 All 52 cases, four release profiles and four dist checksums passed.

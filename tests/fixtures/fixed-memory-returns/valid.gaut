@@ -1,0 +1,22 @@
+fn main() {
+  memory small 8;
+  memory large 16;
+  memory pointer 8;
+  # One past the block is a legal address to compute. Step back to use it.
+  let edge = end(small);
+  store8(42, sub(edge, 1));
+  let failed = bitxor(load8(sub(end(small), 1)), 42);
+  # The same offset in a larger block still has a whole word available.
+  store64(17, end(large));
+  failed = bitor(failed, bitxor(load64(forward(large)), 17));
+  # These two results differ. The byte stored above selects the larger block.
+  let selected = end(small);
+  if load8(sub(edge, 1)) { selected = end(large); }
+  failed = bitor(failed, bitxor(load64(selected), 17));
+  # The program can also supply an address loaded at runtime.
+  store64(large, pointer);
+  return bitor(failed, bitxor(load64(forward(load64(pointer))), 17));
+}
+
+fn forward(p) { return end(p); }
+fn end(p) { return add(p, 8); }

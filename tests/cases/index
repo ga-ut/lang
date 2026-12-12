@@ -20,6 +20,7 @@ fixed-memory-calls.case
 fixed-memory-index.case
 fixed-memory-io.case
 fixed-memory-pairs.case
+fixed-memory-returns.case
 fixed-memory-scale.case
 fixed-point-comparison.case
 flash-source-catalog.case

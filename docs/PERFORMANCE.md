@@ -864,6 +864,67 @@ Each warm build reused all 17 modules. Cache size rose from 588680 to
 | 1 | 16.6220 → 16.5795 | −0.26% | 6.7355 → 6.7135 | −0.33% |
 | 2 | 17.0355 → 16.8445 | −1.12% | 6.6725 → 6.6775 | +0.07% |
 
+## Fixed-block returns
+
+The analysis follows known offsets and byte counts through returned
+words. It emits no instructions. Compiling the same sources with
+`ab098a9` and the revised compiler gave byte-identical Linux native
+and hosted compilers, three board images, the NVDLA cell, the branch
+fixture and the integer and hash programs. On macOS the integer, hash
+and mixer executables matched byte for byte as well.
+
+A known return uses one 40-byte analysis record. An operation waiting
+on a return, including a branch join, uses two. A call uses its
+argument records or one record when no arguments are known. Each
+record uses 32 bytes on disk. During checking the compiler borrows
+16 bytes per result from the existing 4 MiB workspace and releases
+them at the end of each function.
+
+In a 17-module project, the entry point passed an eight-byte block to
+16 readers. Each reader called 70 helpers that returned the last byte's
+address. The 1137 functions produced the same binary as before on all
+four profiles. The cache grew from 497488 to 569168 bytes. Changing
+one helper in `m8` from byte 7 to byte 8 made both full and incremental
+builds reject the call at `entry.gaut:13:22`. The previous image and
+cache survived and all modules were reused after restoring `m8`.
+
+| Retained artifact | Before, bytes | After, bytes |
+| --- | ---: | ---: |
+| macOS native compiler | 151985 | 151985 |
+| Linux native compiler | 122880 | 126976 |
+| Linux hosted compiler | 110592 | 114688 |
+| Gaut OS compiler | 131072 | 139264 |
+
+On December 12, 2026 an Apple M4 running macOS 27.2.1 built the same
+revised `gaut/native` sources using both compilers. After warmup each
+series alternated compiler order over 40 pairs per mode. The second
+series reversed mode order and starting compiler. Each warm build
+reused all 17 modules. The cache grew from 600040 to 674136 bytes.
+The additional analysis and cache processing cost about 0.17 ms per
+full build and 0.43 ms per warm build on these sources.
+
+| Series | Full CPU ms before → after | Change | Warm CPU ms before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 17.0720 → 17.2475 | +1.03% | 6.7985 → 7.2195 | +6.19% |
+| 2 | 17.0635 → 17.2305 | +0.98% | 6.8145 → 7.2460 | +6.33% |
+
+With QEMU stopped, the [same three workloads](#three-native-workloads)
+ran against Apple Clang 21.0.0 and rustc 1.87.0 with native CPU flags.
+Each median includes startup and I/O over two balanced 40-round series.
+All 1200 measured executions returned the expected eight bytes and
+exited zero.
+
+| Workload | Gaut `ab098a9` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 75.5500 | 75.5450 | 75.5630 | 75.5325 | 75.8785 |
+| Hash, ms | 34.3035 | 34.2550 | 34.2465 | 34.2625 | 34.5345 |
+| Mixer, ms | 39.2990 | 39.2660 | 39.2930 | 39.3150 | 39.5340 |
+
+The small changes between identical Gaut binaries illustrate run-to-run
+variation. The revised medians were within 0.13% of both C builds and
+0.44% to 0.81% below Rust on these inputs. This comparison does not
+establish a general execution speed advantage.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

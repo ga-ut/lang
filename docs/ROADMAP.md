@@ -309,14 +309,23 @@ four profiles fit a 17-module project with 13760 wide XOR operations.
 [Loop tests](../tests/cases/loop-constants.case) ·
 [Capacity and timing](PERFORMANCE.md#aarch64-loop-literals)
 
-Next, preserve fixed-block bounds through returned addresses. A direct
-`load8(add(block, 8))` on an eight-byte block fails on all four profiles.
-If `end(p)` returns `add(p, 8)`, the same read through `load8(end(block))`
-still compiles. Carry proven parameter offsets through forward calls,
-module boundaries and cache replay. Accept the last byte through
-`load8(sub(end(block), 1))` and preserve explicit raw addresses when the
-origin cannot be established. Check width, alignment, source positions,
-effects and changes to a cached callee.
+All four profiles now reject `load8(end(block))` on an eight-byte block
+when `end(p)` returns `add(p, 8)`. They accept the last byte through
+`load8(sub(end(block), 1))`. The compiler checks returned offsets,
+indices and byte counts through forward calls, module boundaries,
+branch joins and cache replay. Changing the final helper rechecks the
+cached caller. Device reads and writes keep their original order.
+[Return tests](../tests/cases/fixed-memory-returns.case) ·
+[Incremental tests](../tests/cases/incremental-build.case) ·
+[Build cost](PERFORMANCE.md#fixed-block-returns)
+
+Next, diagnose a proven use of an address after its declaring function
+returns. A helper can still return its own `memory` address and a caller
+can compile a load through that expired address. Track whose invocation
+owns the block, including through a forwarding helper. Keep accepting a
+caller-owned block returned by a helper and explicit device addresses.
+Check all profiles, cached edits and diagnostics without executing an
+invalid access.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

@@ -124,25 +124,37 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 10 cache stores each module's function records at a file-relative
+The version 11 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source. Version 10 uses the eight-byte tag `GAUTIN10`.
+compiles from source. Version 11 uses the eight-byte tag `GAUTIN11`.
 
 Each 120-byte module header includes an offset and count for 32-byte access
-records. A zero spelling length records a required width. The transfer flag
-at offset 20 distinguishes a byte transfer from an aligned word access of
-the same size. With a nonzero spelling length the records describe operands
-of one call. Its arguments stay together even if a nested call finishes
-between them. The origin identifies a block, a signed parameter term, a
-base with one added or subtracted index, or `0xffffffff` for a constant.
+records. The tag at offset 20 distinguishes calls and aligned accesses
+(0) from byte transfers (1). Bit 3 marks uses inside a conditional or
+loop. A zero spelling length on these records indicates a required width.
+With a nonzero spelling length the records describe operands of one call.
+Its arguments stay together even if a nested call finishes between them.
+Slot 256 marks a call without known arguments. The origin identifies a
+block, a signed parameter term, a base with one added or subtracted index,
+a prior result or `0xffffffff` for a constant.
 A zero-length spelling uses that origin in place of the old parameter
 slot. The compiler validates both parameter positions against the owning
 function's arity before replay. The last eight bytes preserve the full
 word displacement or constant. A transfer with a parameter count stores
 two adjacent records, count then address in file order. Both identify the
 same function and source site.
+
+Tag 2 records the function's return expression. Tags 3 and 4 record
+the two operands of an operation waiting on a result, including a
+branch join. These records have zero spelling length. In evaluation
+order each call and each such operation produces one result, numbered
+from zero within the function. Origins starting at `0xc0000000` encode
+those numbers. Replay checks the owner, operation, operand pair and
+reference to an earlier result before use. A cached caller keeps the
+expression so changing a callee rechecks the access against its new
+return value.
 
 An index with a stride other than one or minus one can refer to a
 16-byte record by file offset. It contains the base, parameter slot
@@ -161,6 +173,7 @@ lack stride information. Version 6 uses the previous AArch64 address
 selection rules. Version 7 predates direct comparison branches and
 version 8 predates direct local destinations. Version 9 lacks the
 loop literal records needed to reconstruct the current code layout.
+Version 10 omits return expressions.
 
 At offsets 112 and 116 each module header stores a 32-bit file offset
 and count for the loop literal list. Each 16-byte entry holds the

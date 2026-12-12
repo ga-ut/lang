@@ -108,6 +108,49 @@ fn note_loop_word(state, loop_at, value) {
 fn parameter(origin) { return lt(sub(origin, 0x100000), 256); }
 fn negated(origin) { return lt(sub(origin, 0x200000), 256); }
 
+# A result number is local to one function. The parser and cache keep
+# this number, never a pointer to a callee or its previously inferred value.
+fn pending(origin) { return lt(sub(origin, 0xc0000000), 0x100000); }
+
+fn next_result(state, fact) {
+  let number = state_get(state, 456);
+  store64(add(0xc0000000, number), fact);
+  store64(0, add(fact, 8));
+  return state_set(state, 456, add(number, 1));
+}
+
+# While visiting a function in dependency order, borrow space from the
+# free end of the arena. Only earlier results in this function are visible.
+fn publish(state, origin, offset) {
+  let end = state_get(state, 2064);
+  if lt(sub(end, state_get(state, 2056)), 16) { drop table_full(state); }
+  store64(origin, sub(end, 16));
+  store64(offset, sub(end, 8));
+  return state_set(state, 2064, sub(end, 16));
+}
+
+fn resolve_value(state, event, field) {
+  let origin = load32(add(event, field));
+  if pending(origin) {
+    let index = sub(origin, 0xc0000000);
+    let at = sub(state_get(state, 456), mul(add(index, 1), 16));
+    if lt(at, state_get(state, 2064)) { drop fail(state); }
+    origin = load64(at);
+    store32(origin, add(event, field));
+    store64(add(load64(add(event, 32)), load64(add(at, 8))), add(event, 32));
+  }
+  return origin;
+}
+
+# A callee's own block expires on return. Only parameters and word
+# constants can describe a result in the caller's address space.
+fn returnable(state, origin) {
+  let base = origin;
+  if indexed(origin) { base = index_base(origin); }
+  if scaled(origin) { base = load32(add(scale_record(state, origin), 8)); }
+  return bitor(eq(base, 0), eq(lt(base, 0x100000), 0));
+}
+
 # An indexed origin contains the base (extent or positive parameter),
 # an eight-bit index slot and its sign. Bit 30 distinguishes the pair.
 fn indexed(origin) { return eq(shr(origin, 30), 1); }
@@ -230,8 +273,9 @@ fn combine(state, left, right, difference) {
   return result;
 }
 
-# An unnamed access records a parameter, width and displacement. A byte
-# transfer has no word alignment requirement, even for four or eight bytes.
+# Tags 0 and 1 denote a call or word access and a byte transfer.
+# Bit 3 marks a guarded use. Tag 2 holds a return expression. Tags
+# 3 and 4 hold the two operands of arithmetic waiting on a call.
 # Named calls group arguments by spelling position. A byte transfer with
 # a parameter count records its two operands the same way. Keep source
 # offsets relative to the unit so replay can use its current address.
@@ -247,6 +291,79 @@ fn note_access(state, list, id, source_offset, length, slot, kind, transfer, dis
   store64(displacement, add(event, 32));
   store64(event, list);
   return event;
+}
+
+fn note_return(state, fact) {
+  let origin = load64(fact);
+  if origin {
+    drop note_access(state, add(state, 2096), state_get(state, 184), 0,
+                     0, origin, 0, 2, load64(add(fact, 8)));
+  }
+  return 0;
+}
+
+# Both passes through the analysis use the same word arithmetic.
+# Operation zero is a control-flow join. Its two paths must agree.
+fn binary_fact(state, fact, id, left, a, right, b) {
+  let result = 0;
+  let offset = 0;
+  if eq(id, 0) {
+    if bitand(eq(left, right), eq(a, b)) { result = left; offset = a; }
+  } else {
+    if lt(id, 18) {
+      result = combine(state, left, right, eq(id, 17));
+      if eq(id, 17) { offset = sub(a, b); } else { offset = add(a, b); }
+    } else {
+      if eq(right, 0xffffffff) {
+        if eq(id, 22) { b = shl(1, b); }
+        result = scale_origin(state, left, b);
+        offset = mul(a, b);
+      } else {
+        if bitand(eq(id, 18), eq(left, 0xffffffff)) {
+          result = scale_origin(state, right, a);
+          offset = mul(a, b);
+        }
+      }
+    }
+  }
+  store64(result, fact);
+  store64(offset, add(fact, 8));
+  return 0;
+}
+
+# Keep simple displacements on the result number. Save both operands
+# together if an operation or a join needs a callee's return value.
+fn combine_facts(state, fact, id, other) {
+  let left = load64(other);
+  let a = load64(add(other, 8));
+  let right = load64(fact);
+  let b = load64(add(fact, 8));
+  let wait = bitand(bitor(pending(left), pending(right)), bitand(lt(0, left), lt(0, right)));
+  if eq(id, 0) {
+    if bitand(eq(left, right), eq(a, b)) { wait = 0; }
+  } else {
+    if lt(id, 18) {
+      if bitor(eq(right, 0xffffffff), bitand(eq(id, 16), eq(left, 0xffffffff))) { wait = 0; }
+    }
+  }
+  if wait {
+    let owner = state_get(state, 184);
+    drop note_access(state, add(state, 2096), owner, 0, 0, left, id, 3, a);
+    drop note_access(state, add(state, 2096), owner, 0, 0, right, id, 4, b);
+    drop next_result(state, fact);
+  } else { drop binary_fact(state, fact, id, left, a, right, b); }
+  return 0;
+}
+
+fn finish_binary(state, event) {
+  let next = load64(event);
+  let left = resolve_value(state, event, 20);
+  let right = resolve_value(state, next, 20);
+  memory fact 16;
+  drop binary_fact(state, fact, load32(add(event, 24)), left, load64(add(event, 32)),
+                   right, load64(add(next, 32)));
+  drop publish(state, load64(fact), load64(add(fact, 8)));
+  return load64(next);
 }
 
 # Symbol fields +0..31 keep the name, arity and code start. The remainder
