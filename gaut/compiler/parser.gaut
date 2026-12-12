@@ -120,9 +120,14 @@ fn new_local_name(state, function_address, function_length) {
   return address;
 }
 
-# A fact holds (extent, offset). Extent zero means unknown, all ones is a
-# word constant, and a positive block size denotes an address in that block's
-# coordinate system. Unknown offsets carry no meaning.
+# A fact holds (extent, offset). Zero is unknown, all ones a literal.
+# Block sizes stop at 917504. Tags from 0x100000 identify parameter slots.
+fn record_access(state, frame, length, slot, kind, offset) {
+  let unit = request.entry(load64(add(state, 240)), load64(add(state, 176)));
+  let position = sub(load64(frame), load64(add(unit, 16)));
+  return compiler.note_access(state, load64(add(state, 184)), position, length, slot, kind, offset);
+}
+
 fn check_access(state, frame, extent, offset, width) {
   if bitor(lt(extent, width), lt(sub(extent, width), offset)) {
     drop compiler.fail_access(state, load64(frame), 0);
@@ -159,7 +164,14 @@ fn finish_fact(state, frame, fact) {
         let width = 1;
         if bitor(eq(id, 33), eq(id, 36)) { width = 4; }
         if bitor(eq(id, 34), eq(id, 37)) { width = 8; }
-        drop check_access(state, frame, extent, offset, width);
+        if lt(extent, 0x100000) {
+          drop check_access(state, frame, extent, offset, width);
+        } else {
+          # A guarded load or store may never execute for this argument.
+          if bitand(eq(load64(add(state, 216)), 1), eq(load64(add(state, 112)), 0)) {
+            drop record_access(state, frame, 0, sub(extent, 0x100000), width, offset);
+          }
+        }
       }
     }
   }
@@ -370,6 +382,18 @@ fn parse_expression(state, locals, fact) {
           arguments = add(load64(add(frame, 24)), 1);
           store64(arguments, add(frame, 24));
 
+          # Capture each finished argument before a comma or closing
+          # parenthesis consumes it. Nested expressions own separate frames.
+          if bitand(eq(load64(add(frame, 16)), 0), eq(load64(add(state, 216)), 1)) {
+            let origin = load64(fact);
+            if bitand(lt(0, origin), lt(origin, 0xffffffffffffffff)) {
+              if bitor(lt(origin, 0x100000), eq(load64(add(state, 112)), 0)) {
+                drop record_access(state, frame, load64(add(frame, 8)), sub(arguments, 1),
+                                   origin, load64(add(fact, 8)));
+              }
+            }
+          }
+
           if eq(compiler.state_get(state, 32), 7) {
             if eq(arguments, 1) {
               store64(load64(fact), add(frame, 48));
@@ -466,7 +490,7 @@ fn parse_function(state) {
       name_address = new_local_name(state, function_address, function_length);
       name_length = compiler.state_get(state, 48);
       slot = symbols.add_scalar(state, name_address, name_length);
-      store64(0, add(locals, mul(slot, 16)));
+      store64(add(0x100000, slot), add(locals, mul(slot, 16)));
       store64(0, add(add(locals, mul(slot, 16)), 8));
       parameter_count = add(parameter_count, 1);
 

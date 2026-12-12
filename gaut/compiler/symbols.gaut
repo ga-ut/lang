@@ -404,6 +404,132 @@ fn resolve_calls(state) {
   return 0;
 }
 
+# Bit i permits the parameter address to have low three bits i. Adding
+# a displacement rotates these eight possibilities back to the caller.
+fn allowed_bases(mask, displacement) {
+  return bitand(shr(bitor(mask, shl(mask, 8)), bitand(displacement, 7)), 255);
+}
+
+fn requirement(head, slot) {
+  let item = load64(head);
+  let found = 0;
+  while bitand(lt(0, item), eq(found, 0)) {
+    if eq(load32(add(item, 8)), slot) { found = item; }
+    item = load64(item);
+  }
+  return found;
+}
+
+# One contiguous fixed block must contain every required byte. Keep one
+# span and alignment mask per parameter even if many call paths meet.
+fn require_span(state, head, slot, start, size, mask) {
+  let item = requirement(head, slot);
+  if item {
+    let prior = load64(add(item, 16));
+    let bytes = load64(add(item, 24));
+    mask = bitand(mask, load32(add(item, 12)));
+    # Offsets wrap as words. Only compare distances that could fit in a
+    # fixed block, so e.g. -8 and 0 describe neighbouring words.
+    let distance = sub(start, prior);
+    if lt(distance, 917504) {
+      start = prior;
+      size = add(distance, size);
+    } else {
+      distance = sub(prior, start);
+      if lt(distance, 917504) { bytes = add(distance, bytes); }
+      else { bytes = 917505; }
+    }
+    if lt(size, bytes) { size = bytes; }
+    if lt(917504, size) { size = 917505; }
+  } else {
+    item = compiler.table_space(state, 32);
+    store64(load64(head), item);
+    store32(slot, add(item, 8));
+    store64(item, head);
+  }
+  store32(mask, add(item, 12));
+  store64(start, add(item, 16));
+  store64(size, add(item, 24));
+  return 0;
+}
+
+fn check_argument(state, functions, head, event, unit) {
+  let length = load32(add(event, 16));
+  let slot = load32(add(event, 20));
+  let kind = load32(add(event, 24));
+  let offset = load64(add(event, 32));
+  if eq(length, 0) {
+    # A byte permits every base, a four-byte word permits 0 and 4,
+    # and an eight-byte word permits only 0 before adding the offset.
+    let bases = 255;
+    if eq(kind, 4) { bases = 17; }
+    if eq(kind, 8) { bases = 1; }
+    drop require_span(state, head, slot, offset, kind, allowed_bases(bases, offset));
+  } else {
+    let name = add(load64(add(unit, 16)), load32(add(event, 12)));
+    let target = function_resolve(state, name, length, load64(add(state, 176)));
+    if eq(target, 0) { drop compiler.fail(state); }
+    if eq(lt(slot, load64(add(target, 16))), 0) { drop compiler.fail(state); }
+    let callee = add(functions, mul(load32(add(target, 32)), 16));
+    let needed = requirement(add(callee, 8), slot);
+    if needed {
+      let start = add(offset, load64(add(needed, 16)));
+      let size = load64(add(needed, 24));
+      let mask = allowed_bases(load32(add(needed, 12)), offset);
+      if lt(kind, 0x100000) {
+        if eq(span.contains(kind, start, size), 0) { drop compiler.fail_access(state, name, 0); }
+        if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
+      } else {
+        drop require_span(state, head, sub(kind, 0x100000), start, size, mask);
+      }
+    }
+  }
+  return 0;
+}
+
+fn check_arguments(state, queue) {
+  let event = load64(add(state, 2096));
+  if event {
+    let count = load64(add(state, 64));
+    let functions = compiler.table_space(state, mul(count, 16));
+    let index = 0;
+    while lt(index, count) {
+      let entry = add(functions, mul(index, 16));
+      store64(0, entry);
+      store64(0, add(entry, 8));
+      index = add(index, 1);
+    }
+    # Reverse the analysis log into source order within each function.
+    while event {
+      let next = load64(event);
+      let list = add(functions, mul(load32(add(event, 8)), 16));
+      store64(load64(list), event);
+      store64(event, list);
+      event = next;
+    }
+    # Slot allocation left the acyclic graph in caller-first order.
+    # Walk backwards so even forward and cross-module callees are ready.
+    while index {
+      index = sub(index, 1);
+      let id = load32(add(queue, mul(index, 4)));
+      let current = add(functions, mul(id, 16));
+      event = load64(current);
+      if event {
+        let module = load32(add(compiler.function_at(state, id), 12));
+        store64(module, add(state, 176));
+        let unit = request.entry(load64(add(state, 240)), module);
+        while event {
+          drop check_argument(state, functions, add(current, 8), event, unit);
+          event = load64(event);
+        }
+      }
+    }
+    store64(0, add(state, 2096));
+    store64(functions, add(state, 2056));
+  }
+  return 0;
+}
+
 fn mark_reachable_functions(state, queue) {
   let head = 0;
   let tail = 1;

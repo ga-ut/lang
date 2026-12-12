@@ -295,6 +295,7 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   drop symbols.resolve_calls(state);
   let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
   drop symbols.allocate_local_slots(state, queue);
+  drop symbols.check_arguments(state, queue);
   drop symbols.mark_reachable_functions(state, queue);
   drop symbols.layout_reachable_functions(state);
 

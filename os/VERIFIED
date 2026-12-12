@@ -1,6 +1,28 @@
 Gaut verification
 2026-12-12
 
+Fixed-block arguments across Gaut calls (2026-12-12)
+
+All 43 cases and four release profiles passed. All four dist checksums
+matched. In networkless QEMU, the retained Gaut OS compiler built two
+successive generations. Both matched the freestanding native build.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   0d1dbfe092fb1a498b2c6b952ab24711891580c56fee58f6d95bed83b5fb7056
+virt-net               135168   d537797a448373083d2d3e7bcc0ae18651b295f026ce4fd78afbe1edda27ee7d
+nvdla-vp/resident      135168   1320a9aaff167602633e6549eef63967a57afe607fb1528417f513f0da748d93
+
+The NVDLA check covers compiler images only. AArch64 Linux reproduced
+its native compiler and the virt-net image. Nineteen valid outputs
+matched 308a147 byte for byte. See docs/PERFORMANCE.md for build cost.
+
+Changing only the callee made a cached caller fail at view.gaut:5:10
+on macOS, Linux and Gaut OS. Restoring it reused all four modules,
+including after a Gaut OS reboot. macOS and Linux also rejected an
+edit to the caller alone. In one boot the resident compiler rejected
+seven bad calls and passed a valid test after each. The guest requested
+shutdown, QEMU exited successfully and no emulator was left running.
+
 Consecutive sender compilation (2026-12-12)
 
 All 42 cases and four release profiles passed. All four dist checksums

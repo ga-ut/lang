@@ -13,6 +13,7 @@ expression-registers.case
 external-application.case
 fixed-memory-alias.case
 fixed-memory-bounds.case
+fixed-memory-calls.case
 fixed-point-comparison.case
 flash-source-catalog.case
 function-workspace.case

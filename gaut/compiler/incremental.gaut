@@ -2,14 +2,15 @@
 # publishes the candidate only after compilation succeeds.
 # The header holds the compiler identity, request profile and code length.
 # A module record stores name and source spans, function-file offset and count, arena bounds,
-# call range and emitted byte range (each pair occupies two words).
+# call range, emitted byte range and access facts (each pair occupies two words).
 # Each function records its name span, arity, word and local counts, register
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
+fn magic() { return 0x33434e4954554147; } # GAUTINC3
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
-fn module_record(bank, index) { return add(add(bank, 128), mul(index, 96)); }
+fn module_record(bank, index) { return add(add(bank, 128), mul(index, 112)); }
 fn function_record(bank, module, local_id) {
   return add(add(bank, load64(add(module, 32))), mul(local_id, 64));
 }
@@ -21,6 +22,45 @@ fn copy(to, from, size) {
   }
   return to;
 }
+
+# A 32-byte fact omits the in-memory link. The owning function ID is
+# module-relative. A zero spelling length denotes a primitive access.
+fn valid_accesses(bank, bytes, module) {
+  let offset = load64(add(module, 96));
+  let count = load64(add(module, 104));
+  let source_size = load64(add(module, 24));
+  let ok = bitand(eq(lt(offset, data_start()), 0), eq(bitand(offset, 7), 0));
+  if ok { ok = eq(lt(shr(bytes, 5), count), 0); }
+  if ok { ok = span.contains(bytes, offset, mul(count, 32)); }
+  let i = 0;
+  while bitand(ok, lt(i, count)) {
+    let record = add(add(bank, offset), mul(i, 32));
+    let id = load32(record);
+    let spelling_offset = load32(add(record, 4));
+    let length = load32(add(record, 8));
+    let slot = load32(add(record, 12));
+    let kind = load32(add(record, 16));
+    ok = bitand(lt(id, load64(add(module, 40))), eq(load32(add(record, 20)), 0));
+    if ok {
+      let arity = load64(add(function_record(bank, module, id), 16));
+      if length {
+        ok = bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length));
+        if lt(kind, 0x100000) {
+          ok = bitand(ok, bitand(lt(0, kind), lt(kind, 917505)));
+        } else {
+          ok = bitand(ok, lt(sub(kind, 0x100000), arity));
+        }
+      } else {
+        # Even the shortest memory primitive (load8) occupies five bytes.
+        ok = bitand(lt(slot, arity), span.contains(source_size, spelling_offset, 5));
+        ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+      }
+    }
+    i = add(i, 1);
+  }
+  return ok;
+}
+
 fn valid(bank, bytes, compiler_id) {
   let ok = bitand(lt(0, bank), bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0)));
   let module_count = 0;
@@ -29,7 +69,7 @@ fn valid(bank, bytes, compiler_id) {
     # The minimum extent above covers these fixed header fields.
     module_count = load64(add(bank, 56));
     image_end = load64(add(bank, 64));
-    ok = bitand(eq(load64(bank), 0x32434e4954554147),
+    ok = bitand(eq(load64(bank), magic()),
       bitand(eq(load64(add(bank, 8)), compiler_id),
       bitand(eq(load64(add(bank, 16)), bytes),
       bitand(eq(lt(64, module_count), 0), eq(lt(262144, image_end), 0)))));
@@ -73,6 +113,7 @@ fn valid(bank, bytes, compiler_id) {
       let function = function_record(bank, module, i);
       ok = span.contains(load64(add(module, 24)), load64(function), load64(add(function, 8)));
       if ok { ok = eq(lt(256, load64(add(function, 32))), 0); }
+      if ok { ok = eq(lt(load64(add(function, 32)), load64(add(function, 16))), 0); }
       i = add(i, 1);
     }
     i = 0;
@@ -82,6 +123,7 @@ fn valid(bank, bytes, compiler_id) {
       if ok { ok = lt(load32(add(call, 12)), function_count); }
       i = add(i, 1);
     }
+    if ok { ok = valid_accesses(bank, bytes, module); }
     index = add(index, 1);
   }
   return ok;
@@ -95,7 +137,7 @@ fn open(session, previous, bytes, next, compiler_id) {
   if valid(previous, bytes, compiler_id) { store64(previous, session); }
   store64(next, add(session, 8));
   store64(data_start(), add(session, 16));
-  store64(0x32434e4954554147, next);
+  store64(magic(), next);
   store64(compiler_id, add(next, 8));
   return 0;
 }
@@ -130,6 +172,7 @@ fn reserve(session, size) {
 }
 
 fn start_unit(state, unit, index) {
+  store64(load64(add(state, 2096)), add(state, 2104));
   let session = load64(add(state, 248));
   let prior = load64(session);
   let next = load64(add(session, 8));
@@ -224,7 +267,38 @@ fn replay(state, unit, old) {
     store64(add(load64(add(state, 16)), mul(words, 4)), add(state, 16));
     i = add(i, 1);
   }
+  # The disk list is newest first. Prepend oldest first to reproduce the
+  # parser's event order using the current build's function IDs.
+  let first = load64(first_id_slot(session, module));
+  let facts = add(prior, load64(add(old, 96)));
+  let remaining = load64(add(old, 104));
+  while remaining {
+    remaining = sub(remaining, 1);
+    let record = add(facts, mul(remaining, 32));
+    drop compiler.note_access(state, add(first, load32(record)), load32(add(record, 4)),
+      load32(add(record, 8)), load32(add(record, 12)), load32(add(record, 16)), load64(add(record, 24)));
+  }
   if eq(eq(load64(add(old, 48)), load64(add(old, 56))), 0) { store64(load64(add(old, 56)), add(state, 88)); }
+  return 0;
+}
+
+fn save_accesses(state, session, module, first) {
+  let event = load64(add(state, 2096));
+  let previous = load64(add(state, 2104));
+  let start = load64(add(session, 16));
+  store64(start, add(module, 96));
+  while bitand(eq(eq(event, previous), 0), lt(0, load64(add(session, 8)))) {
+    let record = reserve(session, 32);
+    if record {
+      store32(sub(load32(add(event, 8)), first), record);
+      store32(load32(add(event, 12)), add(record, 4));
+      store64(load64(add(event, 16)), add(record, 8));
+      store64(load32(add(event, 24)), add(record, 16));
+      store64(load64(add(event, 32)), add(record, 24));
+      event = load64(event);
+    }
+  }
+  store64(shr(sub(load64(add(session, 16)), start), 5), add(module, 104));
   return 0;
 }
 
@@ -253,6 +327,7 @@ fn analyzed(state) {
       store64(load64(add(symbol, 40)), add(function, 40));
       i = add(i, 1);
     }
+    if records { drop save_accesses(state, session, module, first); }
   }
   return 0;
 }

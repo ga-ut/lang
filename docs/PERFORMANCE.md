@@ -198,6 +198,36 @@ The integer and hash programs retained the exact executables timed above.
 The same byte comparison passed for the NVDLA board, its resident OS
 and the accelerator cell against the direct-checking compiler.
 
+## Checking fixed-block arguments
+
+On 2026-12-12 an Apple M4 used the `308a147` compiler and the new compiler
+to build the same updated `gaut/native` sources for macOS. Both produced
+the same 151985-byte executable. Each mode warmed both compilers once and
+alternated their order for 20 pairs. Times are child user plus system CPU.
+Each compiler kept its own cache. Every timed incremental invocation reused
+all 16 modules.
+
+| Mode | Previous median (range), ms | New median (range), ms |
+| --- | ---: | ---: |
+| Full | 15.660 (15.210–16.445) | 15.850 (15.397–16.487) |
+| Warm incremental | 6.395 (6.012–6.763) | 6.527 (6.279–6.954) |
+
+The medians increased 1.2% and 2.1% with overlapping ranges. The cache grew
+from 470032 to 503664 bytes. The compiler records a 40-byte fact for each
+tracked argument or unconditional parameter access in its existing 4 MiB
+workspace. It walks the slot allocator's topological order backwards to
+compute a required byte span and the permitted address alignments for each
+accessed parameter. The temporary index takes 16 bytes per function and
+each such parameter takes 32 bytes. A shared callee contributes its summary
+once per relevant argument, independent of the number of deeper call paths.
+
+Nineteen target outputs matched `308a147` byte for byte. The integer and
+hash workloads matched for macOS, Linux and Gaut OS. The fixed-block call,
+dynamic address and alias fixtures matched for all four profiles, and the
+NVDLA application matched for the child profile. The compiler emits no
+runtime instructions for this check. [Rules](GAUT-SPEC.md#8-canonical-memory-primitives)
+· [Incremental regression](../tests/cases/incremental-build.case)
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

@@ -265,9 +265,22 @@ extents and offsets suffice even when the two blocks have different names.
 Before checking a `while` condition or body, it forgets the incoming values
 of scalars assigned anywhere in the body. A definite assignment can establish
 a value again within the body. The loop exit also includes the path with
-zero iterations. Calls preserve the caller's scalars. A load, parameter,
-function result or untracked address carries the ordinary word contract.
-These rules apply to the six memory primitives and emit no instructions.
+zero iterations. Calls preserve the caller's scalars.
+
+A parameter can carry an address relative to the caller's block. The compiler
+records unconditional reads and writes at constant offsets from that parameter.
+Passing the parameter on to another function at a constant offset carries the
+same requirements back through the resolved, acyclic call graph. Each call
+with a known fixed-block argument must satisfy every required byte range and
+alignment. Diagnostics point to that call. Adding or subtracting a constant
+can bring an end address back inside its block before an access.
+
+An access or forwarding call inside a conditional or loop body does not
+impose an unconditional requirement on its function's parameters. A loaded
+word, function result, separately supplied variable index or unknown raw
+address carries the ordinary word contract. The caller must validate those
+accesses. These checks apply to the six memory primitives and emit no
+instructions.
 
 For a buffer whose length arrives at runtime, a project can include
 the ordinary Gaut module `span = path/to/span.gaut`. Its function

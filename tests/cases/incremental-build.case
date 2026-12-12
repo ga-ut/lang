@@ -10,6 +10,10 @@ stage	tests/fixtures/incremental-build/app.gaut	-	app.gaut
 stage	tests/fixtures/incremental-build/view.gaut	-	view.gaut
 stage	tests/fixtures/incremental-build/seed.gaut	-	seed.gaut
 stage	tests/fixtures/incremental-build/independent.gaut	-	independent.gaut
+stage	tests/fixtures/incremental-build/access/view.gaut	-	caller.gaut
+stage	tests/fixtures/incremental-build/access/past.gaut	-	past.gaut
+stage	tests/fixtures/incremental-build/access/seed.gaut	-	reader.gaut
+stage	tests/fixtures/incremental-build/access/outside.gaut	-	outside.gaut
 begin	test
 source	fixture
 line	fn value() { return 7; }
@@ -152,3 +156,69 @@ incremental	-	gaut.project	app
 same	clean	app
 expect	8\n
 execute	./app
+
+# Keep the signature unchanged and move one end of a cross-module load.
+stage	caller.gaut	-	view.gaut
+stage	reader.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	calls
+same	clean	calls
+stage	calls.gaut-cache	-	valid.cache
+expect	8\n
+execute	./calls
+
+# Only the callee changed. The cached caller still supplies eight bytes.
+stage	outside.gaut	-	seed.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	calls
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	calls
+same	clean	calls
+same	valid.cache	calls.gaut-cache
+
+# Restore the callee and move only the caller's address one past the end.
+stage	reader.gaut	-	seed.gaut
+stage	past.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	calls
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	calls
+same	clean	calls
+same	valid.cache	calls.gaut-cache
+
+stage	caller.gaut	-	view.gaut
+compile	-	gaut.project	clean
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	calls
+same	clean	calls
+expect	8\n
+execute	./calls
+
+# Repeat the callee edit in Gaut OS. A rejected build must leave the last
+# good cache on flash so the next boot can reuse every restored module.
+request	gaut-os	gaut.project
+artifact	calls.img
+flash	calls.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	calls.img
+stage	outside.gaut	-	seed.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	reader.gaut	-	seed.gaut
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	calls.img

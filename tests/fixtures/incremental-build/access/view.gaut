@@ -1,0 +1,6 @@
+fn value() {
+  memory record 8;
+  store64(7, record);
+  let address = add(record, 0);
+  return seed.value(address);
+}

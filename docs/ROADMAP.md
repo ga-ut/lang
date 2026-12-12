@@ -218,12 +218,19 @@ Each request still installs and runs a fresh cell. The alternating workload
 had a higher median CPU cost. [Measurements](PERFORMANCE.md#consecutive-sender-requests)
 · [Lifetime and isolation](OS.md#consecutive-sender-requests)
 
-Next, carry fixed-block access checks across function arguments. A direct
-`load64(add(record, 8))` on an eight-byte block is rejected today. Passing
-the same address to a function that loads a word currently compiles. Check
-provable violations across modules and forward calls, including incremental
-builds after a callee change. Keep one-past address arithmetic legal, preserve
-unknown raw addresses and verify the bytes of valid programs.
+The compiler checks fixed-block arguments against unconditional parameter
+accesses in the current call graph. It composes constant offsets through
+forward and cross-module calls. A changed caller or callee can invalidate a
+previously valid call even when the other module is reused. Unknown addresses
+and conditional accesses still need explicit care.
+[Call tests](../tests/cases/fixed-memory-calls.case) ·
+[Cost and limits](PERFORMANCE.md#checking-fixed-block-arguments)
+
+Next, check known byte ranges passed to `host.read` and `host.write`. All
+four profiles currently accept `host.write(1, add(message, 8), 1)` for an
+eight-byte block. Reject the one-byte overrun while accepting a zero-byte
+request at that same address. Preserve dynamic counts, raw addresses and
+the order of I/O effects.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

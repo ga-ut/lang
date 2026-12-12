@@ -66,6 +66,7 @@ fn open_tables(state, base, bytes) {
   store64(add(base, bytes), add(state, 2064));
   store64(0, add(state, 2072));
   store64(0, add(state, 2080));
+  store64(0, add(state, 2096));
   let bucket = add(state, 8192);
   let end = add(bucket, 8192);
   while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
@@ -78,6 +79,24 @@ fn table_space(state, bytes) {
   if lt(sub(load64(add(state, 2064)), cursor), bytes) { drop table_full(state); }
   store64(add(cursor, bytes), add(state, 2056));
   return cursor;
+}
+
+# An access with no callee name describes a required parameter access
+# (slot, width, displacement). A named call describes one actual argument
+# (position, block extent or parameter tag, displacement). Keep source
+# offsets relative to the unit so replay can use its current address.
+fn note_access(state, id, source_offset, length, slot, kind, displacement) {
+  let event = table_space(state, 40);
+  store64(load64(add(state, 2096)), event);
+  store32(id, add(event, 8));
+  store32(source_offset, add(event, 12));
+  store32(length, add(event, 16));
+  store32(slot, add(event, 20));
+  store32(kind, add(event, 24));
+  store32(0, add(event, 28));
+  store64(displacement, add(event, 32));
+  store64(event, add(state, 2096));
+  return 0;
 }
 
 # Symbol fields +0..31 keep the name, arity and code start. The remainder
