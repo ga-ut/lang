@@ -351,7 +351,9 @@ fn forget_loop_writes(state, locals) {
   return lexer.next_token(state);
 }
 
-fn parse_expression(state, locals, fact) {
+# In a condition return the branch patch site. In a value or statement
+# context return the number of outputs as usual.
+fn parse_expression(state, locals, fact, condition) {
   # Only analysis consumes address facts. Both passes still resolve names,
   # check arities and emit operations in source order.
   let analysis = eq(compiler.state_get(state, 216), 1);
@@ -359,6 +361,7 @@ fn parse_expression(state, locals, fact) {
   let need_value = 1;
   let done = 0;
   let result_outputs = 1;
+  let comparison = 0;
   let kind = 0;
   let address = 0;
   let length = 0;
@@ -492,7 +495,15 @@ fn parse_expression(state, locals, fact) {
               drop compiler.check_arity(state, address, length, load64(add(frame, 32)), arguments);
               if analysis { drop finish_fact(state, frame, fact); }
               result_outputs = load64(add(frame, 40));
-              drop emit_callable(state, frame, arguments);
+              # Only the outermost comparison feeds the branch. Nested
+              # comparisons remain ordinary words for their consumers.
+              if condition {
+                if eq(compiler.state_get(state, 120), add(base_depth, 1)) {
+                  let id = load8(add(frame, 16));
+                  if lt(sub(id, 24), 2) { comparison = id; }
+                }
+              }
+              if eq(comparison, 0) { drop emit_callable(state, frame, arguments); }
               drop expression_pop(state);
               drop lexer.next_token(state);
               need_value = 0;
@@ -507,11 +518,15 @@ fn parse_expression(state, locals, fact) {
     }
   }
 
+  if condition {
+    if eq(eq(result_outputs, 1), 0) { drop compiler.fail(state); }
+    result_outputs = operands.emit_false_branch(state, comparison);
+  }
   return result_outputs;
 }
 
 fn parse_value(state, locals, fact) {
-  if eq(eq(parse_expression(state, locals, fact), 1), 0) { drop compiler.fail(state); }
+  if eq(eq(parse_expression(state, locals, fact, 0), 1), 0) { drop compiler.fail(state); }
   return 0;
 }
 
@@ -672,14 +687,14 @@ fn parse_function(state) {
         if eq(bitand(info, 255), 6) {
           if analysis { store64(save_facts(state, locals, saved), add(block_entry, 24)); }
           branch = emitter.emit_jump(state);
-          drop emitter.patch_zero_branch(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
+          drop emitter.patch_condition(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
           drop lexer.next_token(state);
           drop lexer.require_kind(state, 5);
           drop block_set(state, 2, branch, 0);
           drop lexer.next_token(state);
         } else {
           if analysis { drop join_facts(state, locals, saved); }
-          drop emitter.patch_zero_branch(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
+          drop emitter.patch_condition(state, load64(add(block_entry, 8)), compiler.state_get(state, 136));
           drop block_pop(state);
         }
       } else {
@@ -693,7 +708,7 @@ fn parse_function(state) {
             drop compiler.state_set(state, 256, sub(compiler.state_get(state, 256), 1));
             branch = emitter.emit_jump(state);
             drop emitter.patch_branch(state, branch, load64(add(block_entry, 8)), 0);
-            drop emitter.patch_zero_branch(state, load64(add(block_entry, 16)), compiler.state_get(state, 136));
+            drop emitter.patch_condition(state, load64(add(block_entry, 16)), compiler.state_get(state, 136));
             drop block_pop(state);
             drop lexer.next_token(state);
           } else {
@@ -768,8 +783,7 @@ fn parse_function(state) {
             } else {
               if eq(id, 5) {
                 drop lexer.next_token(state);
-                drop parse_value(state, locals, fact);
-                branch = emitter.emit_zero_branch(state);
+                branch = parse_expression(state, locals, fact, 1);
                 drop lexer.require_kind(state, 5);
                 block_entry = block_push(state, 1, branch, 0);
                 if analysis { store64(save_facts(state, locals, 0), add(block_entry, 24)); }
@@ -784,8 +798,7 @@ fn parse_function(state) {
                     drop forget_loop_writes(state, locals);
                   }
                   drop lexer.next_token(state);
-                  drop parse_value(state, locals, fact);
-                  entry = emitter.emit_zero_branch(state);
+                  entry = parse_expression(state, locals, fact, 1);
                   drop lexer.require_kind(state, 5);
                   block_entry = block_push(state, 3, branch, entry);
                   if analysis { store64(incoming, add(block_entry, 24)); }
@@ -819,7 +832,7 @@ fn parse_function(state) {
 
                     drop compiler.state_set(state, 0, name_address);
                     drop lexer.next_token(state);
-                    expression_outputs = parse_expression(state, locals, fact);
+                    expression_outputs = parse_expression(state, locals, fact, 0);
                     if expression_outputs {
                       drop compiler.fail(state);
                     }

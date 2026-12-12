@@ -22,8 +22,11 @@ fn immediate(opcode, value) {
   return result;
 }
 
-fn emit_arithmetic(state, id) {
+# Comparisons leave flags for their immediate consumer. Return the
+# condition for false (NE for equality, HS for unsigned less-than).
+fn emit_binary(state, id) {
   let opcode = 0;
+  let inverse = 0;
   if eq(id, 16) { opcode = 0x8b000000; }
   if eq(id, 17) { opcode = 0xcb000000; }
   if eq(id, 18) { opcode = 0x9b007c00; }
@@ -32,13 +35,12 @@ fn emit_arithmetic(state, id) {
   if eq(id, 21) { opcode = 0xca000000; }
   if eq(id, 22) { opcode = 0x9ac02000; }
   if eq(id, 23) { opcode = 0x9ac02400; }
-  if eq(id, 24) { opcode = 0x9a9f17e0; }
-  if eq(id, 25) { opcode = 0x9a9f27e0; }
+  if eq(id, 24) { inverse = 1; }
+  if eq(id, 25) { inverse = 2; }
+  if inverse { opcode = 0xeb00001f; }
   if eq(opcode, 0) { drop compiler.fail(state); }
-  let comparison = lt(23, id);
   let shifting = bitor(eq(id, 22), eq(id, 23));
   let instruction = opcode;
-  if comparison { instruction = 0xeb00001f; }
   let count = compiler.state_get(state, 200);
   let direct = 0;
   let deferred = 0;
@@ -48,7 +50,7 @@ fn emit_arithmetic(state, id) {
       let value = load64(add(top, 8));
       if eq(id, 16) { direct = immediate(0x91000000, value); }
       if eq(id, 17) { direct = immediate(0xd1000000, value); }
-      if comparison { direct = immediate(0xf100001f, value); }
+      if inverse { direct = immediate(0xf100001f, value); }
       # Word multiplication by a single set bit is a left shift, even
       # when the product wraps. Keep it available to an enclosing access.
       if bitand(eq(id, 18), lt(0, value)) {
@@ -83,11 +85,52 @@ fn emit_arithmetic(state, id) {
     if direct { instruction = direct; }
     else { instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 16)); }
     instruction = bitor(instruction, shl(emitter.take_operand(state, 0, 1), 5));
-    let target = emitter.remember(state, 3, 0);
-    if comparison { drop emitter.emit_word(state, instruction); instruction = opcode; }
-    drop emitter.emit_word(state, bitor(instruction, target));
+    if eq(inverse, 0) { instruction = bitor(instruction, emitter.remember(state, 3, 0)); }
+    drop emitter.emit_word(state, instruction);
+  }
+  return inverse;
+}
+
+fn emit_arithmetic(state, id) {
+  let inverse = emit_binary(state, id);
+  if inverse {
+    # CSET materializes the comparison as an ordinary zero or one.
+    let instruction = bitor(0x9a9f07e0, shl(inverse, 12));
+    drop emitter.emit_word(state, bitor(instruction, emitter.remember(state, 3, 0)));
   }
   return 0;
+}
+
+fn literal_zero(entry) {
+  return bitand(eq(load64(entry), 1), eq(load64(add(entry, 8)), 0));
+}
+
+# Branch on a false condition. A literal zero needs no register or CMP
+# in eq(x, 0), eq(0, x) and lt(0, x). The other operand is consumed
+# normally, including any pending shift or reload after a call.
+fn emit_false_branch(state, comparison) {
+  let instruction = 0;
+  if comparison {
+    let count = compiler.state_get(state, 200);
+    let top = sub(add(add(state, 288), mul(count, 16)), 16);
+    if bitand(eq(comparison, 24), lt(0, count)) {
+      if literal_zero(top) {
+        drop compiler.state_set(state, 200, sub(count, 1));
+        instruction = bitor(0xb5000000, emitter.take_operand(state, 0, 1));
+      }
+    }
+    if bitand(eq(instruction, 0), lt(1, count)) {
+      if literal_zero(sub(top, 16)) {
+        instruction = bitor(0xb4000000, emitter.take_operand(state, 0, 1));
+        if eq(comparison, 24) { instruction = bitor(instruction, 0x01000000); }
+        drop compiler.state_set(state, 200, sub(count, 2));
+      }
+    }
+    if eq(instruction, 0) { instruction = bitor(0x54000000, emit_binary(state, comparison)); }
+  } else {
+    instruction = bitor(0xb4000000, emitter.take_operand(state, 0, 1));
+  }
+  return emitter.emit_condition(state, instruction);
 }
 
 # Prefer a 12-bit unsigned element offset. LDUR and STUR also accept a

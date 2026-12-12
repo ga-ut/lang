@@ -39,6 +39,15 @@ end-source
 save-source	seven.gaut
 begin	test
 source	fixture
+line	fn value() {
+line	  let x = 3;
+line	  if lt(x, 4) { x = add(x, 2); }
+line	  return x;
+line	}
+end-source
+save-source	branch.gaut
+begin	test
+source	fixture
 line	fn value() { return add(3, 4); }
 end-source
 save-source	longer.gaut
@@ -107,7 +116,26 @@ expect	gaut-os: stored seed\ngaut-os: ready\n
 expect	reuse app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
 export	clean.img
 
-# Growing seed moves independent. The branch from app to independent must change.
+# Inserting a condition in seed moves independent. The call from app
+# must move with it. The call from view to seed stays in place.
+stage	branch.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\nreuse view\ncompile seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	6\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	compile app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+
+# Shrinking seed must also move the call back.
 stage	longer.gaut	-	seed.gaut
 compile	-	gaut.project	clean
 expect	compile app\nreuse view\ncompile seed\nreuse independent\n

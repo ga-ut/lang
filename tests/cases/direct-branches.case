@@ -1,0 +1,116 @@
+# Exercise the same conditions on the host and at EL0. Build every profile.
+run-source	tests/fixtures/direct-branches/values.gaut
+request	linux	tests/fixtures/direct-branches/values.gaut
+artifact	linux
+request	macos	tests/fixtures/direct-branches/values.gaut
+artifact	macos
+request	gaut-os	tests/fixtures/direct-branches/values.gaut
+artifact	board
+# A store has no result and cannot serve as a condition.
+begin	gaut-os
+source	invalid
+line	fn main() { memory byte 1; if store8(1, byte) {} return 0; }
+end-source
+emit
+request	test	tests/fixtures/direct-branches/values.gaut
+# Exercise both sides of a false branch over more than 32767 instructions.
+begin	test
+source	far
+line	fn test(a, b) { let x = 0; if lt(a, b) {
+repeat	11800	x=add(x,1);
+line	} else { x = 9; } return x; }
+line	fn main() {
+line	  let taken = test(0xffffffffffffffff, 0);
+line	  let skipped = test(0, 0xffffffffffffffff);
+line	  return bitor(bitxor(taken, 9), bitxor(skipped, 11800));
+line	}
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Echo each byte once, including the one that terminates the loop.
+request	gaut-os	tests/fixtures/direct-branches/uart.gaut
+artifact	uart
+kernel	uart
+console	+az+za.bb
+expect	+az<+za>.bb=
+boot
+
+# All 9440 conditions must fit in the same 256 KiB output arena.
+# Each function takes 511 true paths and then 79 false paths.
+kernel	resident
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+range	0	1	16	m% = m%.gaut\n
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn main() { let failed = 0;
+range	0	1	16	failed = bitor(failed, m%.check());\n
+line	return failed; }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn check() { let x = 0;
+repeat	590	if lt(x, 511) { x = add(x, 1); }\n
+line	return bitxor(x, 511); }
+end-source	19519
+save-source	m0.gaut
+save-source	m1.gaut
+save-source	m2.gaut
+save-source	m3.gaut
+save-source	m4.gaut
+save-source	m5.gaut
+save-source	m6.gaut
+save-source	m7.gaut
+save-source	m8.gaut
+save-source	m9.gaut
+save-source	m10.gaut
+save-source	m11.gaut
+save-source	m12.gaut
+save-source	m13.gaut
+save-source	m14.gaut
+save-source	m15.gaut
+enter-release
+run-source	gaut.project
+compile	macos	gaut.project	branch.macho
+compile	linux	gaut.project	branch.elf
+compile	gaut-os	gaut.project	branch.img
+compile	child	gaut.project	branch.child
+flash	branch.flash
+request	workspace	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored m0\ngaut-os: ready\n
+expect	gaut-os: stored m1\ngaut-os: ready\n
+expect	gaut-os: stored m2\ngaut-os: ready\n
+expect	gaut-os: stored m3\ngaut-os: ready\n
+expect	gaut-os: stored m4\ngaut-os: ready\n
+expect	gaut-os: stored m5\ngaut-os: ready\n
+expect	gaut-os: stored m6\ngaut-os: ready\n
+expect	gaut-os: stored m7\ngaut-os: ready\n
+expect	gaut-os: stored m8\ngaut-os: ready\n
+expect	gaut-os: stored m9\ngaut-os: ready\n
+expect	gaut-os: stored m10\ngaut-os: ready\n
+expect	gaut-os: stored m11\ngaut-os: ready\n
+expect	gaut-os: stored m12\ngaut-os: ready\n
+expect	gaut-os: stored m13\ngaut-os: ready\n
+expect	gaut-os: stored m14\ngaut-os: ready\n
+expect	gaut-os: stored m15\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

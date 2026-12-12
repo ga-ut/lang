@@ -92,6 +92,32 @@ fn report_loop(image, size) {
   return print_field(bitand(eq(loops, 1), bitand(eq(private_accesses, 0), lt(0, direct_adds))), 10);
 }
 
+# Distinguish tests of comparison flags and registers from comparisons
+# that have to produce a word. Ignore the ELF header and branch distances.
+fn report_branches(image, size) {
+  let offset = 120;
+  let higher_or_same = 0;
+  let unequal = 0;
+  let zero = 0;
+  let nonzero = 0;
+  let materialized = 0;
+  while lt(offset, size) {
+    let word = load32(add(image, offset));
+    let branch = bitand(word, 0xff00001f);
+    higher_or_same = add(higher_or_same, eq(branch, 0x54000002));
+    unequal = add(unequal, eq(branch, 0x54000001));
+    zero = add(zero, eq(shr(word, 24), 0xb4));
+    nonzero = add(nonzero, eq(shr(word, 24), 0xb5));
+    materialized = add(materialized, eq(bitand(word, 0xffff0fe0), 0x9a9f07e0));
+    offset = add(offset, 4);
+  }
+  drop print_field(higher_or_same, 9);
+  drop print_field(unequal, 9);
+  drop print_field(zero, 9);
+  drop print_field(nonzero, 9);
+  return print_field(materialized, 10);
+}
+
 fn main() {
   memory frame 262160;
   let count = host.read(0, frame, 262160);
@@ -99,8 +125,9 @@ fn main() {
     let mode = load64(frame);
     let size = sub(count, 16);
     if eq(bitand(size, 4095), 0) {
+      if bitor(eq(mode, 1), eq(mode, 2)) { drop report(add(frame, 16), size, mode); }
       if eq(mode, 3) { drop report_loop(add(frame, 16), size); }
-      else { if bitor(eq(mode, 1), eq(mode, 2)) { drop report(add(frame, 16), size, mode); } }
+      if eq(mode, 4) { drop report_branches(add(frame, 16), size); }
     }
   }
   return 0;

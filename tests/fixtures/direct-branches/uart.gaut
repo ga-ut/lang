@@ -1,0 +1,16 @@
+fn echo(port) {
+  while bitand(load32(add(port, 24)), 16) {}
+  let byte = bitand(load32(port), 255);
+  store32(byte, port);
+  return byte;
+}
+
+fn main() {
+  let port = 0x09000000;
+  while eq(echo(port), 43) {
+    if lt(echo(port), echo(port)) { store32(60, port); }
+    else { store32(62, port); }
+  }
+  if eq(echo(port), echo(port)) { store32(61, port); }
+  return 0;
+}

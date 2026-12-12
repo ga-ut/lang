@@ -562,6 +562,96 @@ Revised Gaut used 0.56% and 0.74% more CPU than the two C medians for
 integer, and 0.40% and 0.46% more for hash. Relative to Rust the changes
 were +0.12% and −0.40%. These small differences describe this run only.
 
+## AArch64 conditional branches
+
+When the entire condition is an equality or an unsigned less-than
+comparison, the [selector](../gaut/compiler/operands.gaut) emits a
+comparison followed immediately by a branch on the false condition.
+For example, the integer loop now ends its test with `CMP` and `B.HS`.
+The previous sequence used `CMP`, `CSET` and `CBZ`. With a zero literal
+still available, `eq(x, 0)` and `eq(0, x)` can use `CBNZ` directly.
+`lt(0, x)` can use `CBZ`. An ordinary word condition still uses `CBZ`.
+
+The [branch fixture](../tests/fixtures/codegen-baseline/branch.gaut)
+uses five comparisons as conditions and two in a sum. The guest
+counts one `B.HS`, one `B.NE`, one `CBZ`, two `CBNZ` and two `CSET`
+instructions. The [execution tests](../tests/cases/direct-branches.case)
+also check a branch spanning more than 32767 instructions, calls,
+spills, nested loops and ordered PL011 input. Each byte of `+az+za.bb`
+is consumed once and the output is exactly `+az<+za>.bb=`.
+
+### Image capacity
+
+An entry module calls 16 functions in separate modules. Each starts
+with `x = 0`, executes 590 copies of `if lt(x, 511) { x = add(x, 1); }`
+and checks the final value. The previous compiler, `bdd4821`, rejected
+this 312931-byte project on all four profiles. Both compilers accepted
+the same functions when the entry point did not call them.
+
+The revised compiler fits all 9440 conditions in a 250481-byte macOS
+file and 229376 bytes each for Linux, the board and the child. For a
+boundary check, distribute the statements evenly among the 16 functions
+and give the first few functions one extra statement for any remainder.
+Each added statement costs 24 bytes on Linux, down from 28. The largest
+accepted Linux build changed from 9305 to 10855 statements (+16.66%).
+Both files occupy 262144 bytes with padding. Both compilers rejected
+one additional statement. These counts apply to this fixture only.
+
+Both compilers built the same revised source for the following rows.
+Instruction counts exclude padding and the 120-byte ELF header on Linux.
+
+| Program | Instructions before → after | File bytes before → after |
+| --- | ---: | ---: |
+| Linux native compiler | 29946 → 29453 | 122880 → 118784 |
+| Linux hosted compiler | 27127 → 26645 | 110592 → 110592 |
+| Gaut OS compiler | 32596 → 32018 | 131072 → 131072 |
+| virt-net compiler | 34354 → 33754 | 139264 → 135168 |
+| NVDLA resident compiler | 34166 → 33578 | 139264 → 135168 |
+| NVDLA cell | 315 → 308 | 4096 → 4096 |
+| Linux branch fixture | 68 → 59 | 4096 → 4096 |
+
+The retained Linux native compiler from `bdd4821` already occupied
+118784 bytes. The size difference in the first row measures how much
+space the two compilers need to encode the same expanded sources.
+
+### Compiler time and loop measurements
+
+On December 12, 2026 an Apple M4 on macOS 27.2.1 built the revised
+`gaut/native` with both compilers. Each series alternated order across
+40 timed pairs per mode after warmup. The second series reversed the
+mode order and the first compiler. Every output matched its own clean
+reference. The two caches each reused all 17 modules on warm builds.
+The table gives median child CPU time in milliseconds.
+
+| Series | Full before → after | Change | Warm before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.2665 → 16.1395 | −0.78% | 7.0115 → 6.7095 | −4.31% |
+| 2 | 16.0100 → 15.8995 | −0.69% | 6.7050 → 6.4710 | −3.49% |
+
+The revised compiler used less CPU in 66 of 80 full build pairs and
+75 of 80 warm build pairs. The [five-program timer](#execution-time)
+compared the two Gaut builds, Apple Clang 21.0.0 and rustc 1.87.0 with
+the [same reference sources, inputs and flags](#four-way-native-benchmark-with-rust).
+All 800 timed processes returned the expected eight bytes and exited
+zero. Each median includes startup and I/O across 80 runs. No emulator
+was running during measurement.
+
+| Workload | Gaut `bdd4821` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 75.634 | 75.717 | 75.6585 | 75.704 | 75.8875 |
+| Hash, ms | 34.418 | 34.425 | 34.3575 | 34.397 | 34.5835 |
+| Integer loop instructions | 14 | 13 | 5 | 5 | 5 |
+| Inner hash loop instructions | 13 | 12 | 6 | 6 | 7 |
+
+The two Gaut medians increased by 0.11% and 0.02%. In paired rounds
+the revised programs used less CPU 43 and 42 times respectively.
+The middle half of paired changes spanned −0.35% to +0.30% for integer
+and −0.28% to +0.59% for hash. These runs show a smaller instruction
+sequence without establishing a speedup on either workload.
+Clang emitted identical hot loops at both levels. Relative to C
+`-O2`, C `-O3` and Rust, Gaut's median changes were +0.08%, +0.02% and
+−0.22% for integer and +0.20%, +0.08% and −0.46% for hash.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
@@ -782,7 +872,7 @@ varied with host timing. [Regression case](../tests/cases/loop-registers.case) �
 
 ## Deterministic code-generation baseline
 
-`tests/cases/codegen-baseline.case` builds six small programs with the selected Gaut OS
+`tests/cases/codegen-baseline.case` builds seven small programs with the selected Gaut OS
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
@@ -803,12 +893,16 @@ artifacts without charging unused adapter code.
 | memory | 4096 | 204 | 21 | 1 | 1 |
 | shifted | 4096 | 236 | 29 | 1 | 1 |
 | address | 4096 | 392 | 68 | 3 | 3 |
+| branch | 4096 | 356 | 59 | 1 | 1 |
 
 Constant operands removed four instructions from the two block addresses
 in `memory`. The `shifted` fixture combines a shifted addition and a
 subtraction by 4096. Its result is also checked in a Gaut OS child.
 The `address` fixture checks scaled, signed and indexed accesses and
 an offset of 73728 bytes that still needs the original page addition.
+The `branch` fixture tests five conditions and uses two comparison
+results in arithmetic. The measurement program checks the instruction
+families as well as the total size.
 
 The persistent workspace gate added two ordinary hosted `platform` stubs to
 every Linux-profile image. This deliberately moved each fixture by 88 used

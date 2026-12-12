@@ -282,13 +282,22 @@ value, base and index of one store.
 [Address tests](../tests/cases/address-operands.case) ·
 [Sizes and timing](PERFORMANCE.md#aarch64-memory-operands)
 
-Next, measure conditional branches. Both integer and hash loops still
-materialize a comparison as a word with `CSET` before `CBZ`. Select a
-direct conditional branch when the comparison is consumed only by an
-`if` or `while`. Preserve full word results in every other context.
-Check both branch directions, unsigned extremes, nested blocks, cached
-call displacements and device ordering. Compare instruction counts,
-image sizes and CPU time with the same Gaut, C and Rust controls.
+The AArch64 backend now branches directly on the result of an outer
+`eq` or `lt` in an `if` or `while`. Both numeric results in the branch
+fixture still use `CSET`. The integer loop now has 13 instructions and
+the inner hash loop has 12. All four profiles fit a 17-module project
+with 9440 conditions in the existing image limit.
+[Branch tests](../tests/cases/direct-branches.case) ·
+[Code size and timing](PERFORMANCE.md#aarch64-conditional-branches)
+
+Next, measure writes to register-resident locals. Each integer loop
+iteration still copies four temporary results into local registers.
+Where all operands have been consumed, select the destination register
+directly for a final operation such as `x = add(x, 1);`. Preserve the
+old value through nested uses, calls and spills. Verify register
+pressure, frame fallbacks, branch layout, incremental builds and device
+ordering. Compare image sizes, compiler cost and the same C and Rust
+controls.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

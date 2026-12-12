@@ -59,18 +59,15 @@ fn emit_return(state) {
   return emit_word(state, 0xd65f03c0);
 }
 
-fn emit_zero_branch(state) {
-  let source = take_operand(state, 0, 1);
-  let index = emit_word(state, bitor(0xb4000000, source));
-  # Retain the condition register with the patch site until its block closes.
-  return bitor(shl(index, 5), source);
+# CBZ, CBNZ and B.cond share a signed 19-bit displacement. Keep the
+# opcode and its register or condition together until the block closes.
+fn emit_condition(state, instruction) {
+  let index = emit_word(state, instruction);
+  return bitor(shl(index, 32), instruction);
 }
 
-fn patch_zero_branch(state, site, destination) {
-  let index = shr(site, 5);
-  let delta = bitand(sub(destination, index), 0x7ffff);
-  drop patch_word(state, index, bitor(bitor(0xb4000000, bitand(site, 31)), shl(delta, 5)));
-  return 0;
+fn patch_condition(state, site, destination) {
+  return patch_short_branch(state, shr(site, 32), destination, bitand(site, 0xffffffff));
 }
 
 fn patch_short_branch(state, index, destination, instruction) {

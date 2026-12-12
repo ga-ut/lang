@@ -1,6 +1,45 @@
 Gaut verification
 2026-12-12
 
+Direct comparison branches (2026-12-12)
+
+All 50 cases, four profiles and four dist checksums passed. In
+networkless AArch64 QEMU, the retained bdd4821 compiler built a
+transition compiler for each board. Both subsequent generations
+matched each other and the native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   f5b074013a54c07757ff79279626d4dfde3ebfda344e973e714abdb369c13f10
+virt-net               135168   66617617772becd4c694f9664314e6239ad80a0f28673e0a8661120da261c8d1
+nvdla-vp/resident      135168   8312acd976a5e610ce15d0e50c2c5677a28decbf0332641b1883b3750021f34b
+
+The guest counted five direct branches and two numeric CSET results
+in the 59-instruction fixture. The extended branch test rejected a
+store used as a condition, then passed two children in one boot.
+Both paths of a branch over 35402 instructions passed. The PL011
+test consumed +az+za.bb and emitted exactly +az<+za>.bb=.
+
+Across 69 macOS programs, 46043136 output bytes matched bdd4821 and
+an independent model. This included 1100800 condition evaluations,
+162 loop cases and 64 levels of nesting. Another 176 rejected builds
+gave identical diagnostics. Two programs using comparison values and
+ordinary word conditions retained identical bytes on all four profiles.
+
+AArch64 Linux under HVF and TCG reproduced both compiler generations
+and all board images. The 9440-condition project ran on macOS, Linux
+and a Gaut OS child. The Linux ELF matched all 229376 cross-built
+bytes. Version 7 caches triggered full rebuilds on all four profiles.
+Adding and removing a branch in seed rebuilt app and seed, reused view
+and independent, and matched clean builds as output went from 8 to 6
+and back to 8.
+
+Two offline NVDLA virtual platform boots passed driver, service,
+application and 21-module self-host checks, including recovery after
+timeout. UART matched 166, 13, 562 and 925 bytes respectively. Nine
+INT8 outputs matched an independent calculation. All eight simulator
+runs exited zero. QEMU guests requested shutdown, the emulators
+returned zero and no Gaut QEMU process remained.
+
 AArch64 memory operands (2026-12-12)
 
 All 49 cases, four release profiles and four dist checksums passed.

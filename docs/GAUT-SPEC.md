@@ -591,6 +591,12 @@ uses the existing operand registers and instruction writer in
 and platform effects. The build request module writes the ELF or Mach-O
 header once it knows the final image size.
 
+When the entire condition of an `if` or `while` is `eq` or `lt`, the
+branch can consume the comparison directly. Both operands are still
+evaluated once in source order. A nested comparison, a stored result or
+a returned result still produces the word zero or one. Any other
+condition tests the entire word for zero.
+
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every
 function has been parsed, calls have resolved, call cycles and local capacity have been checked,

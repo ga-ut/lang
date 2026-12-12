@@ -9,6 +9,7 @@ codegen-baseline.case
 compiler-units.case
 constant-operands.case
 cpu-wait.case
+direct-branches.case
 direct-expression-lowering.case
 ethernet.case
 expression-registers.case

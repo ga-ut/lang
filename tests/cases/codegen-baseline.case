@@ -64,3 +64,22 @@ kernel	metrics
 binary	1	address
 metrics	address
 boot
+
+kernel	resident
+request	test	tests/fixtures/codegen-baseline/branch.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	linux	tests/fixtures/codegen-baseline/branch.gaut
+artifact	branch
+kernel	metrics
+binary	1	branch
+metrics	branch
+boot
+
+# Count B.HS, B.NE, CBZ, CBNZ and numeric CSET respectively.
+binary	4	branch
+expect	1\t1\t1\t2\t2\n
+boot
