@@ -23,8 +23,33 @@ the waiting policy. The blocking deadline depends on the clock phase.
 
 In two separate boots with three empty requests each, QEMU consumed
 78.07 ms of process CPU for the nonblocking run and 5801.44 ms for
-the blocking run. CPU includes startup and shutdown. The blocking loop
-repeatedly reads the used index and PL031 clock until the deadline.
+the blocking run. CPU includes startup and shutdown. The original blocking
+loop repeatedly read the used index and PL031 clock until the deadline.
+
+## Blocking Ethernet receive
+
+On 2026-12-12 the same QEMU machine received three consecutive 945-byte
+command-10 requests per boot on empty port 0. Each request checked status
+4 and a zero reply value. Three pairs of boots alternated the order of the
+`df34b74` and interrupt-driven images. Each boot used the ordinary isolated
+hub with default QEMU clocks. The guest requested PSCI shutdown each time.
+
+| Three blocking requests | Median QEMU CPU (range) | Median elapsed |
+| --- | ---: | ---: |
+| Polling at `df34b74` | 5653.68 ms (5223.80–5966.73) | 5646.26 ms |
+| Interrupt wait | 119.02 ms (81.34–137.93) | 6095.40 ms |
+
+QEMU user plus system CPU, including startup and shutdown, fell 97.9%.
+Elapsed time covers the first request through the last ready marker.
+The original loop sampled the integer seconds counter. The new wait arms
+a two-tick PL031 alarm. Both paths wait for the timeout when input is absent.
+
+The [Ethernet regression](../tests/cases/ethernet.case) separately delays
+replies with an 800 ms QEMU buffer filter and a fixed virtual instruction
+cost. It checks that the first receiver sleeps, wakes before its alarm and
+returns the complete frame. During a subsequent empty receive it allows
+at most five CPU centiseconds in a 500 ms sample. The next queued serial
+request must still complete a 128-byte round trip.
 
 ## Four-way native benchmark with Rust
 

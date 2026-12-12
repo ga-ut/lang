@@ -88,3 +88,15 @@ fn invalid_offset(offset) {
   }
   return failed;
 }
+
+# Mark the last entry before the supervisor blocks. The host samples the
+# emulator while the following UART requests are already queued.
+fn wait_for_reply(marker, status, count) {
+  if eq(exchange.status(), 0) {
+    let line = exchange.state();
+    store8(marker, line);
+    store8(10, add(line, 1));
+    drop host.write(1, line, 2);
+  }
+  return receive(0, 60, status, count, 1);
+}

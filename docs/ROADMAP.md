@@ -201,10 +201,14 @@ An empty `link.try_receive` now returns after a single queue check. The
 counter cell runs before the next frame arrives, and the receiver collects
 that reply with a second check. [Measured empty path](PERFORMANCE.md#empty-ethernet-queue)
 
-The next I/O gate is to cut CPU consumption during a blocking receive.
-Three empty receives consumed 5.80 seconds of QEMU process CPU. Preserve
-the deadline, wake on a delayed frame, keep queued serial input intact
-and verify the next transfer after a timeout.
+Blocking receives now sleep on a device interrupt or a two-tick timer.
+The supervisor preserves queued serial input. Three empty requests used
+119 ms of median QEMU process CPU, down from 5654 ms. [Measurements](PERFORMANCE.md#blocking-ethernet-receive)
+
+The next execution cost to measure is cell installation. Each command-10
+sender currently copies a full 256 KiB code slot byte by byte. Reduce
+transfer cost while preserving clean data arenas, an empty executable tail
+and exact image bytes across cell replacement and compiler handoff.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

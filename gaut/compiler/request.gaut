@@ -24,6 +24,17 @@ fn checksum(bytes, size) {
 # diagnostic path. Both parser passes and forward calls use the same spans.
 fn entry(project, index) { return add(add(project, 32), mul(index, 48)); }
 
+fn has_module(project, name, length) {
+  let found = 0;
+  let index = 0;
+  while bitand(eq(found, 0), lt(index, load64(add(project, 24)))) {
+    let unit = entry(project, index);
+    found = symbols.span_equal(load64(unit), load64(add(unit, 8)), name, length);
+    index = add(index, 1);
+  }
+  return found;
+}
+
 fn add_unit(project, name, length, source, size, path, path_size) {
   let count = load64(add(project, 24));
   let unit = entry(project, count);
@@ -264,13 +275,14 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   if bitor(eq(profile, 1), eq(profile, 4)) {
     memory host_name 8;
     store32(0x74736f68, host_name);
-    let index = 0;
-    while bitand(eq(found, 0), lt(index, count)) {
-      let unit = entry(project, index);
-      found = symbols.span_equal(load64(unit), load64(add(unit, 8)), host_name, 4);
-      index = add(index, 1);
-    }
+    found = has_module(project, host_name, 4);
     if eq(found, 0) { drop symbols.bind_host_entry(state); }
+  }
+  if eq(profile, 2) {
+    memory cpu_name 4;
+    store32(0x757063, cpu_name);
+    found = has_module(project, cpu_name, 3);
+    if eq(found, 0) { drop symbols.bind_cpu_wait(state); }
   }
   if session { drop incremental.begin(session, project, fixed_prefix, found); }
   drop emitter.emit_entry(state, compiler.state_get(state, 160));

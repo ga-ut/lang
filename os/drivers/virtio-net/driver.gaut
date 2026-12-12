@@ -15,8 +15,9 @@ fn configure(registers, index, queue) {
   let ok = eq(load32(add(registers, 0x44)), 0);
   if ok { ok = lt(0, load32(add(registers, 0x34))); }
   if ok {
-    # Ring slot zero always points at descriptor zero. NO_INTERRUPT = 1.
-    store64(1, board.available(queue));
+    # RX (0) requests completion interrupts. TX (1) sets NO_INTERRUPT.
+    # Both available indices and their descriptor slots start at zero.
+    store64(index, board.available(queue));
     store64(0, board.used(queue));
     store32(0, add(board.used(queue), 8));
     store32(1, add(registers, 0x38));
@@ -93,19 +94,16 @@ fn poll(used, expected) {
   return state;
 }
 
-fn completion(queue, wait) {
+fn completion(queue) {
   let expected = shr(load32(board.available(queue)), 16);
-  let used = board.used(queue);
-  let state = poll(used, expected);
-  if bitand(wait, eq(state, 0)) {
-    let start = board.now();
-    let expired = 0;
-    while eq(bitor(state, expired), 0) {
-      state = poll(used, expected);
-      expired = board.expired(start);
-    }
-  }
-  return state;
+  return poll(board.used(queue), expected);
+}
+
+fn acknowledge(port) {
+  let registers = board.registers(port);
+  let pending = bitand(load32(add(registers, 0x60)), 3);
+  if pending { store32(pending, add(registers, 0x64)); }
+  return 0;
 }
 
 # The caller owns this completed RX descriptor. No header byte can be
@@ -133,7 +131,14 @@ fn transmit(port, buffer, length) {
   store64(0, buffer);
   store32(0, add(buffer, 8));
   drop publish(port, 1, queue, buffer, add(header(), length), 0);
-  return eq(completion(queue, 1), 1);
+  let state = completion(queue);
+  if eq(state, 0) {
+    let start = board.now();
+    while eq(bitor(state, board.expired(start)), 0) {
+      state = completion(queue);
+    }
+  }
+  return eq(state, 1);
 }
 
 fn reflect(port, length) {

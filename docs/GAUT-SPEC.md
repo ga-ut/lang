@@ -457,6 +457,14 @@ lowerings may differ only where the selected machine boundary requires it:
   `3`, the development board policy invokes PSCI `SYSTEM_OFF` for every
   status. In the settings service deployment any status aborts the cell entry
   and returns failure to the supervisor.
+- `cpu.wait();` issues an ordered interrupt wait at EL1 on profile `2`.
+  The AArch64 lowering completes preceding memory accesses with `DSB SY`
+  and issues `WFI`. It has no inputs or result. The caller configures
+  wake sources, checks the condition before sleeping and rechecks it after
+  each return, including immediate or unrelated wakeups. The effect leaves
+  interrupt masks, device acknowledgements and input queues to the caller.
+  A supplied module named `cpu` takes precedence in any unit order.
+  Profiles `1`, `3` and `4` resolve `cpu.wait` only as an ordinary module call.
 - `call_image(address)` is the irreducible profile `2` control-transfer
   operation. It preserves the resident supervisor continuation and runtime
   registers and calls a generated raw-image entry. A retained profile `2`

@@ -1,0 +1,58 @@
+# Only the privileged profile can bind the no-argument, no-result effect.
+begin	linux
+source	app
+line	fn main() { cpu.wait(); return 0; }
+end-source
+emit
+reject
+begin	macos
+source	app
+line	fn main() { cpu.wait(); return 0; }
+end-source
+emit
+reject
+begin	gaut-os
+source	app
+line	fn main() { cpu.wait(1); return 0; }
+end-source
+emit
+reject
+begin	gaut-os
+source	app
+line	fn main() { return cpu.wait(); }
+end-source
+emit
+reject
+
+# A child cannot invoke WFI. It can still call an ordinary cpu module.
+begin	test
+source	app
+line	fn main() { cpu.wait(); return 0; }
+end-source
+emit
+begin	test
+source	cpu
+line	fn wait(value) { return add(value, 1); }
+end-source
+source	app
+line	fn main() { return sub(cpu.wait(41), 42); }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A later user module also takes precedence on the privileged target.
+begin	gaut-os
+source	app
+line	fn main() { memory byte 1; store8(cpu.wait(41), byte); drop host.write(1, byte, 1); return 0; }
+end-source
+source	cpu
+line	fn wait(value) { return add(value, 1); }
+end-source
+emit
+artifact	ordinary
+kernel	ordinary
+expect	*
+boot

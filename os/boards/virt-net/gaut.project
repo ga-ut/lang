@@ -15,5 +15,6 @@ devices = devices.gaut
 cell = ../../../gaut/adapters/common/cell.gaut
 verification = ../../../gaut/adapters/common/verification.gaut
 board = board.gaut
+interrupt = interrupt.gaut
 protocol = abi.gaut
 net = ../../drivers/virtio-net/driver.gaut

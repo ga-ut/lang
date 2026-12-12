@@ -100,19 +100,19 @@ fn open(session, previous, bytes, next, compiler_id) {
   return 0;
 }
 
-fn begin(session, project, prefix, host_module) {
+fn begin(session, project, prefix, effect_override) {
   let prior = load64(session);
   let next = load64(add(session, 8));
   let profile = load64(project);
   if prior {
     if bitor(eq(eq(load64(add(prior, 32)), profile), 0),
-       bitor(eq(eq(load64(add(prior, 40)), prefix), 0), eq(eq(load64(add(prior, 48)), host_module), 0))) {
+       bitor(eq(eq(load64(add(prior, 40)), prefix), 0), eq(eq(load64(add(prior, 48)), effect_override), 0))) {
       store64(0, session);
     }
   }
   store64(profile, add(next, 32));
   store64(prefix, add(next, 40));
-  store64(host_module, add(next, 48));
+  store64(effect_override, add(next, 48));
   store64(load64(add(project, 24)), add(next, 56));
   return 0;
 }

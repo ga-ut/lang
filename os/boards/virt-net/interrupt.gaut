@@ -1,0 +1,33 @@
+# QEMU virt routes the two MMIO devices to rising-edge GICv2 IDs 79 and 78.
+# EL1 keeps IRQ exceptions masked. Enabled pending interrupts wake WFI.
+fn receive(port) {
+  let id = sub(79, port);
+  let mask = shr(0x8000, port);
+  let queue = board.receive_queue(port);
+  store32(2, 0x08000184);                     # Mask PL011, preserve its FIFO.
+  store32(mask, 0x08000188);
+  store8(1, add(0x08000800, id));             # Route to CPU 0.
+  store8(128, add(0x08000400, id));
+  let edge = shr(0x80000000, mul(port, 2));
+  store32(bitor(load32(0x08000c10), edge), 0x08000c10);
+  store32(mask, 0x08000108);
+
+  let state = 0;
+  let waiting = platform.alarm(2);
+  while waiting {
+    # Clear the old edge before lowering the device line. Recheck both
+    # sources so an arrival during acknowledgement cannot be slept through.
+    store32(mask, 0x08000288);
+    drop net.acknowledge(port);
+    state = net.completion(queue);
+    waiting = eq(bitor(state, load32(0x09010018)), 0);
+    if waiting { cpu.wait(); }
+  }
+
+  store32(mask, 0x08000188);
+  drop net.acknowledge(port);
+  store32(mask, 0x08000288);
+  drop platform.alarm(0);
+  store32(2, 0x08000104);                     # Resume the serial receiver.
+  return state;
+}

@@ -6,6 +6,7 @@ cell-exchange.case
 cell-lifecycle.case
 codegen-baseline.case
 compiler-units.case
+cpu-wait.case
 direct-expression-lowering.case
 ethernet.case
 expression-registers.case

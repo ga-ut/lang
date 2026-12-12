@@ -1,6 +1,27 @@
 Gaut verification
 2026-12-12
 
+Interrupt-driven Ethernet receive (2026-12-12)
+
+The macOS runner passed 41 cases across the four profiles and verified
+all four dist checksums. The previous networkless Gaut OS compiler built
+two consecutive 122880-byte generations matching dist/gaut-os.img.
+SHA-256 615ec97a2c17fcdb9333a4e30c725f13029ffa49c6dda3bf866846736f6fa9a9.
+The macOS, AArch64 Linux and two networkless Gaut OS builds of virt-net
+matched at 131072 bytes, SHA-256
+708a10fc9ad5608ac0b99f9f5169938b8ca970a706e6dec13a5876ebecbfd91d.
+
+The privileged wait compiled to DSB SY and WFI. A cpu module overrode it.
+Clean and incremental builds agreed through both changes of binding.
+All supported builds of the integer and hash workloads retained their bytes.
+
+With a private QEMU hub and a 700 ms filter interval, five delayed replies
+per port arrived 469 to 496 ms after the receive marker. All ten frames
+matched. The regression measured 0 CPU centiseconds over a 500 ms empty
+receive and over a separate two-second idle serial window. The following
+queued sender and 128-byte reply passed after timeout. The traced guests
+requested PSCI SYSTEM_OFF, exited zero and left no QEMU processes.
+
 Nonblocking Ethernet receive (2026-12-12)
 
 All 40 cases and four build profiles passed again. The macOS, AArch64

@@ -10,7 +10,8 @@ fn online() {
 fn receive(port, action, destination, capacity, result) {
   let queue = board.receive_queue(port);
   let immediate = eq(action, protocol.try_receive());
-  let completion = net.completion(queue, eq(immediate, 0));
+  let completion = net.completion(queue);
+  if eq(bitor(immediate, completion), 0) { completion = interrupt.receive(port); }
   let status = protocol.unavailable();
   if eq(completion, 0) {
     status = protocol.timeout();

@@ -26,7 +26,7 @@ fn launch(kernel, flash, input, output, uart, devices) {
   memory debug 64;
   memory drive 1200;
   memory binding 64;
-  memory device_args 320;
+  memory device_args 384;
   let index = 3;
   drop process.put(args, 0, text.qemu());
   drop process.put(args, 1, text.machine());
@@ -39,7 +39,7 @@ fn launch(kernel, flash, input, output, uart, devices) {
     drop process.put(args, 4, drive);
     index = packaging.lines(args, 5, text.flash_binding(), binding, 64);
   }
-  index = packaging.lines(args, index, devices, device_args, 320);
+  index = packaging.lines(args, index, devices, device_args, 384);
   index = packaging.lines(args, index, text.board_args(), board, 128);
   drop process.put(args, index, kernel);
   drop process.put(args, add(index, 1), text.serial());

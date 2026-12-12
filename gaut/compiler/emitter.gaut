@@ -285,6 +285,10 @@ fn emit_store(state, instruction) {
   return emit_word(state, bitor(instruction, bitor(shl(address, 5), value)));
 }
 
+fn emit_wfi(state) {
+  return emit_word(state, 0xd503207f);
+}
+
 fn emit_effect(state, id) {
   # Effects may borrow operand registers. Spill live words in ABI order.
   drop spill_operands(state);
@@ -305,10 +309,14 @@ fn emit_effect(state, id) {
       if eq(target, 1) { drop emit_qemu_exit(state); }
       else { drop emit_pop(state, 0); drop emit_host_exit(state); }
     } else {
-      if bitor(eq(id, 69), eq(id, 70)) {
+      if bitor(bitor(eq(id, 69), eq(id, 70)), eq(id, 73)) {
         if eq(eq(target, 1), 0) { drop compiler.fail(state); }
         if eq(id, 69) { drop emit_pop(state, 0); drop emit_call_image(state); }
-        else { drop emit_enter_image(state); }
+        if eq(id, 70) { drop emit_enter_image(state); }
+        if eq(id, 73) {
+          drop emit_word(state, 0xd5033f9f);  # DSB SY
+          drop emit_wfi(state);
+        }
       } else {
         if eq(id, 71) { drop emit_startup(state); }
         else {
@@ -461,7 +469,7 @@ fn emit_qemu_uart_read_byte(state, timed) {
   drop emit_word(state, 0xb940192b);
   drop emit_word(state, 0xa0d016b);
   arrived_branch = emit_word(state, 0x3400000b);
-  drop emit_word(state, 0xd503207f);
+  drop emit_wfi(state);
   repeat_branch = emit_jump(state);
   drop patch_branch(state, repeat_branch, poll_at, 0);
   drop patch_short_branch(state, ready_branch, compiler.state_get(state, 136), 0x3400000b);

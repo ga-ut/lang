@@ -249,7 +249,7 @@ to each other. QEMU reports that the hub has no host network connection.
 
 The regression builds the project with the retained guest compiler, boots
 that output to build it again, compares the two files and boots the second
-generation with the hub attached. A trusted console can submit command 10
+generation twice, once with delayed replies. A trusted console can submit command 10
 cells using `exchange`, [`protocol`](../os/boards/virt-net/abi.gaut) and
 [`link`](../os/boards/virt-net/client.gaut). Each call prepares one request.
 Return zero from the first entry. Inspect the reply on the second entry.
@@ -297,9 +297,26 @@ packet storage at 64. The [driver](../os/drivers/virtio-net/driver.gaut)
 checks the returned index, descriptor ID and length before reading a frame.
 It accepts 26–1526 device bytes including the 12-byte virtio header.
 Reflection lends the completed RX buffer to TX and reposts it only after
-TX completes. The link uses polling with translation and data caches off
-during supervisor I/O. Ordering on a physical DMA bus requires its own
+TX completes. The supervisor polls TX completion with a deadline and
+operates with translation and data caches off during device I/O.
+Ordering on a physical DMA bus requires its own
 board validation. [Virtio 1.2, section 5.1](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+
+### Interrupt-driven receive
+
+When a blocking receive finds a pending descriptor, the [board interrupt
+handler](../os/boards/virt-net/interrupt.gaut) enables the selected port's
+rising-edge interrupt (GICv2 ID 79 or 78) and arms PL031 (ID 34) for two
+ticks. It temporarily masks the UART interrupt (ID 33) at the distributor.
+Bytes already waiting in PL011 stay in its FIFO.
+
+EL1 leaves IRQ exceptions masked. It clears the previous pending edge,
+acknowledges the device and checks both the used ring and the timer before
+calling `cpu.wait();`. An interrupt arriving between the check and sleep
+remains pending. Every wake goes through the same checks. Completion,
+timeout and device error all disable the selected interrupt, clear its
+pending state, disarm the alarm and restore the UART interrupt.
+[Wait effect](GAUT-SPEC.md#10-platform-boundary) · [CPU measurements](PERFORMANCE.md#blocking-ethernet-receive)
 
 ## Three-cell approval
 

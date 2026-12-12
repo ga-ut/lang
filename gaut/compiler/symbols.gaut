@@ -306,6 +306,10 @@ fn bind_host_entry(state) {
   return 0;
 }
 
+fn bind_cpu_wait(state) {
+  return canonical_add(state, 0x746961772e757063, 0, 8, 0x02000049);
+}
+
 fn init_canonical(state) {
   drop compiler.state_set(state, 96, 0);
 

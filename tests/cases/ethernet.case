@@ -19,13 +19,13 @@ line	  memory queue 64;
 line	  let used = board.used(queue);
 line	  store32(1, board.available(queue));
 line	  store64(0xffff0000, used);
-line	  let state = net.completion(queue, 0);
+line	  let state = net.completion(queue);
 line	  store32(0, used);
-line	  state = bitor(state, bitxor(net.completion(queue, 0), 1));
+line	  state = bitor(state, bitxor(net.completion(queue), 1));
 line	  store32(1, add(used, 4));
-line	  state = bitor(state, bitxor(net.completion(queue, 0), 2));
+line	  state = bitor(state, bitxor(net.completion(queue), 2));
 line	  store64(0x00010000, used);
-line	  state = bitor(state, bitxor(net.completion(queue, 0), 2));
+line	  state = bitor(state, bitxor(net.completion(queue), 2));
 line	  let failed = bitor(net.frame_length(0), net.frame_length(25));
 line	  failed = bitor(failed, bitxor(net.frame_length(26), 14));
 line	  failed = bitor(failed, bitxor(net.frame_length(1526), 1514));
@@ -211,3 +211,75 @@ expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 ethernet
+
+# Reuse the second-generation kernel. Buffer only replies to port zero on
+# a new private hub. Queue the next send on UART before the empty wait ends.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(60); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 60); }
+end-source
+emit
+# W marks a blocking receive before the delayed reply reaches the NIC.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.wait_for_reply(87, 1, 60); }
+end-source
+emit
+# T marks an empty wait. A different payload follows the timer wake.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.wait_for_reply(84, 4, 0); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(128); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 128); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 128, 1, 128, 1); }
+end-source
+emit
+shutdown
+
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	W\ngaut-os: test passed\ngaut-os: ready\n
+expect	T\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+ethernet-wait

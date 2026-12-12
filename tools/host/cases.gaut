@@ -272,7 +272,8 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 10) { drop machine.shutdown(stream); }
       if eq(op, 31) { let plain = literal(serial, 0, a, 131072); drop io.write(stream, serial, plain); }
       if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
-      if bitor(bitor(eq(op, 12), eq(op, 25)), bitor(eq(op, 36), eq(op, 46))) {
+      let ethernet = bitor(eq(op, 46), eq(op, 47));
+      if bitor(bitor(eq(op, 12), eq(op, 25)), bitor(eq(op, 36), ethernet)) {
         let output = process.spool();
         drop io.seek(stream, 0);
         if eq(op, 36) {
@@ -281,8 +282,9 @@ fn check(case_path, dir, frame, serial) {
         }
         if eq(op, 25) { drop checks.idle(kernel, stream, output, serial); }
         if eq(op, 12) { drop machine.checked_boot(kernel, flash, stream, output); }
-        if eq(op, 46) {
-          drop process.bounded_wait(machine.launch(kernel, flash, stream, output, 0, text.ethernet_binding()));
+        if ethernet {
+          if eq(op, 47) { drop checks.ethernet_wait(kernel, stream, output); }
+          else { drop process.bounded_wait(machine.launch(kernel, flash, stream, output, 0, text.ethernet_binding())); }
           assertions = add(assertions, 1);
         }
         drop io.seek(output, 0);

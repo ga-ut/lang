@@ -24,13 +24,45 @@ fn await_output(pid, output, offset, marker, attempts) {
   return add(offset, end);
 }
 
-fn idle_cpu(pid, microseconds, limit) {
+fn sample_cpu(pid, microseconds) {
   let before = os.cpu(pid);
   drop process.pause(microseconds);
   let after = os.cpu(pid);
-  let used = sub(after, before);
-  if bitor(bitor(io.error(before), io.error(after)), lt(limit, used)) { drop kill_guest(pid); }
+  if bitor(io.error(before), io.error(after)) { drop kill_guest(pid); }
+  return sub(after, before);
+}
+
+fn idle_cpu(pid, microseconds, limit) {
+  let used = sample_cpu(pid, microseconds);
+  if lt(limit, used) { drop kill_guest(pid); }
   return used;
+}
+
+# Filter only the reply path. A fixed virtual instruction cost keeps guest
+# compilation from moving the filter's first 800 ms tick on slower hosts.
+# Keep sleep enabled so WFI cannot jump straight to the next timer event.
+fn ethernet_wait(kernel, stream, output) {
+  memory devices 384;
+  memory pending 1;
+  memory digits 24;
+  drop io.join(devices, 384, text.ethernet_binding(), text.ethernet_delay());
+  let pid = machine.launch(kernel, text.empty(), stream, output, 0, devices);
+  let offset = await_output(pid, output, 0, text.receive_start(), 200);
+  # Require a pending, sleeping receiver, then its verdict before the alarm.
+  let waiting = sample_cpu(pid, 100000);
+  let early = os.pread(output, pending, 1, offset);
+  offset = await_output(pid, output, offset, text.ready(), 17);
+  # No packet follows this request. Another UART command is already queued.
+  offset = await_output(pid, output, offset, text.timeout_start(), 100);
+  let used = sample_cpu(pid, 500000);
+  early = bitor(early, os.pread(output, pending, 1, offset));
+  drop await_output(pid, output, offset, text.ready(), 60);
+  drop process.bounded_wait(pid);
+  drop io.print(1, text.receive_cpu());
+  drop io.print(1, io.decimal(digits, used));
+  drop io.print(1, text.newline());
+  if bitor(early, bitor(lt(3, waiting), lt(5, used))) { drop io.fatal(text.receive_error(), kernel); }
+  return 0;
 }
 
 # The UART stays powered while independent FIFO writers connect and close.
