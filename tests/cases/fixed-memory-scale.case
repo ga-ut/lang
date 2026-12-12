@@ -1,0 +1,140 @@
+# Invalid requests only build images. Each group ends with a valid child.
+request	gaut-os	tests/fixtures/fixed-memory-scale/past.gaut
+request	gaut-os	tests/fixtures/fixed-memory-scale/unaligned.gaut
+begin	gaut-os
+source	app
+line	fn main() { memory block 16; return put(block, 2); }
+line	fn put(base, index) { store64(42, add(base, shl(index, 3))); return 0; }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-scale/valid.gaut
+
+# Preserve both displacements. (1 + 1) * 3 + 2 is past the last byte.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return relay.get(block, 1); }
+end-source
+source	relay
+line	fn get(base, index) {
+line	  let next = add(index, 1);
+line	  let field = add(base, mul(3, next));
+line	  return leaf.read(field);
+line	}
+end-source
+source	leaf
+line	fn read(address) { return load8(add(address, 2)); }
+end-source
+emit
+
+# Subtracting a scaled index can move before the block.
+begin	gaut-os
+source	app
+line	fn main() { memory block 16; return before(add(block, 8), 2); }
+line	fn before(end, index) { return load64(sub(end, shl(index, 67))); }
+end-source
+emit
+
+# The low 32 bits of the stride alone would select an in-bounds byte.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return at(block, 1); }
+line	fn at(p, i) { return load8(add(p, mul(i, 0x100000001))); }
+end-source
+emit
+
+# The address and the byte count come from separate arguments.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return send(block, 1, 4); }
+line	fn send(p, i, n) { return host.write(1, add(p, mul(i, 5)), n); }
+end-source
+emit
+
+# The count also carries a scale, independent of the address stride.
+begin	gaut-os
+source	app
+line	fn main() { memory block 16; return send(block, 3); }
+line	fn send(p, n) { return host.write(1, p, mul(n, 8)); }
+end-source
+emit
+begin	gaut-os
+source	app
+line	fn main() { memory block 16; return input(block, 1, 2); }
+line	fn input(p, i, n) { return host.read(3, add(p, mul(i, 3)), shl(n, 67)); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-scale/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-scale/uart.gaut
+artifact	uart
+kernel	uart
+console	abc
+expect	abbca!
+boot
+
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-scale/valid.gaut	-	valid.gaut
+stage	tests/fixtures/fixed-memory-scale/past.gaut	-	past.gaut
+stage	tests/fixtures/fixed-memory-scale/unaligned.gaut	-	unaligned.gaut
+begin	test
+source	fixture
+line	[modules]
+line	app = app.gaut
+line	sink = sink.gaut
+end-source
+save-source	gaut.project
+begin	test
+source	fixture
+line	fn send(p, i, n) { return host.write(1, add(p, mul(4, i)), mul(n, 2)); }
+end-source
+save-source	sink.gaut
+begin	test
+source	fixture
+line	fn main() { memory data 8; return sink.send(data, 1, 0x8000000000000002); }
+end-source
+save-source	app.gaut
+begin	test
+source	fixture
+line	fn main() { memory data 8; return sink.send(data, 1, 3); }
+end-source
+save-source	long.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	past.gaut	app
+expect	unaligned.gaut:3:10: module app: fixed-block access is misaligned for its width\n
+compile	macos	unaligned.gaut	app
+
+# The first count wraps to four bytes. A cached sink must still reject six.
+expect	compile app\ncompile sink\n
+incremental	-	gaut.project	transfer
+compile	-	gaut.project	clean
+same	clean	transfer
+stage	transfer.gaut-cache	-	before.cache
+stage	long.gaut	-	app.gaut
+expect	app.gaut:1:35: module app: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	transfer
+same	before.cache	transfer.gaut-cache
+same	clean	transfer

@@ -124,7 +124,7 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 5 cache stores each module's function records at a file-relative
+The version 6 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
@@ -144,11 +144,20 @@ word displacement or constant. A transfer with a parameter count stores
 two adjacent records, count then address in file order. Both identify the
 same function and source site.
 
+An index with a stride other than one or minus one can refer to a
+16-byte record by file offset. It contains the base, parameter slot
+and full 64-bit multiplier. A zero base denotes a scaled scalar, such
+as the count in a byte transfer. Each distinct record is saved once.
+Replay checks the offset, alignment, fields and parameter slots, then
+looks up the expression in the current compiler workspace. Cached
+records can therefore be shared even when an earlier module changes
+the order in which expressions are encountered.
+
 The compiler checks both records before restoring that pair. It reconstructs
 the requirements using the current callees before emitting any module.
 Changing one argument or one offset can change the verdict without changing
-the callee's signature or machine-code size. Caches through version 4
-lack the indexed address information and trigger a cold build.
+the callee's signature or machine-code size. Caches through version 5
+lack stride information and trigger a cold build.
 
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing

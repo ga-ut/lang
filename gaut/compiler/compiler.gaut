@@ -70,6 +70,11 @@ fn open_tables(state, base, bytes) {
   let bucket = add(state, 8192);
   let end = add(bucket, 8192);
   while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
+  # The 256 local facts end at 43008. Use the next 2048 bytes for
+  # the heads of the scaled index chains, cleared for each build.
+  bucket = add(state, 43008);
+  end = add(bucket, 2048);
+  while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
   return 0;
 }
 
@@ -95,14 +100,99 @@ fn index_base(origin) { return bitand(origin, 0x1fffff); }
 fn index_slot(origin) { return bitand(shr(origin, 21), 255); }
 fn subtract_index(origin) { return bitand(shr(origin, 29), 1); }
 
-fn combine(left, right, difference) {
+# A non-unit stride needs another full word. Intern (base, slot, stride)
+# in the build workspace. Equal expressions then have equal origins at
+# branch joins and share one span when multiple paths reach a caller.
+# Base zero denotes an index term still waiting for an address.
+fn scaled(origin) { return eq(shr(origin, 30), 2); }
+fn scale_record(state, origin) {
+  return add(load64(add(state, 2048)), sub(origin, 0x80000000));
+}
+
+fn intern_scale(state, base, slot, stride) {
+  let key = bitor(base, shl(slot, 32));
+  let hash = add(bitxor(base, slot), bitxor(stride, shr(stride, 32)));
+  let bucket = add(add(state, 43008), mul(bitand(hash, 511), 4));
+  let cursor = load32(bucket);
+  let origin = 0;
+  while bitand(lt(0, cursor), eq(origin, 0)) {
+    let entry = scale_record(state, cursor);
+    if bitand(eq(load64(add(entry, 8)), key), eq(load64(add(entry, 16)), stride)) {
+      origin = cursor;
+    }
+    cursor = load32(entry);
+  }
+  if eq(origin, 0) {
+    let record = table_space(state, 24);
+    # Chain link and optional cache offset, followed by the two key words.
+    store64(load32(bucket), record);
+    store64(key, add(record, 8));
+    store64(stride, add(record, 16));
+    origin = add(0x80000000, sub(record, load64(add(state, 2048))));
+    store32(origin, bucket);
+  }
+  return origin;
+}
+
+fn scaled_term(state, origin) {
+  let term = 0;
+  if scaled(origin) { term = eq(load32(add(scale_record(state, origin), 8)), 0); }
+  return term;
+}
+
+fn count_term(state, origin) {
+  return bitor(bitor(parameter(origin), negated(origin)), scaled_term(state, origin));
+}
+
+fn address_origin(state, origin) {
+  let known = bitand(lt(0, origin), lt(origin, 0xffffffff));
+  return bitand(known, eq(bitor(negated(origin), scaled_term(state, origin)), 0));
+}
+
+# Multiplication can turn a non-unit stride back into a constant,
+# a plain parameter or a negated parameter through word wrap.
+fn scaled_parameter(state, slot, factor) {
+  let result = 0xffffffff;
+  if factor {
+    if eq(factor, 1) { result = add(0x100000, slot); }
+    else {
+      if eq(factor, 0xffffffffffffffff) { result = add(0x200000, slot); }
+      else { result = intern_scale(state, 0, slot, factor); }
+    }
+  }
+  return result;
+}
+
+# Apply a constant factor to an index term. Its displacement is
+# multiplied separately. Preserve the compact forms for +1 and -1.
+fn scale_origin(state, origin, factor) {
+  let result = 0;
+  if eq(factor, 1) { result = origin; }
+  else {
+    if bitor(eq(origin, 0xffffffff), eq(factor, 0)) { result = 0xffffffff; }
+    else {
+      if scaled_term(state, origin) {
+        let entry = scale_record(state, origin);
+        factor = mul(factor, load64(add(entry, 16)));
+        origin = add(0x100000, load32(add(entry, 12)));
+      }
+      if negated(origin) {
+        factor = sub(0, factor);
+        origin = sub(origin, 0x100000);
+      }
+      if parameter(origin) { result = scaled_parameter(state, sub(origin, 0x100000), factor); }
+    }
+  }
+  return result;
+}
+
+fn combine(state, left, right, difference) {
   let result = 0;
   if eq(right, 0xffffffff) { result = left; }
   else {
     if difference {
       # A subtracted block does not identify an address in that block.
-      if bitor(parameter(right), negated(right)) { right = bitxor(right, 0x300000); }
-      else { right = 0; }
+      right = scale_origin(state, right, 0xffffffffffffffff);
     }
     if eq(left, 0xffffffff) { result = right; }
     else {
@@ -113,6 +203,11 @@ fn combine(left, right, difference) {
         if bitor(parameter(right), negative) {
           result = bitor(0x40000000, bitor(left, shl(bitand(right, 255), 21)));
           result = bitor(result, shl(negative, 29));
+        } else {
+          if scaled_term(state, right) {
+            let entry = scale_record(state, right);
+            result = intern_scale(state, left, load32(add(entry, 12)), load64(add(entry, 16)));
+          }
         }
       }
     }

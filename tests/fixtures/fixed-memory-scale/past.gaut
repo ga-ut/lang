@@ -1,0 +1,6 @@
+fn main() {
+  memory block 16;
+  return at(block, 2);
+}
+
+fn at(base, index) { return load64(add(base, mul(index, 8))); }

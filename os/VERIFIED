@@ -1,6 +1,38 @@
 Gaut verification
 2026-12-12
 
+Scaled indices and byte counts (2026-12-12)
+
+All 48 cases, four release profiles and four dist checksums passed.
+The retained d6bb7eb compiler built the revised compiler in networkless
+AArch64 QEMU. Two following generations matched the first output and
+the corresponding native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                135168   f5c192c8b0bb08cd90a2674417fc23b1671e47578a1a9facfeb26ebe6371894b
+virt-net               139264   900ac0c0aedcf646af484e34adaffaa1fffbb2b5853ba47bc36e592047d51f77
+nvdla-vp/resident      139264   63790d4384984617b7ac7080768434df0bfd0f46c0588c4f44249c40037e389f
+
+AArch64 Linux reproduced its compiler and all three board images. The
+NVDLA checks cover compiler builds and unchanged application and service
+bytes. The PL011 test produced abbca! for abc. The resident compiler
+recovered after each group of invalid requests and passed two children
+in one boot. Guests requested shutdown, QEMU returned zero and no
+emulator remained.
+
+Of 8919 independent input/profile checks, 4418 valid artifacts matched
+d6bb7eb by SHA-256. The other 4121 range and 380 alignment errors had
+previously compiled. All 75 additional macOS programs produced exact
+output with both compilers. Another 60 checks covered the final argument
+slot and maximum block size. Two modules with 97 distinct strides in
+one hash bucket retained the correct facts across edits and cache replay.
+
+On macOS, Linux and Gaut OS an invalid stride and index each identified
+view.gaut:5:10. Restoring the sources reused all four modules. Changing
+the stride from three to seven rebuilt only independent and matched the
+clean build. Output changed from 5 to 8. Version 5 caches triggered a
+cold build on all profiles followed by complete version 6 reuse.
+
 Separate base and byte index arguments (2026-12-12)
 
 All 47 cases, four release profiles and four dist checksums passed.

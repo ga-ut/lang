@@ -527,11 +527,25 @@ fn require_pair(state, current, base, start, count, delta, extra) {
 # Substitute both terms from this one call. An argument can itself
 # carry an address calculated by a caller. Keep the full displacement
 # separate so it can wrap before checking the range and alignment.
-fn substitute(args, origin, displacement) {
+fn substitute(state, args, origin, displacement) {
   let base = origin;
   let offset = 0;
   let indexed = compiler.indexed(origin);
-  if indexed { base = compiler.index_base(origin); }
+  let slot = 0;
+  let stride = 1;
+  if indexed {
+    base = compiler.index_base(origin);
+    slot = compiler.index_slot(origin);
+    if compiler.subtract_index(origin) { stride = 0xffffffffffffffff; }
+  } else {
+    if compiler.scaled(origin) {
+      let entry = compiler.scale_record(state, origin);
+      base = load32(add(entry, 8));
+      slot = load32(add(entry, 12));
+      stride = load64(add(entry, 16));
+      indexed = 1;
+    }
+  }
   if compiler.parameter(base) {
     let address = load64(add(args, mul(sub(base, 0x100000), 8)));
     base = 0;
@@ -541,17 +555,15 @@ fn substitute(args, origin, displacement) {
     }
   }
   if indexed {
-    let index = load64(add(args, mul(compiler.index_slot(origin), 8)));
+    let index = load64(add(args, mul(slot, 8)));
     if index {
-      let difference = compiler.subtract_index(origin);
-      base = compiler.combine(base, load32(add(index, 24)), difference);
-      let value = load64(add(index, 32));
-      if difference { offset = sub(offset, value); }
-      else { offset = add(offset, value); }
+      let term = compiler.scale_origin(state, load32(add(index, 24)), stride);
+      base = compiler.combine(state, base, term, 0);
+      offset = add(offset, mul(load64(add(index, 32)), stride));
     } else { base = 0; }
   }
   # Only a block or an unresolved address can impose a requirement.
-  if bitor(eq(base, 0xffffffff), compiler.negated(base)) { base = 0; }
+  if eq(compiler.address_origin(state, base), 0) { base = 0; }
   store64(offset, displacement);
   return base;
 }
@@ -559,21 +571,32 @@ fn substitute(args, origin, displacement) {
 fn apply_pair(state, current, name, args, item, displacement) {
   let base = load32(add(item, 8));
   let start = load64(add(item, 16));
-  let count = load64(add(args, mul(sub(load32(add(item, 12)), 0x100000), 8)));
+  # The byte count is an independent term. Scale the caller's
+  # displacement before adding the callee's displacement.
+  let term = load32(add(item, 12));
+  let slot = bitand(term, 255);
+  let factor = 1;
+  if compiler.negated(term) { factor = 0xffffffffffffffff; }
+  if compiler.scaled(term) {
+    let entry = compiler.scale_record(state, term);
+    slot = load32(add(entry, 12));
+    factor = load64(add(entry, 16));
+  }
+  let count = load64(add(args, mul(slot, 8)));
   let extra = load64(add(item, 32));
   if base {
-    base = substitute(args, base, displacement);
+    base = substitute(state, args, base, displacement);
     start = add(start, load64(displacement));
   } else { base = 917504; }
   # An unknown address, raw literal address or nonnumeric count gives
   # no fixed-block proof. Only use the actuals from this call.
   if bitand(lt(0, count), lt(0, base)) {
-    let origin = load32(add(count, 24));
-    let bytes = add(load64(add(count, 32)), load64(add(item, 24)));
+    let origin = compiler.scale_origin(state, load32(add(count, 24)), factor);
+    let bytes = add(mul(load64(add(count, 32)), factor), load64(add(item, 24)));
     if eq(origin, 0xffffffff) {
       drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
     } else {
-      if compiler.parameter(origin) { drop require_pair(state, current, base, start, origin, bytes, extra); }
+      if compiler.count_term(state, origin) { drop require_pair(state, current, base, start, origin, bytes, extra); }
     }
   }
   return 0;
@@ -603,7 +626,7 @@ fn check_call(state, functions, current, event, unit, args) {
   if checking {
     memory displacement 8;
     while needed {
-      let origin = substitute(args, load32(add(needed, 8)), displacement);
+      let origin = substitute(state, args, load32(add(needed, 8)), displacement);
       if origin {
         let offset = load64(displacement);
         let start = add(offset, load64(add(needed, 16)));

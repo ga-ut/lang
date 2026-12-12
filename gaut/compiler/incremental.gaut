@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x35434e4954554147; } # GAUTINC5
+fn magic() { return 0x36434e4954554147; } # GAUTINC6
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 112)); }
@@ -32,22 +32,46 @@ fn valid_base(kind, arity) {
   return bitor(block, lt(sub(kind, 0x100000), arity));
 }
 
-fn valid_origin(kind, arity) {
+fn valid_origin(bank, bytes, kind, arity, argument) {
   let ok = valid_base(kind, arity);
   if compiler.indexed(kind) {
     ok = bitand(valid_base(compiler.index_base(kind), arity), lt(compiler.index_slot(kind), arity));
   }
+  if compiler.scaled(kind) {
+    # The referenced 16 bytes are a base, an index slot and a word stride.
+    # Only a call argument may contain an index without an address yet.
+    let pos = sub(kind, 0x80000000);
+    ok = bitand(eq(bitand(pos, 7), 0), eq(lt(pos, data_start()), 0));
+    if ok { ok = span.contains(bytes, pos, 16); }
+    if ok {
+      let entry = add(bank, pos);
+      let base = load32(entry);
+      let stride = load64(add(entry, 8));
+      ok = bitor(valid_base(base, arity), bitand(argument, eq(base, 0)));
+      ok = bitand(ok, lt(load32(add(entry, 4)), arity));
+      ok = bitand(ok, bitand(lt(1, stride), lt(stride, 0xffffffffffffffff)));
+    }
+  }
   return ok;
 }
 
-fn valid_pair(record, arity) {
+fn valid_count(bank, bytes, kind, arity) {
+  let ok = bitor(lt(sub(kind, 0x100000), arity), lt(sub(kind, 0x200000), arity));
+  if compiler.scaled(kind) {
+    ok = valid_origin(bank, bytes, kind, arity, 1);
+    if ok { ok = eq(load32(add(bank, sub(kind, 0x80000000))), 0); }
+  }
+  return ok;
+}
+
+fn valid_pair(bank, bytes, record, arity) {
   let base = add(record, 32);
   let ok = eq(load64(record), load64(base));
   ok = bitand(ok, eq(load32(add(record, 8)), load32(add(base, 8))));
   ok = bitand(ok, eq(load32(add(record, 12)), 2));
-  ok = bitand(ok, lt(sub(load32(add(record, 16)), 0x100000), arity));
+  ok = bitand(ok, valid_count(bank, bytes, load32(add(record, 16)), arity));
   ok = bitand(ok, eq(load32(add(base, 12)), 1));
-  ok = bitand(ok, valid_origin(load32(add(base, 16)), arity));
+  ok = bitand(ok, valid_origin(bank, bytes, load32(add(base, 16)), arity, 0));
   return bitand(ok, eq(load32(add(base, 20)), 1));
 }
 
@@ -75,13 +99,13 @@ fn valid_accesses(bank, bytes, module) {
         if transfer {
           i = add(i, 1);
           ok = bitand(ok, bitand(eq(transfer, 1), lt(i, count)));
-          if ok { ok = valid_pair(record, arity); }
+          if ok { ok = valid_pair(bank, bytes, record, arity); }
         } else {
           let scalar = bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity));
-          ok = bitand(ok, bitor(scalar, valid_origin(kind, arity)));
+          ok = bitand(ok, bitor(scalar, valid_origin(bank, bytes, kind, arity, 1)));
         }
       } else {
-        ok = bitand(lt(0xfffff, slot), valid_origin(slot, arity));
+        ok = bitand(lt(0xfffff, slot), valid_origin(bank, bytes, slot, arity, 0));
         if transfer {
           # host.read is nine bytes. Counts saturate at one past the arena.
           ok = bitand(ok, bitand(eq(transfer, 1), lt(kind, 917506)));
@@ -263,6 +287,14 @@ fn note_call(state, spelling, length, arguments) {
   return 0;
 }
 
+fn restore_origin(state, bank, origin) {
+  if compiler.scaled(origin) {
+    let entry = add(bank, sub(origin, 0x80000000));
+    origin = compiler.intern_scale(state, load32(entry), load32(add(entry, 4)), load64(add(entry, 8)));
+  }
+  return origin;
+}
+
 fn replay(state, unit, old) {
   let session = load64(add(state, 248));
   let prior = load64(session);
@@ -311,31 +343,62 @@ fn replay(state, unit, old) {
   while remaining {
     remaining = sub(remaining, 1);
     let record = add(facts, mul(remaining, 32));
+    let spelling_length = load32(add(record, 8));
+    let slot = load32(add(record, 12));
+    let kind = load32(add(record, 16));
+    if spelling_length { kind = restore_origin(state, prior, kind); }
+    else { slot = restore_origin(state, prior, slot); }
     drop compiler.note_access(state, add(state, 2096), add(first, load32(record)), load32(add(record, 4)),
-      load32(add(record, 8)), load32(add(record, 12)), load32(add(record, 16)),
-      load32(add(record, 20)), load64(add(record, 24)));
+      spelling_length, slot, kind, load32(add(record, 20)), load64(add(record, 24)));
   }
   if eq(eq(load64(add(old, 48)), load64(add(old, 56))), 0) { store64(load64(add(old, 56)), add(state, 88)); }
+  return 0;
+}
+
+# Replace a workspace reference with a file-relative one. Only the
+# immutable expression is copied, once per distinct scaled origin.
+fn save_origin(state, session, field) {
+  let origin = load32(field);
+  if compiler.scaled(origin) {
+    let node = compiler.scale_record(state, origin);
+    let cached = load32(add(node, 4));
+    if eq(cached, 0) {
+      let target = reserve(session, 16);
+      if target {
+        drop copy(target, add(node, 8), 16);
+        cached = add(0x80000000, sub(target, load64(add(session, 8))));
+        store32(cached, add(node, 4));
+      }
+    }
+    store32(cached, field);
+  }
   return 0;
 }
 
 fn save_accesses(state, session, module, first) {
   let event = load64(add(state, 2096));
   let previous = load64(add(state, 2104));
-  let start = load64(add(session, 16));
-  store64(start, add(module, 96));
-  while bitand(eq(eq(event, previous), 0), lt(0, load64(add(session, 8)))) {
-    let record = reserve(session, 32);
-    if record {
-      store32(sub(load32(add(event, 8)), first), record);
-      store32(load32(add(event, 12)), add(record, 4));
-      store64(load64(add(event, 16)), add(record, 8));
-      store64(load64(add(event, 24)), add(record, 16));
-      store64(load64(add(event, 32)), add(record, 24));
-      event = load64(event);
-    }
+  # Keep the records contiguous. Any new stride data follows this array.
+  let count = 0;
+  let cursor = event;
+  while eq(eq(cursor, previous), 0) {
+    count = add(count, 1);
+    cursor = load64(cursor);
   }
-  store64(shr(sub(load64(add(session, 16)), start), 5), add(module, 104));
+  store64(load64(add(session, 16)), add(module, 96));
+  store64(count, add(module, 104));
+  let record = reserve(session, mul(count, 32));
+  while bitand(eq(eq(event, previous), 0), lt(0, load64(add(session, 8)))) {
+    store32(sub(load32(add(event, 8)), first), record);
+    store32(load32(add(event, 12)), add(record, 4));
+    store64(load64(add(event, 16)), add(record, 8));
+    store64(load64(add(event, 24)), add(record, 16));
+    store64(load64(add(event, 32)), add(record, 24));
+    if load32(add(event, 16)) { drop save_origin(state, session, add(record, 16)); }
+    else { drop save_origin(state, session, add(record, 12)); }
+    record = add(record, 32);
+    event = load64(event);
+  }
   return 0;
 }
 

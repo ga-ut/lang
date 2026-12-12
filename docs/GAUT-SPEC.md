@@ -286,6 +286,15 @@ are its base plus one and the index three. An index of four would put
 the last byte outside the block. These rules also apply when the
 computed address is passed on to a helper.
 
+The index may be multiplied on either side by a constant word, or
+shifted left by a constant count. These operations apply to the index
+and its existing displacement. For instance, `mul(add(i, 1), 3)`
+contributes `3 * i + 3` bytes. Products and additions wrap as words.
+The low six bits of a shift count select the power of two. Scales
+can compose through unconditional calls. With a 16-byte block,
+`load64(add(p, shl(i, 3)))` accepts index one and rejects index two.
+Multiplication by a runtime stride still requires explicit validation.
+
 An access or forwarding call inside a conditional or loop body does not
 impose an unconditional requirement on its function's parameters. A loaded
 word, function result, index unknown at compile time or raw address carries
@@ -301,7 +310,10 @@ even when the address and count arrive in different parameters. Each
 call supplies its own arguments. Constant additions and subtractions on
 either parameter wrap as words before the range check. The compiler checks
 the call where both the fixed range and the word count become known,
-including when a callee supplies its own block. For example, passing an
+including when a callee supplies its own block. A count can also be
+scaled by a constant multiplication or left shift. The count and address
+may use different scales. Both wrap as words before the compiler compares
+the count with the remaining block size. For example, passing an
 eight-byte block and `9` to `send(base, count)` is invalid if it always
 executes `host.write(1, base, count)`. A count that remains unknown still
 requires explicit validation. These checks emit no instructions and do

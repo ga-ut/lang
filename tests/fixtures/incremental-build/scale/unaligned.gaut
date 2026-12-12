@@ -1,0 +1,2 @@
+fn value() { return 1; }
+fn read(index, address) { return load32(add(address, mul(sub(index, 2), 4))); }

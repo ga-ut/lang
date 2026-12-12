@@ -441,6 +441,37 @@ profiles. The checks add no instructions to the compiled applications.
 [Indexed access cases](../tests/cases/fixed-memory-index.case) ·
 [Incremental edits](../tests/cases/incremental-build.case)
 
+## Scaled indices and byte counts
+
+On 2026-12-12 the Apple M4 compared `d6bb7eb` and the compiler checking
+constant strides. Both compiled the same updated `gaut/native` sources.
+After warmup, 40 pairs in each mode alternated compiler order. All 160
+timed macOS builds produced identical 151985-byte executables. Each warm
+build reused all 16 modules in its own compiler's cache.
+
+| Mode | Previous median CPU (range), ms | Revised median CPU (range), ms |
+| --- | ---: | ---: |
+| Full | 15.8175 (15.666–16.357) | 15.8085 (15.646–16.024) |
+| Warm incremental | 6.5245 (6.397–7.162) | 6.5385 (6.410–7.212) |
+
+Median child user plus system CPU changed by −0.06% and +0.21%.
+Both ranges overlap. The caches used 569048 and 569208 bytes. The
+compiler reuses 2048 bytes between the local facts and module directory
+for a hash table. An entry in the fixed build workspace takes 24 bytes
+per distinct combination of base, index slot and non-unit stride. The
+corresponding cache entry takes 16 bytes. The compiler checks the
+complete key when entries share a bucket. Strides of one and minus
+one retain the compact representation.
+
+The retained Linux compiler grew from 118784 to 122880 bytes and the
+Gaut OS compiler from 126976 to 135168. On macOS the compiler stayed
+at 151985 bytes. The integer and hash programs matched the previous
+executables on all three targets. The new checks run at compile time.
+An unknown stride or a product of two independent parameters still
+requires explicit validation.
+[Regression cases](../tests/cases/fixed-memory-scale.case) ·
+[Cache format](HOST-TOOLS.md#incremental-builds)
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

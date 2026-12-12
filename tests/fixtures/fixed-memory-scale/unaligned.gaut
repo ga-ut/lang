@@ -1,0 +1,10 @@
+fn main() {
+  memory block 16;
+  return put(block, 1);
+}
+
+fn put(base, index) {
+  let offset = mul(3, index);
+  store32(42, add(offset, base));
+  return 0;
+}

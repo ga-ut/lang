@@ -263,11 +263,21 @@ the call, including when the intervening module came from the cache.
 [Indexed access tests](../tests/cases/fixed-memory-index.case) ·
 [Measurement](PERFORMANCE.md#indexed-block-accesses)
 
-Next, check indices scaled by a constant element size. All four profiles
-still accept `load64(add(base, mul(index, 8)))` with a 16-byte block and
-index two. The same gap applies to `shl(index, 3)`. Track the scale and
-constant displacement through forwarding, including cache replay. Test
-64-bit wrap, alignment, arbitrary strides and ordered device access.
+The compiler now checks constant strides in addresses and transfer
+lengths. All four profiles reject a 64-bit read at index two in a
+16-byte block with either `mul(index, 8)` or `shl(index, 3)`. A request
+for three eight-byte elements also fails. Forwarding and cached calls
+preserve arbitrary word strides, displacements and wrapping arithmetic.
+[Scaled access tests](../tests/cases/fixed-memory-scale.case) ·
+[Build cost and limits](PERFORMANCE.md#scaled-indices-and-byte-counts)
+
+Next, measure AArch64 address selection. A read through
+`load64(add(base, shl(index, 3)))` still emits an addition followed by a
+load. A store to `add(base, 8)` uses a separate addition as well. Select
+offset addressing where the access width and word semantics permit it.
+Preserve evaluation order through calls, spills, branches and device
+accesses. Compare instruction counts, actual image sizes and timing on
+the compiler, integer and hash workloads, including optimized C and Rust.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
