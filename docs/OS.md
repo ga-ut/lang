@@ -187,7 +187,7 @@ source spelling, returned byte count, and serial output stay unchanged.
 ## Bounded cell requests
 
 In one resident boot, send a `cell-owner-v2` frame to compile and install the
-owner in slot 1. Each `cell-request-v2` frame compiles a sender into slot 0,
+owner in slot 1. Each `cell-request-v2` frame installs a sender in slot 0,
 runs one synchronous exchange, then removes the sender. Each cell sees the
 same virtual addresses in its private arena. The adapter copies message words
 between these arenas while the cells are stopped.
@@ -242,6 +242,26 @@ platform can select the default adapter with
 `devices = .../gaut/adapters/gaut-os/devices.gaut` or supply their own
 module. [NVDLA application interface](NVDLA.md#resident-application-interface)
 
+### Consecutive sender requests
+
+The Gaut OS supervisor can reuse its padded compiler output between two
+successive command-10 dispatches. It compares the complete original frame
+before normalizing the command word. Profile, lengths, command, module
+order, names and every source byte must match. A request still goes through
+frame decoding, fresh installation, both entry steps on successful prepare,
+device or owner handling and retirement. Each exchange produces its own
+reply. No sender memory, handle or reply is reused.
+
+The supervisor stores the last successfully compiled frame in the first
+131072 bytes of the idle incremental input bank at `0x46000000`. The output
+remains at `0x47f30000`. A local byte count starts at zero on each compiler
+entry, including diagnostic recovery. Another dispatched command invalidates
+the match before any build or storage operation. Command 19 reloads the
+input bank from flash and writes candidates from the separate second bank.
+The sender path never modifies the candidate bank or writes flash. Profiles
+without cache RAM compile each sender normally.
+[Build counts and recovery](../tests/cases/sender-reuse.case)
+
 ## Local Ethernet
 
 The [virt-net project](../os/boards/virt-net/gaut.project) selects a resident
@@ -289,8 +309,10 @@ completion requires a device reset before the supervisor reuses DMA storage.
 
 After device setup, `try_receive` checks the used index once. When the queue
 is empty it returns control to the caller with the RX descriptor still posted.
-The operator can run another cell before checking again. Each serial request
-still compiles and installs the sender. [Measured request cost](PERFORMANCE.md#empty-ethernet-queue)
+The operator can run another cell before checking again. Two identical
+polls install fresh senders and inspect the device twice. The Ethernet
+regression receives 60 bytes on the first poll and reports empty on the
+second. [Measured request cost](PERFORMANCE.md#consecutive-sender-requests)
 
 | Port | MMIO base | RX page | TX page | MAC |
 | --- | --- | --- | --- | --- |

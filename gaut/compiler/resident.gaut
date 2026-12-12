@@ -43,6 +43,7 @@ fn main() {
   memory transport 8;
   memory session_storage 1064;
   let input_size = 0;
+  let sender_size = 0;
   let received = 49;
   let command = 0;
   let named_run = 0;
@@ -64,6 +65,20 @@ fn main() {
   input_size = next_request(source, 131072, catalog_memory, state, transport);
   while input_size {
     command = load64(add(source, 16));
+    # Command 19 reloads the first bank from flash before using it. Between
+    # builds we can hold one exact command-10 frame there. Never use the
+    # candidate bank, which may be written to flash.
+    let sender_buffer = 0;
+    let reuse = 0;
+    if eq(command, 10) {
+      if span.contains(incremental.capacity(), 0, input_size) {
+        sender_buffer = platform.cache_memory();
+        if sender_buffer {
+          reuse = symbols.span_equal(source, input_size, sender_buffer, sender_size);
+        }
+      }
+    }
+    sender_size = 0;
     named_run = 0;
     install_owner = bitor(eq(command, 7), eq(command, 9));
     request_owner = bitor(eq(command, 8), eq(command, 10));
@@ -139,8 +154,16 @@ fn main() {
         old_size = platform.cache_read(banks);
         drop incremental.open(session, banks, old_size, add(banks, incremental.capacity()), platform.compiler_id());
       }
-      result = request.build(project, output, state,
-        bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix, session);
+      if eq(reuse, 0) {
+        result = request.build(project, output, state,
+          bitor(bitor(fixed_point_mode, cell_command), exporting), fixed_prefix, session);
+        if sender_buffer {
+          # Undo the temporary compile command before saving the original frame.
+          store64(command, add(source, 16));
+          drop storage.copy_bytes(source, sender_buffer, input_size);
+        }
+      }
+      if sender_buffer { sender_size = input_size; }
       if session {
         let candidate = load64(add(session, 8));
         if candidate { drop platform.cache_save(candidate, load64(add(candidate, 16)), old_size); }

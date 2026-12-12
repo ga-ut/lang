@@ -30,6 +30,7 @@ project.case
 runtime-span.case
 self-host-qemu.case
 self-host-workspace-qemu.case
+sender-reuse.case
 serial-framing.case
 service-availability.case
 settings-power.case

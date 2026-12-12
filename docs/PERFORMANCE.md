@@ -91,6 +91,39 @@ Send one `cell-owner-v2` frame for `os/examples/counter/owner.gaut`,
 32 `cell-request-v2` frames for `os/examples/counter/increment.gaut` and
 16 zero bytes. Require all 33 passes and the exact counter sequence 1–32.
 
+## Consecutive sender requests
+
+On 2026-12-12 the networkless machine above ran the same counter owner and
+32 command-10 requests per boot. Sender A was the public
+[`increment.gaut`](../os/examples/counter/increment.gaut). Sender B changed
+only its payload digit from 1 to 2 in the encoded frame. Each sender frame
+was 1475 bytes. The UART input was 48075 bytes per boot including the
+859-byte owner and the shutdown frame. Every response had to contain the
+correct running total, verdict and next ready marker.
+
+| Input order | Sender builds before → after | Median QEMU CPU before → after | Median elapsed before → after | Lower CPU in paired boots |
+| --- | ---: | ---: | ---: | ---: |
+| A × 32 | 32 → 1 | 628.69 → 580.27 ms | 615.94 → 562.67 ms | 9/10 |
+| AABB × 8 | 32 → 16 | 632.93 → 608.14 ms | 617.71 → 598.68 ms | 8/10 |
+| AB × 16 | 32 → 32 | 668.45 → 685.65 ms | 638.64 → 664.21 ms | 4/10 |
+
+Each input order warmed `79fc917` and the new image once, then alternated
+the order of ten pairs of boots. Times include startup, serial transfer,
+compilation, installation, execution and shutdown. Median process CPU fell
+7.7% for identical requests and 3.9% for pairs. It rose 2.6% for alternating
+requests, which compare and save frames without skipping any build. All
+three timing ranges overlap between versions. The counts are deterministic
+and timing is sensitive to host load.
+
+Separate QEMU execution traces counted entries into `request.build` on
+both unmodified images. We excluded blocks stopped before entry and
+subtracted one owner build per boot. A separate UART marker at the build
+call produced the same counts. The [regression](../tests/cases/sender-reuse.case)
+uses a [test-only Gaut module](../tests/fixtures/sender-builds/observe.gaut)
+to mark calls while forwarding them to the maintained compiler.
+The [memory contract](OS.md#consecutive-sender-requests) uses the inactive
+input bank. No additional fixed arena or second image is reserved.
+
 ## Four-way native benchmark with Rust
 
 On 2026-12-10 an Apple M4 running macOS 27.2 compared the current native arm64

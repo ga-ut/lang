@@ -79,6 +79,26 @@ fn receive(port, capacity, status, count, wait) {
   return failed;
 }
 
+fn write_marker(marker) {
+  let line = exchange.state();
+  store8(marker, line);
+  store8(10, add(line, 1));
+  return host.write(1, line, 2);
+}
+
+# Both polls run this same sender. Report the observed status so the UART
+# transcript fixes the order, and check the entire window in either case.
+fn poll_reply() {
+  let status = exchange.status();
+  let expected = 1;
+  let count = 60;
+  if status {
+    drop write_marker(add(48, status));
+    if eq(status, 6) { expected = 6; count = 0; }
+  }
+  return receive(0, 60, expected, count, 0);
+}
+
 fn invalid_offset(offset) {
   let failed = 0;
   if eq(exchange.status(), 0) {
@@ -92,11 +112,6 @@ fn invalid_offset(offset) {
 # Mark the last entry before the supervisor blocks. The host samples the
 # emulator while the following UART requests are already queued.
 fn wait_for_reply(marker, status, count) {
-  if eq(exchange.status(), 0) {
-    let line = exchange.state();
-    store8(marker, line);
-    store8(10, add(line, 1));
-    drop host.write(1, line, 2);
-  }
+  if eq(exchange.status(), 0) { drop write_marker(marker); }
   return receive(0, 60, status, count, 1);
 }

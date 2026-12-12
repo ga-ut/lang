@@ -1,0 +1,20 @@
+# This test project delegates to the maintained request module. A marker
+# before each build makes a redundant compilation observable on UART.
+fn build(project, output, state, retain, prefix, session) {
+  memory line 8;
+  store64(0x0a646c697562, line);
+  drop host.write(1, line, 6);
+  return original.build(project, output, state, retain, prefix, session);
+}
+
+fn decode(project, frame, size, command, state) {
+  return original.decode(project, frame, size, command, state);
+}
+
+fn add_unit(project, name, length, source, size, path, path_size) {
+  return original.add_unit(project, name, length, source, size, path, path_size);
+}
+
+fn request_u64(address) { return original.request_u64(address); }
+fn checksum(bytes, size) { return original.checksum(bytes, size); }
+fn entry(project, index) { return original.entry(project, index); }

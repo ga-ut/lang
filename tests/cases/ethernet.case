@@ -47,7 +47,7 @@ end-source
 emit
 request	cell-request-v2	os/examples/counter/increment.gaut
 
-# Prime the receive buffer and collect the reply in a single poll.
+# Poll twice with identical command-10 bytes. Only the first sees the reply.
 begin	cell-request-v2
 file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
@@ -69,7 +69,15 @@ file	protocol	os/boards/virt-net/abi.gaut
 file	link	os/boards/virt-net/client.gaut
 file	frames	tests/fixtures/ethernet/frames.gaut
 source	app
-line	fn main() { return frames.receive(0, 60, 1, 60, 0); }
+line	fn main() { return frames.poll_reply(); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.poll_reply(); }
 end-source
 emit
 
@@ -196,7 +204,8 @@ expect	gaut-os: test passed\ngaut-os: ready\n
 expect	0x0000000000000001\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
-expect	gaut-os: test passed\ngaut-os: ready\n
+expect	1\ngaut-os: test passed\ngaut-os: ready\n
+expect	6\ngaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n
 expect	gaut-os: test passed\ngaut-os: ready\n

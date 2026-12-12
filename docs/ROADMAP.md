@@ -211,11 +211,19 @@ owner and 32 serial requests used 5.5% less. The entire code slot including
 padding is replaced and the data arena is cleared on each installation.
 [Measurements](PERFORMANCE.md#cell-installation) · [Boundary checks](../tests/fixtures/cell-lifecycle/image_copy.gaut)
 
-Next, measure the cost of rebuilding the same command-10 sender on consecutive
-requests. Compare repeated and changed sources of equal length. Any reuse must
-check the complete input, preserve fresh sender state and run every exchange.
-Test a changed module, a rejected request, a different command and recovery
-in the same boot. Account for any extra privileged memory.
+The supervisor now compares full consecutive command-10 frames in existing
+privileged RAM. A 32-request counter workload used one sender build for
+identical inputs, 16 for identical pairs and 32 for alternating sources.
+Each request still installs and runs a fresh cell. The alternating workload
+had a higher median CPU cost. [Measurements](PERFORMANCE.md#consecutive-sender-requests)
+· [Lifetime and isolation](OS.md#consecutive-sender-requests)
+
+Next, carry fixed-block access checks across function arguments. A direct
+`load64(add(record, 8))` on an eight-byte block is rejected today. Passing
+the same address to a function that loads a word currently compiles. Check
+provable violations across modules and forward calls, including incremental
+builds after a callee change. Keep one-past address arithmetic legal, preserve
+unknown raw addresses and verify the bytes of valid programs.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

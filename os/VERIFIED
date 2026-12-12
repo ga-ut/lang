@@ -1,6 +1,32 @@
 Gaut verification
 2026-12-12
 
+Consecutive sender compilation (2026-12-12)
+
+All 42 cases and four release profiles passed. All four dist checksums
+matched. The retained compiler built two consecutive generations in
+networkless QEMU. Each matched the macOS compiler's freestanding output.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   925bf166b383e184d55c0b89836ce1806c0837d21fb6f87f1e2ddd1adc339c38
+virt-net               131072   cf44cafc6327a3520d11b821a4cd96902e0a433acd6a75b7c0c83be715cf2ab6
+nvdla-vp/resident      131072   7621fbaae64e7df497a5bf9b3c462f4527dc73c04123e06899e177bd7680e5c3
+
+AArch64 Linux reproduced its native compiler and the virt-net image.
+The NVDLA check covers compiler images only. The Ethernet sender read
+60 bytes and then an empty queue with identical source. Serial and RX
+idle windows each used zero measured CPU centiseconds.
+
+The sender-reuse case caught both unconditional compilation and a
+length-only match in temporary test builds. The correct compiler
+returned 1, 2, 5, 6, 7, 8 and 9 across module edits, another command
+and recovery. Cold and warm workspace exports matched the clean image.
+The 131072-byte frame test changed the final byte, rejected an invalid
+final byte, recovered and accepted a shorter frame. The traced guest
+entered request.build six times including the owner and rejected source.
+The 32-request measurements are in docs/PERFORMANCE.md. Traced guests
+requested PSCI SYSTEM_OFF and exited zero. No QEMU process remained.
+
 Aligned cell installation and compiler handoff (2026-12-12)
 
 All 41 cases and four release profiles passed. All four dist checksums
