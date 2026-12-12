@@ -709,6 +709,7 @@ fn parse_function(state) {
             branch = emitter.emit_jump(state);
             drop emitter.patch_branch(state, branch, load64(add(block_entry, 8)), 0);
             drop emitter.patch_condition(state, load64(add(block_entry, 16)), compiler.state_get(state, 136));
+            if eq(compiler.state_get(state, 256), 0) { drop operands.end_loop(state); }
             drop block_pop(state);
             drop lexer.next_token(state);
           } else {
@@ -790,6 +791,7 @@ fn parse_function(state) {
                 drop lexer.next_token(state);
               } else {
                 if eq(id, 7) {
+                  if eq(compiler.state_get(state, 256), 0) { drop operands.begin_loop(state); }
                   drop compiler.state_set(state, 256, add(compiler.state_get(state, 256), 1));
                   branch = compiler.state_get(state, 136);
                   let incoming = 0;

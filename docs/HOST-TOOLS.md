@@ -124,14 +124,13 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 9 cache stores each module's function records at a file-relative
+The version 10 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source so it cannot reuse code with the previous register
-destinations and call displacements.
+compiles from source. Version 10 uses the eight-byte tag `GAUTIN10`.
 
-Each 112-byte module header includes an offset and count for 32-byte access
+Each 120-byte module header includes an offset and count for 32-byte access
 records. A zero spelling length records a required width. The transfer flag
 at offset 20 distinguishes a byte transfer from an aligned word access of
 the same size. With a nonzero spelling length the records describe operands
@@ -159,9 +158,18 @@ the requirements using the current callees before emitting any module.
 Changing one argument or one offset can change the verdict without changing
 the callee's signature or machine-code size. Caches through version 5
 lack stride information. Version 6 uses the previous AArch64 address
-selection rules. Version 7 predates direct comparison branches.
-Any earlier version triggers a full rebuild to regenerate code sizes
-and call displacements.
+selection rules. Version 7 predates direct comparison branches and
+version 8 predates direct local destinations. Version 9 lacks the
+loop literal records needed to reconstruct the current code layout.
+
+At offsets 112 and 116 each module header stores a 32-bit file offset
+and count for the loop literal list. Each 16-byte entry holds the
+source byte offset of an outer `while` within the module and the complete
+64-bit value. The compiler checks the array bounds and alignment, the
+source offsets, their order and the five-register limit before replay.
+This lets it emit an unchanged caller again when a different module
+moves a call target. The 64 headers still fit before the code at byte
+8192. Each selected word uses 24 bytes in the compiler workspace.
 
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing

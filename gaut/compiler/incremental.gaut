@@ -2,15 +2,15 @@
 # publishes the candidate only after compilation succeeds.
 # The header holds the compiler identity, request profile and code length.
 # A module record stores name and source spans, function-file offset and count, arena bounds,
-# call range, emitted byte range and access facts (each pair occupies two words).
+# call range, emitted byte range, access facts and an optional loop literal list.
 # Each function records its name span, arity, word and local counts, register
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x39434e4954554147; } # GAUTINC9
+fn magic() { return 0x30314e4954554147; } # GAUTIN10
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
-fn module_record(bank, index) { return add(add(bank, 128), mul(index, 112)); }
+fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
 fn function_record(bank, module, local_id) {
   return add(add(bank, load64(add(module, 32))), mul(local_id, 64));
 }
@@ -121,6 +121,27 @@ fn valid_accesses(bank, bytes, module) {
   return ok;
 }
 
+# Each entry stores a module-relative while position and a full word.
+# Check ordering and the scratch register limit before replay.
+fn valid_loops(bank, bytes, module) {
+  let offset = load32(add(module, 112));
+  let count = load32(add(module, 116));
+  let ok = bitand(eq(lt(offset, data_start()), 0), eq(bitand(offset, 7), 0));
+  if ok { ok = span.contains(bytes, offset, mul(count, 16)); }
+  let last = 0;
+  let used = 0;
+  while bitand(ok, lt(0, count)) {
+    let at = load64(add(bank, offset));
+    if lt(last, at) { used = 0; }
+    used = add(used, 1);
+    ok = bitand(eq(lt(at, last), 0), bitand(lt(at, load64(add(module, 24))), lt(used, 6)));
+    last = at;
+    offset = add(offset, 16);
+    count = sub(count, 1);
+  }
+  return ok;
+}
+
 fn valid(bank, bytes, compiler_id) {
   let ok = bitand(lt(0, bank), bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0)));
   let module_count = 0;
@@ -184,6 +205,7 @@ fn valid(bank, bytes, compiler_id) {
       i = add(i, 1);
     }
     if ok { ok = valid_accesses(bank, bytes, module); }
+    if ok { ok = valid_loops(bank, bytes, module); }
     index = add(index, 1);
   }
   return ok;
@@ -335,6 +357,15 @@ fn replay(state, unit, old) {
     store64(add(load64(add(state, 16)), mul(words, 4)), add(state, 16));
     i = add(i, 1);
   }
+  # Re-emission after a changed frame base or call displacement must
+  # reproduce the same loop registers even if analysis was cached.
+  let loop = add(prior, load32(add(old, 112)));
+  let literals = load32(add(old, 116));
+  while literals {
+    drop compiler.note_loop_word(state, add(source, load64(loop)), load64(add(loop, 8)));
+    loop = add(loop, 16);
+    literals = sub(literals, 1);
+  }
   # The disk list is newest first. Prepend oldest first to reproduce the
   # parser's event order using the current build's function IDs.
   let first = load64(first_id_slot(session, module));
@@ -402,6 +433,23 @@ fn save_accesses(state, session, module, first) {
   return 0;
 }
 
+fn save_loops(state, session, module) {
+  let node = load64(compiler.loop_words(state, load64(add(state, 176))));
+  let count = 0;
+  store32(load64(add(session, 16)), add(module, 112));
+  while node {
+    let dest = reserve(session, 16);
+    if dest {
+      store64(sub(load64(add(node, 8)), load64(add(session, 32))), dest);
+      store64(load64(add(node, 16)), add(dest, 8));
+      count = add(count, 1);
+      node = load64(node);
+    } else { node = 0; }
+  }
+  store32(count, add(module, 116));
+  return 0;
+}
+
 fn analyzed(state) {
   let session = load64(add(state, 248));
   let next = load64(add(session, 8));
@@ -428,6 +476,7 @@ fn analyzed(state) {
       i = add(i, 1);
     }
     if records { drop save_accesses(state, session, module, first); }
+    if load64(add(session, 8)) { drop save_loops(state, session, module); }
   }
   return 0;
 }

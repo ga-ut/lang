@@ -745,6 +745,125 @@ medians differed by +0.08%, +0.08% and −0.21% for integer and +0.09%,
 +0.05% and −0.54% for hash. Gaut still constructs the integer bound
 and the hash multiplier inside their respective loops.
 
+## AArch64 loop literals
+
+The [selector](../gaut/compiler/operands.gaut) can prepare the first
+five distinct wide literal operands of an outer loop nest in `x3`
+through `x7`. It emits their moves before the condition. A back edge
+returns to the condition, skipping the moves. The four registers for
+local variables and the six expression registers remain available.
+The calling convention needs no extra saves. A user call or platform
+effect anywhere in the nest cancels the plan. An explicit memory
+access can still use a prepared address without moving the access.
+
+Immediate and shifted operands are selected first. A literal that
+initializes a local directly stays in its destination. Additional
+values use the original moves. A skipped loop can now pay for
+preparing up to five literal words, even when their uses are skipped.
+Only repeated materializations of the same word reduce static size.
+
+The [nested loop check](../tests/cases/loop-constants.case) counts
+two backward branches and six high-chunk `MOVK` instructions. None
+are inside either loop. Previously the ELF contained nine such
+instructions and 61 instructions in total, now 57. In the PL011
+[example](../tests/fixtures/loop-constants/uart.gaut), the first
+loop went from 24 instructions to 14, keeping the status load,
+data load and output store. The following loop with `host.write`
+retained all 244 of its instruction bytes.
+
+### Image and workspace cost
+
+An entry module calls 16 functions in separate modules. Each function
+starts at 37, applies 860 copies of `x = bitxor(x, 0x123456789abcdef0);`
+per iteration, runs three iterations and verifies 37. The 442403 bytes
+of source were rejected on every profile by `a7209ce`. The revised
+compiler produced 86321 bytes for macOS and 61440 for Linux, board
+and child. At 720 copies per module both Linux builds fit, falling
+from 233472 bytes to 49152. In a separate 672-loop project the Linux
+ELF fell from 217088 bytes to 196608.
+
+The compiler itself grew. The table compares released artifacts, so
+the new sizes include analysis, emission and cache support. Compiling
+the same revised sources with the two compilers removed just two
+instructions from the default resident image and none from the
+Linux native compiler. Each prepared literal adds 24 bytes to the
+existing compilation workspace and 16 to the incremental cache.
+
+| Retained artifact | Before, bytes | After, bytes |
+| --- | ---: | ---: |
+| macOS native compiler | 151985 | 151985 |
+| Linux native compiler | 118784 | 122880 |
+| Linux hosted compiler | 106496 | 110592 |
+| Gaut OS compiler | 126976 | 131072 |
+
+### Three native workloads
+
+The [word mixer](../tests/benchmarks/mix.gaut) uses the same eight-byte
+integer input as [the two reference workloads](#four-way-native-benchmark-with-rust).
+Each of 12000000 rounds feeds the next. All five executables and an
+independent word model produced `0x4e7e7056eff6cb3e`. To reproduce the
+C and Rust controls, keep the respective integer input and output
+code and replace the integer loop with the corresponding loop below.
+
+```c
+for (uint64_t i = 0; i < 12000000; ++i) {
+    word += UINT64_C(0x9e3779b97f4a7c15);
+    word = (word ^ (word >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    word = (word ^ (word >> 27)) * UINT64_C(0x94d049bb133111eb);
+    word ^= word >> 31;
+}
+```
+
+```rust
+for _ in 0..12_000_000 {
+    word = word.wrapping_add(0x9e3779b97f4a7c15);
+    word = (word ^ (word >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    word = (word ^ (word >> 27)).wrapping_mul(0x94d049bb133111eb);
+    word ^= word >> 31;
+}
+```
+
+On December 12, 2026, an Apple M4 running macOS 27.2.1 compared both
+Gaut compilers with Apple Clang 21.0.0 and rustc 1.87.0 using the
+native flags above. With no emulator running, the Gaut timer warmed
+each executable and ran 40 balanced rounds per workload twice. The
+second series reversed the workload order and permuted the executable
+arguments. All 1200 measured runs returned the expected eight bytes
+and exited zero. Each median covers 80 runs of child CPU time including
+startup and I/O.
+
+| Workload | Gaut `a7209ce` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer, ms | 75.5235 | 75.4235 | 75.2835 | 75.2680 | 75.4955 |
+| Hash, ms | 34.3480 | 34.3620 | 34.3060 | 34.3420 | 34.5690 |
+| Mixer, ms | 39.6720 | 39.3910 | 39.4795 | 39.3980 | 39.6765 |
+| Integer loop instructions | 9 | 7 | 5 | 5 | 5 |
+| Inner hash loop instructions | 10 | 8 | 6 | 6 | 7 |
+| Mixer loop instructions | 24 | 10 | 8 | 8 | 8 |
+
+Gaut's median CPU changes were −0.13%, +0.04% and −0.71% respectively.
+The revised programs used less CPU in 51, 39 and 60 pairs out of 80.
+The middle half of the paired changes spanned −0.53% to +0.21%,
+−0.33% to +0.46% and −1.08% to +0.01%. The mixer improved in both
+series, by 0.14% and 1.01%. Its data dependency through both multiplies
+remains. Clang produced the same hot loops at both optimization levels.
+All median differences between revised Gaut and each C and Rust
+control were below one percent. No general speed advantage follows.
+
+### Native compiler cost
+
+Each compiler built the same revised `gaut/native` sources with the
+macOS profile. Two series alternated the order of 40 timed pairs per
+mode after warmup. The second reversed both the mode order and the
+first compiler. All outputs matched their respective clean references.
+Each warm build reused all 17 modules. Cache size rose from 588680 to
+588696 bytes.
+
+| Series | Full CPU ms before → after | Change | Warm CPU ms before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.6220 → 16.5795 | −0.26% | 6.7355 → 6.7135 | −0.33% |
+| 2 | 17.0355 → 16.8445 | −1.12% | 6.6725 → 6.6775 | +0.07% |
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

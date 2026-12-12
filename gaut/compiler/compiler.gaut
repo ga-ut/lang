@@ -86,6 +86,21 @@ fn table_space(state, bytes) {
   return cursor;
 }
 
+# Each module owns a source-ordered list of (while address, literal) pairs.
+# The cursor appends during analysis and consumes during emission.
+fn loop_words(state, unit) {
+  return add(add(state, 2112), mul(unit, 8));
+}
+
+fn note_loop_word(state, loop_at, value) {
+  let node = table_space(state, 24);
+  store64(0, node);
+  store64(loop_at, add(node, 8));
+  store64(value, add(node, 16));
+  store64(node, state_get(state, 384));
+  return state_set(state, 384, node);
+}
+
 # Symbolic origins share one 32-bit field in the parser and cache. The
 # other word holds the entire constant displacement, wrapping modulo 2^64.
 # Zero is unknown, 1..917504 a block extent and 0xffffffff a literal.

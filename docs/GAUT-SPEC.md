@@ -608,6 +608,14 @@ its input and can itself write the destination. Stores have no result
 to redirect. Analysis counts each eliminated frame access when it
 computes the function size used for call placement.
 
+For a `while` and its nested loops, the AArch64 emitter may build
+literal words once before the outer condition. It does this only
+when the entire nest contains no user call or platform effect. A loop
+that executes zero times can still prepare those literal words.
+Preparing an address literal never reads the device or memory at that
+address. The load or store still occurs only when execution reaches
+that expression, with its original width and ordering.
+
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every
 function has been parsed, calls have resolved, call cycles and local capacity have been checked,

@@ -1,0 +1,84 @@
+fn step(x) {
+  let i = 0;
+  while lt(i, 2) {
+    x = mul(bitxor(x, 0x9248acde35790021), 0x200010003);
+    x = add(x, 0x9248acde35790021);
+    i = add(i, 1);
+  }
+  return x;
+}
+
+# The alternate literal differs only in its highest chunk. Both branches
+# reach step. The last outer iteration skips the inner loop.
+fn nested(limit) {
+  let x = 7;
+  while limit {
+    let j = sub(limit, 1);
+    while j {
+      j = sub(j, 1);
+      if bitand(j, 1) { x = add(x, 0x9248acde35790021); }
+      else { x = bitxor(x, 0x0248acde35790021); }
+      x = add(step(x), 0x9248acde35790021);
+    }
+    x = add(x, 0x9248acde35790021);
+    limit = sub(limit, 1);
+  }
+  return x;
+}
+
+# This nest has seven distinct wide operands, more than four live scalars,
+# a direct literal assignment and enough pending values to cause a spill.
+fn pressure() {
+  let first = 1;
+  let second = 2;
+  let third = 3;
+  let fourth = 4;
+  let fifth = 5;
+  let total = 0;
+  let i = 0;
+  while lt(i, 4) {
+    total = add(total, add(0x9248acde35790021, add(first, add(second,
+            add(third, add(fourth, add(fifth, mul(i, 0x200010003))))))));
+    let j = i;
+    while j {
+      j = sub(j, 1);
+      let seed = 0x0123456789abcdef;
+      if bitand(j, 1) { seed = bitxor(seed, 0x0248acde35790021); }
+      else { seed = add(seed, 0x9248acde35790021); }
+      total = add(mul(bitxor(total, seed), 0x1000000000137), 0x3333555577779999);
+      total = bitxor(add(total, 0x3333555577779998), 0x123456780021);
+    }
+    first = second;
+    second = third;
+    third = fourth;
+    fourth = fifth;
+    fifth = add(fifth, 1);
+    i = add(i, 1);
+  }
+  return total;
+}
+
+fn writes() {
+  memory byte 8;
+  let x = 0;
+  let i = 0;
+  while lt(i, 3) {
+    store8(add(65, i), byte);
+    x = add(add(x, 0x9248acde35790021), host.write(1, byte, 1));
+    x = mul(x, 0x9248acde35790021);
+    i = add(i, 1);
+  }
+  return x;
+}
+
+fn main() {
+  let x = 0;
+  while lt(x, 0x1ffffffff) { x = add(x, 0x100000001); }
+  let failed = bitxor(x, 0x200000002);
+  failed = bitor(failed, bitxor(nested(0), 7));
+  failed = bitor(failed, bitxor(nested(1), 0x9248acde35790028));
+  failed = bitor(failed, bitxor(nested(4), 0x5d9a55e5399fe9a1));
+  failed = bitor(failed, bitxor(pressure(), 0x3892d2f93ad9ba1c));
+  failed = bitor(failed, bitxor(writes(), 0x091e67aa51aa39e6));
+  return lt(0, failed);
+}

@@ -30,6 +30,7 @@ incremental-build.case
 large-project.case
 local-destinations.case
 local-slot-reuse.case
+loop-constants.case
 loop-registers.case
 native-test.case
 persistent-self-host-workspace-qemu.case

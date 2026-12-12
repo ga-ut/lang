@@ -62,15 +62,19 @@ fn report(image, size, mode) {
 
 # The sum and counter must update the same locals they read, without
 # register copies or accesses to the scalar frame or evaluation stack.
-fn report_loop(image, size) {
+fn report_loop(image, size, mode) {
   let end = 120;
   let loops = 0;
   let private_accesses = 0;
   let sum = 0;
   let counter = 0;
   let copies = 0;
+  let moves = 0;
+  let repeated = 0;
   while lt(end, size) {
     let word = load32(add(image, end));
+    # MOVK fills one high chunk of a materialized 64-bit literal.
+    if eq(bitand(word, 0xff800000), 0xf2800000) { moves = add(moves, 1); }
     if eq(bitand(word, 0xfe000000), 0x16000000) {
       let span = mul(sub(0x4000000, bitand(word, 0x3ffffff)), 4);
       if lt(sub(end, 120), span) {} else {
@@ -78,6 +82,7 @@ fn report_loop(image, size) {
         let cursor = sub(end, span);
         while lt(cursor, end) {
           word = load32(add(image, cursor));
+          if eq(bitand(word, 0xff800000), 0xf2800000) { repeated = add(repeated, 1); }
           let access = bitand(word, 0xff8003e0);
           if bitor(eq(access, 0xf9000260), eq(access, 0xf9000280)) { private_accesses = add(private_accesses, 1); }
           if eq(bitand(word, 0xffe0ffe0), 0xaa0003e0) { copies = add(copies, 1); }
@@ -96,7 +101,14 @@ fn report_loop(image, size) {
     end = add(end, 4);
   }
   let direct = bitand(eq(sum, 1), eq(counter, 1));
-  return print_field(bitand(direct, bitand(eq(loops, 1), eq(add(copies, private_accesses), 0))), 10);
+  if eq(mode, 3) {
+    drop print_field(bitand(direct, bitand(eq(loops, 1), eq(add(copies, private_accesses), 0))), 10);
+  } else {
+    drop print_field(loops, 9);
+    drop print_field(moves, 9);
+    drop print_field(repeated, 10);
+  }
+  return 0;
 }
 
 # Distinguish tests of comparison flags and registers from comparisons
@@ -133,7 +145,7 @@ fn main() {
     let size = sub(count, 16);
     if eq(bitand(size, 4095), 0) {
       if bitor(eq(mode, 1), eq(mode, 2)) { drop report(add(frame, 16), size, mode); }
-      if eq(mode, 3) { drop report_loop(add(frame, 16), size); }
+      if bitor(eq(mode, 3), eq(mode, 5)) { drop report_loop(add(frame, 16), size, mode); }
       if eq(mode, 4) { drop report_branches(add(frame, 16), size); }
     }
   }

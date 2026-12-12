@@ -89,7 +89,7 @@ new value committed by its successor.
   fallback preserve their Gaut-native results without new syntax or types
 - the deterministic binary fixture fell from 298 to 208 instructions and from
   89 to 43 total evaluation-stack movements
-- the current default compiler reaches a 126976-byte Gaut-native fixed
+- the current default compiler reaches a 131072-byte Gaut-native fixed
   point across two following freestanding generations
 - decimal and lowercase `0x` hexadecimal literals produce the same unsigned
   `word` and byte-identical generated programs without a new type or operator
@@ -155,8 +155,8 @@ exclusive function slots, and unreachable-function removal deleted profile code
 that `main` cannot call. The AArch64 backend now retains frequently used loop
 locals in four callee-saved registers and can use those registers directly as
 operands and destinations. It keeps intermediate results in six temporary
-registers and spills live values at calls and on overflow. Integer and hash timings, loop-body
-memory counts and the PL011 ordering regression are recorded in
+registers and spills live values at calls and on overflow. Integer and
+hash timings, loop-body memory counts and the PL011 ordering regression are recorded in
 [the performance baseline](PERFORMANCE.md#expression-operands-in-registers).
 Measured inlining remains a candidate.
 
@@ -301,13 +301,22 @@ to 3.26% more CPU time in the two series.
 [Destination tests](../tests/cases/local-destinations.case) ·
 [Capacity and timing](PERFORMANCE.md#aarch64-local-destinations)
 
-Next, measure the cost of constructing the same multi-instruction
-constants on every iteration. The integer loop rebuilds its bound and
-the hash loop rebuilds its multiplier. Test whether spare registers can
-keep those words across iterations without displacing live locals or
-adding saves that cost more than they remove. Check skipped loops,
-nested calls, effects, branch placement and cache reuse. Keep explicit
-memory reads in place and compare the same C and Rust controls.
+The emitter now prepares up to five multi-instruction literals before
+the outer condition of a loop nest without calls or platform effects.
+The integer loop has seven instructions and the inner hash loop has
+eight. A PL011 polling loop retained all three device accesses. All
+four profiles fit a 17-module project with 13760 wide XOR operations.
+[Loop tests](../tests/cases/loop-constants.case) ·
+[Capacity and timing](PERFORMANCE.md#aarch64-loop-literals)
+
+Next, preserve fixed-block bounds through returned addresses. A direct
+`load8(add(block, 8))` on an eight-byte block fails on all four profiles.
+If `end(p)` returns `add(p, 8)`, the same read through `load8(end(block))`
+still compiles. Carry proven parameter offsets through forward calls,
+module boundaries and cache replay. Accept the last byte through
+`load8(sub(end(block), 1))` and preserve explicit raw addresses when the
+origin cannot be established. Check width, alignment, source positions,
+effects and changes to a cached callee.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

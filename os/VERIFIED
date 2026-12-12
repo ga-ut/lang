@@ -1,6 +1,45 @@
 Gaut verification
 2026-12-12
 
+Loop literals (2026-12-12)
+
+All 52 cases, four release profiles and four dist checksums passed.
+The a7209ce resident compiler built the transition images in offline
+AArch64 QEMU. The next two generations matched each other and the
+native freestanding build byte for byte on all three boards.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   bebdd2992c3864e0560e6ea341d4a6cf2a259997167f616b1bbd9aa23891fed4
+virt-net               139264   2401d8a991bfadb8617f60caf33af1dabe19ea7bf6bd606c46691da0eebba9f6
+nvdla-vp/resident      139264   33f66cb3c79ff2c60df2a5406831da58e4b3da7b800f546b4183cf25c6dab4df
+
+The nested test placed six MOVK instructions before both loops.
+With each PL011 response required before sending the next byte,
+xyaBcD returned XYAbCd and MmZYwx returned mMzyWX. The raw loop
+kept both reads and the write. The loop containing host.write
+retained identical code. On macOS 169 programs produced 6025216 bytes
+matching a7209ce and an independent model. None of the 198 outer loops
+containing calls or platform effects borrowed the literal registers.
+All 176 invalid builds gave the same diagnostics.
+
+The 13760-XOR project ran on macOS, Linux and a Gaut OS child.
+The board image booted and shut down. Changing two operands in m8
+added one four-instruction constant. Seven calls in app moved by
+16 bytes. Only app and m8 recompiled. Each incremental output matched
+its clean build, including the 61440-byte resident export. All 17
+modules were reused on the following build. Version 9 caches and
+five malformed loop tables per profile caused clean rebuilds.
+
+Linux AArch64 under HVF and TCG reproduced two compiler generations,
+the hosted ELF and all board images. A Linux timer warning interrupted
+one TCG log comparison. All six repeat boots passed with exact logs.
+Two offline NVDLA virtual platform runs passed seven CPU comparisons,
+two timeout recoveries and a 21-module self-build. Each driver, service,
+application and self-build UART transcript matched 166, 13, 562 and
+925 bytes respectively. All eight QBox processes exited zero. QEMU
+guests requested shutdown and all emulators returned zero. No Gaut
+QEMU process remained.
+
 Direct writes to register locals (2026-12-12)
 
 All 51 cases, four profiles and four retained checksums passed.

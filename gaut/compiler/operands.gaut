@@ -1,3 +1,49 @@
+# x3..x7 are unused by ordinary word operations and fixed-block accesses.
+# Plan once for a whole loop nest. A call or effect anywhere in the nest
+# cancels it, including a call in the condition or a later branch.
+fn begin_loop(state) {
+  let loop_at = compiler.state_get(state, 40);
+  drop compiler.state_set(state, 392, loop_at);
+  drop compiler.state_set(state, 400, 0);
+  drop compiler.state_set(state, 408, 0);
+  if eq(compiler.state_get(state, 216), 3) {
+    let cursor = compiler.state_get(state, 384);
+    let next = load64(cursor);
+    let count = 0;
+    while next {
+      if eq(load64(add(next, 8)), loop_at) {
+        if eq(count, 5) { drop compiler.fail(state); }
+        let value = load64(add(next, 16));
+        store64(value, add(add(state, 416), mul(count, 8)));
+        drop emitter.emit_move(state, add(3, count), value);
+        count = add(count, 1);
+        cursor = next;
+        next = load64(cursor);
+      } else { next = 0; }
+    }
+    drop compiler.state_set(state, 400, count);
+    drop compiler.state_set(state, 384, cursor);
+  }
+  return 0;
+}
+
+fn end_loop(state) {
+  let loop_at = compiler.state_get(state, 392);
+  if bitand(lt(0, loop_at), eq(compiler.state_get(state, 216), 1)) {
+    let index = 0;
+    while lt(index, compiler.state_get(state, 400)) {
+      drop compiler.note_loop_word(state, loop_at, load64(add(add(state, 416), mul(index, 8))));
+      index = add(index, 1);
+    }
+    # The first materialization moves before the condition at equal cost.
+    # Only subsequent uses reduce the function size.
+    let saved = compiler.state_get(state, 408);
+    drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), saved));
+    drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(saved, 4)));
+  }
+  return compiler.state_set(state, 392, 0);
+}
+
 fn emit_memory_base(state, offset) {
   let target = emitter.remember(state, 3, 0);
   # The fixed arena fits in a page count plus a byte displacement.

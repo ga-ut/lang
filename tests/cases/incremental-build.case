@@ -120,7 +120,8 @@ expect	reuse app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
 export	clean.img
 
 # A loop with a conditional register update moves independent. The call
-# from app must move with it. The call from view to seed stays in place.
+# from app must move with it, preserving app's two cached loop literals.
+# The call from view to seed stays in place.
 stage	branch.gaut	-	seed.gaut
 compile	-	gaut.project	clean
 expect	compile app\nreuse view\ncompile seed\nreuse independent\n
