@@ -83,12 +83,12 @@ fn table_space(state, bytes) {
 
 # An unnamed access records a parameter, width and displacement. A byte
 # transfer has no word alignment requirement, even for four or eight bytes.
-# A named call describes one actual argument
-# (position, block extent or parameter tag, displacement). Keep source
+# Named calls group arguments by spelling position. A byte transfer with
+# a parameter count records its two operands the same way. Keep source
 # offsets relative to the unit so replay can use its current address.
-fn note_access(state, id, source_offset, length, slot, kind, transfer, displacement) {
+fn note_access(state, list, id, source_offset, length, slot, kind, transfer, displacement) {
   let event = table_space(state, 40);
-  store64(load64(add(state, 2096)), event);
+  store64(load64(list), event);
   store32(id, add(event, 8));
   store32(source_offset, add(event, 12));
   store32(length, add(event, 16));
@@ -96,8 +96,8 @@ fn note_access(state, id, source_offset, length, slot, kind, transfer, displacem
   store32(kind, add(event, 24));
   store32(transfer, add(event, 28));
   store64(displacement, add(event, 32));
-  store64(event, add(state, 2096));
-  return 0;
+  store64(event, list);
+  return event;
 }
 
 # Symbol fields +0..31 keep the name, arity and code start. The remainder

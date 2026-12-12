@@ -1,0 +1,2 @@
+fn value() { return 1; }
+fn send(count, address) { return host.write(1, add(address, 1), count); }

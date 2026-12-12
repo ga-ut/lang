@@ -1,0 +1,11 @@
+fn main() {
+  memory packet 8;
+  let bytes = add(2, 4);
+  return receive(bytes, add(packet, 1));
+}
+
+fn receive(count, base) {
+  let destination = add(base, 2);
+  let length = count;
+  return host.read(3, destination, length);
+}

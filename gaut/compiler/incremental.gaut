@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x33434e4954554147; } # GAUTINC3
+fn magic() { return 0x34434e4954554147; } # GAUTINC4
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 112)); }
@@ -25,7 +25,24 @@ fn copy(to, from, size) {
 
 # A 32-byte fact omits the in-memory link. The owning function ID is
 # module-relative. A zero spelling length denotes a required access.
-# The transfer flag distinguishes byte counts from aligned word widths.
+# Named transfers store count then base in the newest-first disk list.
+# Validate the pair together before restoring either half.
+fn valid_origin(kind, arity) {
+  let block = bitand(lt(0, kind), lt(kind, 917505));
+  return bitor(block, lt(sub(kind, 0x100000), arity));
+}
+
+fn valid_pair(record, arity) {
+  let base = add(record, 32);
+  let ok = eq(load64(record), load64(base));
+  ok = bitand(ok, eq(load32(add(record, 8)), load32(add(base, 8))));
+  ok = bitand(ok, eq(load32(add(record, 12)), 2));
+  ok = bitand(ok, lt(sub(load32(add(record, 16)), 0x100000), arity));
+  ok = bitand(ok, eq(load32(add(base, 12)), 1));
+  ok = bitand(ok, valid_origin(load32(add(base, 16)), arity));
+  return bitand(ok, eq(load32(add(base, 20)), 1));
+}
+
 fn valid_accesses(bank, bytes, module) {
   let offset = load64(add(module, 96));
   let count = load64(add(module, 104));
@@ -46,11 +63,13 @@ fn valid_accesses(bank, bytes, module) {
     if ok {
       let arity = load64(add(function_record(bank, module, id), 16));
       if length {
-        ok = bitand(eq(transfer, 0), bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length)));
-        if lt(kind, 0x100000) {
-          ok = bitand(ok, bitand(lt(0, kind), lt(kind, 917505)));
+        ok = bitand(lt(slot, 256), span.contains(source_size, spelling_offset, length));
+        if transfer {
+          i = add(i, 1);
+          ok = bitand(ok, bitand(eq(transfer, 1), lt(i, count)));
+          if ok { ok = valid_pair(record, arity); }
         } else {
-          ok = bitand(ok, lt(sub(kind, 0x100000), arity));
+          ok = bitand(ok, bitor(eq(kind, 0xffffffff), valid_origin(kind, arity)));
         }
       } else {
         ok = lt(slot, arity);
@@ -283,7 +302,7 @@ fn replay(state, unit, old) {
   while remaining {
     remaining = sub(remaining, 1);
     let record = add(facts, mul(remaining, 32));
-    drop compiler.note_access(state, add(first, load32(record)), load32(add(record, 4)),
+    drop compiler.note_access(state, add(state, 2096), add(first, load32(record)), load32(add(record, 4)),
       load32(add(record, 8)), load32(add(record, 12)), load32(add(record, 16)),
       load32(add(record, 20)), load64(add(record, 24)));
   }

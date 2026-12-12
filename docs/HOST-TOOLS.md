@@ -124,21 +124,27 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 3 cache stores each module's function records at a file-relative
+The version 4 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
 compiles from source.
 
 Each 112-byte module header includes an offset and count for 32-byte access
-records. A record describes a parameter access or one argument at a call
-site. It stores the source position, parameter or argument index, width or
-address origin, a byte-transfer flag and displacement. The flag uses the
-previously reserved word at offset 20. It keeps an unaligned four-byte
-transfer distinct from an aligned word load. On a cache hit the compiler restores these
-local facts and checks them against the current callees before emitting any
-module. An unchanged signature and unchanged machine-code size do not imply
-unchanged memory requirements.
+records. A zero spelling length records a required width. The transfer flag
+at offset 20 distinguishes a byte transfer from an aligned word access of
+the same size. With a nonzero spelling length the records describe operands
+of one call. Its arguments stay together even if a nested call finishes
+between them. The origin is a block size, a parameter tag or `0xffffffff`
+for a constant. The last eight bytes preserve the displacement or full word
+value. A transfer with a parameter count stores two adjacent records, count
+then address in file order. Both identify the same function and source site.
+
+The compiler checks both records before restoring that pair. It reconstructs
+the requirements using the current callees before emitting any module.
+Changing one argument or one offset can change the verdict without changing
+the callee's signature or machine-code size. Version 3 files lack the
+constant arguments needed for this check and trigger a cold build.
 
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing

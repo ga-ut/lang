@@ -382,6 +382,38 @@ use C `-O3`, revised Gaut, Rust, previous Gaut and C `-O2`, hash then integer.
 Each invocation warms every program once. Across 40 rounds each program
 runs in each position eight times and precedes each other program 20 times.
 
+## Separate buffer and count arguments
+
+On 2026-12-12 the Apple M4 compared `a93f2f7` and the compiler that
+checks separate buffer and count arguments. Both built the same revised
+`gaut/native` sources for macOS. After one warmup per compiler, 40 pairs
+alternated the compiler order in each mode. All 160 timed builds produced
+the same 135569-byte executable. The warm builds used separate caches
+and reused all 16 modules each time.
+
+| Mode | Previous median CPU (range), ms | Revised median CPU (range), ms | Change |
+| --- | ---: | ---: | ---: |
+| Full | 14.5555 (14.298–14.943) | 14.646 (14.423–15.245) | +0.62% |
+| Warm incremental | 6.2215 (5.721–6.995) | 6.3365 (5.864–6.738) | +1.85% |
+
+These are child user plus system CPU times. Both ranges overlap. The
+cache grew from 516408 to 553944 bytes. Its additional 32-byte records
+preserve constant arguments and the operands of transfers with parameter
+counts. In the existing compiler workspace the temporary function index
+uses 24 bytes per function, up from 16. Each distinct parameter pair
+with a required transfer needs 40 bytes. The argument lookup reuses the
+parser's local table between passes.
+
+The [branching call test](../tests/cases/fixed-memory-pairs.case) has
+60 levels. Each forwards two calls, adding one byte to either the
+address or the count. The compiler combines their requirements per
+function instead of walking 2^60 paths. A 64-byte block accommodates
+an initial count of four. Five fails at the invoking call. Neither
+program executes the calls.
+
+The checks emit no runtime instructions. The integer and hash executables
+for macOS, Linux and Gaut OS matched `a93f2f7` byte for byte.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs

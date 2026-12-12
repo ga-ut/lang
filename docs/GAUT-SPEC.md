@@ -286,10 +286,16 @@ the byte count is a known word constant. A transfer can start at any byte.
 Its offset must be at most the block size and its count must fit in the
 remaining bytes. At the end of a block only a count of zero fits. Even an
 empty transfer evaluates its arguments and invokes the selected adapter.
-An unconditional transfer from a parameter with a constant count carries
-this requirement back to its callers. A count supplied at runtime still
-requires explicit validation. These checks for memory primitives and I/O
-emit no instructions and do not change the order of effects.
+An unconditional transfer carries this requirement back through callers
+even when the address and count arrive in different parameters. Each
+call supplies its own arguments. Constant additions and subtractions on
+either parameter wrap as words before the range check. The compiler checks
+the call where both the fixed range and the word count become known,
+including when a callee supplies its own block. For example, passing an
+eight-byte block and `9` to `send(base, count)` is invalid if it always
+executes `host.write(1, base, count)`. A count that remains unknown still
+requires explicit validation. These checks emit no instructions and do
+not change the order of effects.
 
 For a buffer whose length arrives at runtime, a project can include
 the ordinary Gaut module `span = path/to/span.gaut`. Its function

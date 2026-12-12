@@ -1,6 +1,40 @@
 Gaut verification
 2026-12-12
 
+Separate buffer and byte count arguments (2026-12-12)
+
+All 46 cases, four release profiles and four dist checksums passed.
+The retained a93f2f7 compiler built the updated sources in networkless
+AArch64 QEMU. Two following generations matched the first output and
+the corresponding native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   67aada5e3b36a10e401aaaea79722026ec2b9049f85714a65a2950f34f10443d
+virt-net               135168   292e772921b7b0d0ef9102b1daf03e0526baef02e878d7ac320bf427efe83a7e
+nvdla-vp/resident      135168   a3e09b5419e4f6267b077e45bec1da6f91e1324e8657aa7608a3ed29565f940e
+
+The NVDLA check covers compiler images and unchanged application and
+service bytes. AArch64 Linux reproduced its compiler and all three board
+images. Guest shutdown completed with QEMU status zero and no emulator
+left running. After rejected requests the resident test printed ABCDCDBCDA
+and LF. The PL011 test read abc and produced ab|c! in order.
+
+The old compiler accepted a count of nine for eight bytes. All four
+profiles now reject the write at write_past.gaut:3:10. All three read
+profiles reject read_past.gaut:4:10. A 60-level branching graph accepts
+four and rejects five on a 64-byte block. In a separate 600-program
+comparison, 300 invalid inputs failed and 300 valid outputs matched
+a93f2f7. At 256 arguments, 20 valid outputs matched and 20 overruns failed.
+
+On macOS and Linux, editing either caller or sink produced the same
+view.gaut:5:10 error in full and incremental builds. The previous cache
+and executable survived both errors. The flash-backed guest rejected the
+edited sink and reused all four modules after restoration. On macOS, Linux
+and Gaut OS, changing only the count from four to three recompiled view,
+reused the other three modules and matched a clean build. Output changed
+from Gaut5 to Gau4. Version 3 caches triggered cold builds on all four
+profiles and the next build reused all four modules.
+
 AArch64 immediate and shifted operands (2026-12-12)
 
 All 45 cases, four release profiles and four dist checksums passed.

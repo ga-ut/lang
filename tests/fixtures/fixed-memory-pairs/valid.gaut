@@ -1,0 +1,39 @@
+fn send(base, count) { return host.write(1, base, count); }
+
+fn output(number) { return number; }
+fn extra(base, count) { return send(base, add(count, 1)); }
+
+# Both transfers end at the same byte. Pairing the larger offset with
+# the larger count would make the shared requirement one byte too long.
+fn adjusted(base, descriptor, count) {
+  let first = host.write(descriptor, add(base, 1), count);
+  return add(first, host.write(descriptor, base, add(count, 1)));
+}
+
+fn guarded(base, count) {
+  let written = 0;
+  if lt(count, 2) { written = send(base, count); }
+  return written;
+}
+
+fn main() {
+  memory small 1;
+  memory large 3;
+  store8(65, small);
+  store8(66, large);
+  store8(67, add(large, 1));
+  store8(68, add(large, 2));
+  # Each call fits. Combining small with the other call's count would fail.
+  let failed = bitxor(add(send(small, 1), send(large, 3)), 4);
+  failed = bitor(failed, bitxor(adjusted(large, output(1), 2), 5));
+  failed = bitor(failed, send(add(small, 1), 0));
+  failed = bitor(failed, extra(add(small, 1), 0xffffffffffffffff));
+  failed = bitor(failed, guarded(small, 3));
+  # The count from memory must still be checked by the program.
+  store8(1, large);
+  let count = load8(large);
+  if lt(count, 2) { failed = bitor(failed, bitxor(send(small, count), 1)); }
+  else { failed = 1; }
+  store8(10, small);
+  return bitor(failed, bitxor(send(small, 1), 1));
+}

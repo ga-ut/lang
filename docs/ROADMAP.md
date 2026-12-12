@@ -246,11 +246,20 @@ needs one or two additions. The 8800-update test now fits the existing
 [Selection and measurements](PERFORMANCE.md#aarch64-constant-operands) ·
 [Execution and I/O tests](../tests/cases/constant-operands.case)
 
-Next, relate a buffer and a separately supplied count at the same call.
-All four profiles still compile `send(message, 9)` for an eight-byte block
-when `send(base, count)` returns `host.write(1, base, count)`. Track the
-pair through unconditional forwarding and cached calls. Keep dynamic counts
-and guarded paths explicit. Check that facts from distinct calls never mix.
+The compiler now checks a fixed buffer and a separately supplied byte
+count at the same call. All four profiles reject `send(message, 9)` for
+an eight-byte block when `send(base, count)` always calls
+`host.write(1, base, count)`. It combines repeated requirements on the
+same parameter pair through forwarding calls, including cached modules.
+[Range and ordering tests](../tests/cases/fixed-memory-pairs.case) ·
+[Cache and build costs](PERFORMANCE.md#separate-buffer-and-count-arguments)
+
+Next, check a fixed block and an index supplied as separate arguments.
+All four profiles still accept `at(message, 8)` on an eight-byte block
+when `at(base, index)` returns `load8(add(base, index))`. Check width
+and alignment after substituting arguments at the same call. Preserve
+word wrap, raw addresses, conditional and dynamic access rules, and
+ordered device effects. Recheck callers after incremental edits.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without
