@@ -329,12 +329,19 @@ native workloads retained byte-identical executables.
 [Cache format](HOST-TOOLS.md#incremental-builds) ·
 [Measurements](PERFORMANCE.md#fixed-block-lifetimes)
 
-Next, check where a byte transfer starts even if its count is loaded
-at runtime. All four profiles currently accept `host.write(1, add(p, 9), n)`
-for an eight-byte block `p` and an unknown count `n`. Even zero bytes
-cannot fit there. Preserve the valid empty range at byte 8, check both
-transfer directions and cached calls, and measure the cost of retaining
-the starting offset. Keep the generated code for valid calls unchanged.
+All four profiles now reject `host.write(1, add(p, 9), n)` for an
+eight-byte block `p` and an unknown count `n`. The empty range at
+offset eight remains valid. A load supplying the count needs only
+one access record for a symbolic buffer. In the 512-transfer example
+this saved 16384 cache bytes without changing the executable.
+[Transfer tests](../tests/cases/fixed-memory-start.case) ·
+[Capacity and build cost](PERFORMANCE.md#transfer-starts-with-runtime-counts)
+
+Next, retain a known block size when the offset comes from a load.
+All four profiles still accept `host.write(1, add(p, load8(p)), 9)` on
+an eight-byte block. No starting offset in the block can fit nine bytes.
+Check only cases with a proven extent, keep runtime validation explicit
+for smaller counts and measure the extra workspace and cache records.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

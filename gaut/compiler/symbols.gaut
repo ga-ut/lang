@@ -580,20 +580,15 @@ fn substitute(state, args, origin, displacement) {
 
 fn check_transfer(state, current, name, base, start, count, bytes, extra) {
   if compiler.address_origin(state, base) {
-    if eq(base, compiler.expired()) { drop compiler.fail_access(state, name, 2); }
-    if eq(count, 0xffffffff) {
-      drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
+    if compiler.count_term(state, count) {
+      # Check a resolved base now. Keep both terms for further callers.
+      drop check_span(state, 0, name, base, start, extra, 255);
+      if current { drop require_pair(state, current, base, start, count, bytes, extra); }
     } else {
-      if current {
-        if compiler.count_term(state, count) {
-          drop require_pair(state, current, base, start, count, bytes, extra);
-        } else {
-          # Unknown length still requires a live buffer at each caller.
-          if eq(compiler.own_block(state, base), 0) {
-            drop require_pair(state, current, base, 0, 0, 0, 0);
-          }
-        }
-      }
+      # A runtime count can be zero. Merged transfers still need their
+      # minimum span, including the distance between their starting bytes.
+      if eq(count, 0xffffffff) { extra = required_bytes(bytes, extra); }
+      drop check_span(state, current, name, base, start, extra, 255);
     }
   }
   return 0;

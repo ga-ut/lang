@@ -16,6 +16,7 @@ stage	tests/fixtures/incremental-build/access/seed.gaut	-	reader.gaut
 stage	tests/fixtures/incremental-build/access/outside.gaut	-	outside.gaut
 stage	tests/fixtures/incremental-build/io/view.gaut	-	message.gaut
 stage	tests/fixtures/incremental-build/io/seed.gaut	-	writer.gaut
+stage	tests/fixtures/incremental-build/io/runtime.gaut	-	runtime.gaut
 stage	tests/fixtures/incremental-build/io/outside.gaut	-	overrun.gaut
 stage	tests/fixtures/incremental-build/pairs/view.gaut	-	pair.gaut
 stage	tests/fixtures/incremental-build/pairs/long.gaut	-	long.gaut
@@ -326,6 +327,48 @@ shutdown
 expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
 expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
 export	send.img
+
+# The cached writer loads its own count. Even zero bytes require a
+# valid start. The original caller gives offset 3 + 5, the edit 8 + 5.
+stage	runtime.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	start
+same	clean	start
+stage	start.gaut-cache	-	start.cache
+flash	start.flash
+compile	gaut-os	gaut.project	start.img
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	start.img
+stage	past.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	start
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	start
+same	start.cache	start.gaut-cache
+same	clean	start
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	message.gaut	-	view.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	start
+same	clean	start
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	start.img
 
 # Offsets 1 + 2 + 1 and count 4 exactly fill eight bytes. The middle
 # module reverses the arguments and remains cached during both edits.

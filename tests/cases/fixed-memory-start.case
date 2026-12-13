@@ -1,0 +1,79 @@
+# A runtime count may be zero, but the start must still be inside or at the end.
+# Only valid requests run as children.
+request	gaut-os	tests/fixtures/fixed-memory-start/write.gaut
+request	gaut-os	tests/fixtures/fixed-memory-start/read.gaut
+request	test	tests/fixtures/fixed-memory-start/valid.gaut
+
+# Both the returned start and the returned count need the current callees.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory block 8;
+line	  store8(0, block);
+line	  return host.write(1, view.start(block), view.count(block));
+line	}
+end-source
+source	view
+line	fn start(p) { return add(p, 9); }
+line	fn count(p) { return load8(p); }
+end-source
+emit
+
+# The callee's own block is already known while the count is still symbolic.
+begin	gaut-os
+source	app
+line	fn main() { memory flag 1; store8(0, flag); return send(load8(flag)); }
+line	fn send(n) { memory block 8; return host.write(1, add(block, 9), n); }
+end-source
+emit
+
+# Merging two transfers must preserve the distance between their starts.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; store8(0, block); return send(block, load8(block)); }
+line	fn send(p, n) {
+line	  drop host.write(1, p, n);
+line	  return host.write(1, add(p, 9), n);
+line	}
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-start/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nAgaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nAgaut-os: test passed\ngaut-os: ready\n
+boot
+
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-start/valid.gaut	-	valid.gaut
+stage	tests/fixtures/fixed-memory-start/write.gaut	-	write.gaut
+stage	tests/fixtures/fixed-memory-start/read.gaut	-	read.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	write.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	macos	write.gaut	app
+expect	write.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	linux	write.gaut	app
+expect	write.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	write.gaut	app
+expect	write.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	child	write.gaut	app
+expect	read.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	macos	read.gaut	app
+expect	read.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	linux	read.gaut	app
+expect	read.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	read.gaut	app

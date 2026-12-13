@@ -1,6 +1,55 @@
 Gaut verification
 2026-12-13
 
+Transfer starts with runtime counts (2026-12-13)
+
+The final unmodified release command passed all 55 cases in one run,
+reproduced the retained artifacts and checked all four profiles and
+checksums. QEMU used zero CPU centiseconds during both the 500 ms
+Ethernet idle sample and the two-second serial idle sample. Guests
+requested shutdown, QEMU returned zero and no emulator remained.
+
+The first release run passed 38 cases before QEMU reported no space
+left on the host while writing flash in persistent-self-host-workspace-qemu.
+That case and the following 16 passed on retry with the same artifacts.
+A second run stopped at the Ethernet receive timing check. The idle
+sample used zero CPU centiseconds over 500 ms. The report did not
+distinguish early output from excess CPU in the first 100 ms. The
+unchanged Ethernet case passed on its own immediately afterwards.
+
+In networkless AArch64 QEMU the bb6448e resident compiler built
+each transition image. Both following generations matched the
+transition and the native freestanding build byte for byte. The
+resident compiler also reproduced the hosted Linux ELF.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   e9475e9ac1008890cefc16799cf1d457e643385f93351f5830d8e7cee37f3988
+virt-net               147456   1067ca77e9882123ede84efde606c97f38cb477949093d5501b28adb1faf4fef
+nvdla-vp/resident      147456   647e64ebf6d60bf350850b5f2b7631ac469f7ba65b20e9ed8b5ff48d1248b31e
+
+Under heavy host load the first virt-net build ended with a QEMU
+child-process error. The successful virt-net and NVDLA runs used a
+temporary host runner with the wait limit raised from 2400 to 12000
+polls of 50 ms. The guest, serial protocol and comparisons were unchanged.
+
+All four profiles rejected the write at write.gaut:4:10. The three
+profiles with host.read also rejected the forwarded read at read.gaut:4:10.
+Five rejected image requests and two passing children shared one boot.
+Each child transferred zero bytes at the end and printed A from the
+last byte. For each of the four output profiles, editing the caller of
+a cached writer moved the start from byte 8 to byte 13. Full and
+incremental native builds rejected the call at view.gaut:5:10 and
+preserved the previous output and cache. Restoring the source let the
+incremental build reuse all four modules. The resident compiler reported
+the same location and, after restoration, reused the four modules from
+flash and exported the original image byte for byte.
+
+Two consecutive offline boots of the NVDLA virtual platform passed
+the driver, service, application and 21-module self-build checks.
+UART output matched the expected 166, 13, 562 and 925 bytes in both
+runs. All eight QBox processes exited zero. Both Linux guests powered
+down, both QEMU processes exited zero and no emulator remained.
+
 Fixed-block lifetimes (2026-12-12, release recheck 2026-12-13)
 
 All 54 cases, four profiles and four retained checksums passed again

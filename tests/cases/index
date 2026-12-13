@@ -23,6 +23,7 @@ fixed-memory-lifetime.case
 fixed-memory-pairs.case
 fixed-memory-returns.case
 fixed-memory-scale.case
+fixed-memory-start.case
 fixed-point-comparison.case
 flash-source-catalog.case
 function-workspace.case

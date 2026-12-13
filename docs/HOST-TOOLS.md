@@ -165,11 +165,14 @@ It never reads a cached verdict that an address has expired. A helper
 that starts returning its own block can therefore invalidate a cached
 reader even when the old and new offsets both fit.
 
-In a transfer pair a zero count origin denotes a runtime count. The
-buffer still participates in lifetime checking. In a deferred sum either
-operand may have unknown origin zero when the other is a pending result.
-In a deferred subtraction only the displacement may be unknown. These
-forms use the existing 32-byte records.
+When a load supplies the count for a symbolic buffer, one tag-1 access
+with zero spelling length and width zero preserves the start and lifetime.
+The actual transfer still uses the runtime count. A count that may be
+resolved through a parameter or return keeps both records. A zero count
+origin in a pair also denotes an unresolved count. In a deferred sum
+either operand may have unknown origin zero when the other is a pending
+result. In a deferred subtraction only the displacement may be unknown.
+These forms use the existing 32-byte records.
 
 An index with a stride other than one or minus one can refer to a
 16-byte record by file offset. It contains the base, parameter slot

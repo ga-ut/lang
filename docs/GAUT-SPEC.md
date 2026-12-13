@@ -352,24 +352,27 @@ impose an unconditional requirement on its function's parameters. The
 caller must validate any unresolved range or lifetime, including accesses
 through raw addresses and indices loaded at runtime.
 
-The same block and offset rules apply to `host.read` and `host.write` when
-the byte count is a known word constant. A transfer can start at any byte.
-Its offset must be at most the block size and its count must fit in the
-remaining bytes. At the end of a block only a count of zero fits. Even an
-empty transfer evaluates its arguments and invokes the selected adapter.
+The same block and offset rules apply to `host.read` and `host.write`.
+A transfer may start at any byte through the end of a live block. The
+compiler rejects a known offset greater than the block size even when
+the count is only available at runtime. The count must fit in the
+remaining bytes. At the end of a block only a count of zero fits. Even
+an empty transfer evaluates its arguments and invokes the selected adapter.
 An unconditional transfer carries this requirement back through callers
 even when the address and count arrive in different parameters. Each
 call supplies its own arguments. Constant additions and subtractions on
 either parameter wrap as words before the range check. The compiler checks
-the call where both the fixed range and the word count become known,
-including when a callee supplies its own block. A count can also be
-scaled by a constant multiplication or left shift. The count and address
-may use different scales. Both wrap as words before the compiler compares
-the count with the remaining block size. For example, passing an
-eight-byte block and `9` to `send(base, count)` is invalid if it always
-executes `host.write(1, base, count)`. A count that remains unknown still
-requires explicit validation. These checks emit no instructions and do
-not change the order of effects.
+the start as soon as the fixed range is known and checks the entire
+transfer when the count is also known. A callee can supply its own
+block. A constant multiplication or left shift can scale the count.
+The count and address may use different scales. Both wrap as words
+before the compiler compares the count with the remaining block size.
+For example, passing an eight-byte block and `9` to
+`send(base, count)` is invalid if it always
+executes `host.write(1, base, count)`. With the same block,
+`host.write(1, add(base, 9), load8(base))` fails for every possible
+count. At offset eight the caller must ensure a runtime count is zero.
+These checks emit no instructions and preserve the order of effects.
 
 For a buffer whose length arrives at runtime, a project can include
 the ordinary Gaut module `span = path/to/span.gaut`. Its function

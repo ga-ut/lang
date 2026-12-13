@@ -970,6 +970,43 @@ byte-identical Gaut binaries differed by up to 0.11% across these
 measurements. These workloads do not establish a general speed
 advantage over C or Rust.
 
+## Transfer starts with runtime counts
+
+When a byte count comes from a load, the compiler can check the start of
+the transfer using the minimum length of zero. One 40-byte access record
+now carries that requirement in memory, down from two records for a
+symbolic buffer and a runtime count. Each record takes 32 bytes in the
+cache. A count that could still resolve to a constant at a call keeps
+both operands.
+
+For the capacity measurement, `main` passed an eight-byte block to
+`emit(p)`. The helper stored zero in a one-byte local named `count` and
+contained 512 copies of `drop host.write(1, p, load8(count));`. On all
+four profiles the number of analysis records on disk fell from 1027
+to 515, reducing the cache from 323464 to 307080 bytes. Each warm
+build reused the module. The generated images matched `bb6448e` byte
+for byte. The revised 17-module compiler project itself had 4971
+records and a 684800-byte cache with either compiler.
+
+In a separate set of 280 builds, eight expression forms used offsets
+0, 7, 8, 9 and the largest word in an eight-byte block. Writes covered
+all four profiles and reads covered the three with `host.read`. The
+112 starts beyond the end were newly rejected. The other 168 outputs
+matched byte for byte. The integer, hash and mixer programs also matched
+on macOS, Linux and Gaut OS and produced the expected results on macOS.
+
+On December 13, 2026, an Apple M4 running macOS 27.2.1 built the revised
+`gaut/native` project with both compilers. Each mode used one warmup
+and 40 pairs with alternating order. Series 2 reversed mode order and
+the first compiler. All warm builds reused 17 modules. Compare median
+child CPU milliseconds within each series. Absolute times differed
+substantially from the previous day's measurements.
+
+| Series | Full CPU ms before → after | Change | Warm CPU ms before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 46.2170 → 46.6970 | +1.04% | 20.6655 → 21.0110 | +1.67% |
+| 2 | 47.1355 → 47.7060 | +1.21% | 19.6055 → 19.5835 | −0.11% |
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
