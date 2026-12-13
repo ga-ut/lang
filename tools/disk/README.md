@@ -60,10 +60,11 @@ the scan stays serial.
 
 ```sh
 ./dist/gaut run tools/disk/check tools/disk/check/sample tests/fixtures
+./dist/gaut run gaut/examples/range-sum/check
 ```
 
-The optional second directory must be stable, readable and contain at
-least two sibling directories. On a multicore machine the checks require
+The optional second directory for the Disk check must be stable and
+readable, with at least two sibling directories. On a multicore machine the checks require
 actual parallel execution and compare all four modes with a serial pass.
 They also exercise budget selection and duplicate links across ranges.
 To inspect the small fixture, run
@@ -107,8 +108,10 @@ paths may occupy up to 16,383 bytes, subject to macOS path limits when
 opening DIR. Workspace exhaustion, size overflow and malformed record
 lengths terminate the scan.
 
-The [parallel scan](parallel.gaut) makes one split per invocation. It
-assigns consecutive ranges of sibling directories to child processes.
+The [parallel scan](parallel.gaut) selects one split per invocation.
+The [shared runner](../../gaut/native/RANGES.md) assigns consecutive
+ranges of sibling directories to child processes. The project binds
+`task.work` and `task.merge` to Disk's own traversal and accounting.
 Each child inherits an open directory descriptor and its own copy of
 the traversal state. Ranges differ by at most one directory, but their
 subtrees can differ greatly in size. Work does not move between children.
@@ -121,7 +124,8 @@ and resolves linked files before ranking them. This preserves the first
 path's allocation even when only a later name matches the search.
 If a slot fills, a child cannot read an entry, or worker startup or
 completion fails, the parent discards the slots and traverses the pending
-range serially. No partial worker totals enter that retry.
+range serially. No partial worker totals enter that retry. A parent
+merge or cleanup failure stops the scan to avoid applying totals twice.
 
 The [project](gaut.project) selects the existing macOS profile. Gaut
 emits the arm64 Mach-O and its ad-hoc signature. The host loads it with

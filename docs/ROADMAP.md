@@ -23,6 +23,11 @@ measures one scan per process. [Parallel scans](PERFORMANCE.md#parallel-gaut-dis
 now use existing platform effects to detect active CPUs, split a set of
 sibling directories and merge partial results in traversal order. The
 first version splits only once, so one large subtree can dominate.
+Disk and a numeric sum share an [explicit range runner](../gaut/native/RANGES.md).
+Each project binds its own work and merge functions. This keeps the
+decision to split in application code and the process lifecycle in one
+module. Both applications fit draft 0.5.
+
 Next, measure repeated queries on one
 unchanged tree and check freshness after file changes before making a
 decision about indexing.

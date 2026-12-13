@@ -32,7 +32,7 @@ fn parse_jobs(value) {
   let jobs = 0;
   if eq(equal(value, text.auto()), 0) {
     jobs = parse_limit(value);
-    if lt(parallel.max_jobs(), jobs) { drop usage(); }
+    if lt(ranges.max_jobs(), jobs) { drop usage(); }
   }
   return jobs;
 }
@@ -99,7 +99,7 @@ fn main() {
     if lt(next, argc) { limit = parse_limit(sys.arg(next)); next = add(next, 1); }
   }
   if eq(eq(argc, next), 0) { drop usage(); }
-  drop parallel.detect(plan, jobs);
+  drop task.detect(plan, jobs);
   let status = scan.run(state, root, mode, query, limit, plan);
   if stats { drop report.stats(plan); }
   drop report.show(state, json);

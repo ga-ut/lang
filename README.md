@@ -50,6 +50,10 @@ searches file names. It reads directory metadata and supports JSON output.
 ./dist/gaut run tools/disk --stats summary tests
 ```
 
+Disk and a [sum example](gaut/examples/range-sum/sum.gaut) share the
+[parallel range runner](gaut/native/RANGES.md). Each project supplies
+the work for one range and the rule for merging its result.
+
 ## Run the repository checks
 
 The repository automation is an ordinary Gaut program. From the checkout root,

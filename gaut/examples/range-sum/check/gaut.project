@@ -1,0 +1,7 @@
+[modules]
+task = check.gaut
+ranges = ../../../native/ranges.gaut
+sys = ../../../native/sys.gaut
+
+[targets.macos]
+process = ../../../adapters/macos/process.gaut

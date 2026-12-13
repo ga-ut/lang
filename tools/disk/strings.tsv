@@ -71,3 +71,4 @@ performance_label	  performance_cpus=
 limit_label	  job_limit=
 workers_label	  workers=
 replay_label	  serial_retry=
+merge_failure	cannot finish parallel scan

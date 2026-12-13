@@ -1,7 +1,4 @@
-# Split one batch of sibling directories into contiguous ranges. Each
-# child owns a result slot in a shared mapping. The parent reads results
-# only after every child has exited successfully.
-fn max_jobs() { return 16; }
+# Disk-specific range work and ordered merging. Bound as task in the project.
 fn journal_end() { return 1048576; }
 fn journal_start(state) { return add(state, 144); }
 
@@ -55,7 +52,8 @@ fn replay(state, slot) {
 
 # Top K of the union needs only the K best ordinary files in each range,
 # plus the linked files whose final sizes are decided above.
-fn merge(state, slot) {
+fn merge(context, slot) {
+  let state = load64(context);
   let i = 0;
   while lt(i, 80) {
     drop scan.increment(add(state, i), load64(add(slot, i)));
@@ -84,6 +82,8 @@ fn prepare(state, slot) {
   store64(load64(add(state, 104)), add(slot, 104));
   store64(load64(add(state, 112)), add(slot, 112));
   store64(journal_start(slot), add(slot, 136));
+  # The parent already visited direct files. A du worker records directory
+  # totals in the journal. Only big and find rank files in a child.
   if lt(1, mode) {
     let list = add(slot, journal_end());
     store64(load64(load64(add(state, 120))), list);
@@ -92,71 +92,49 @@ fn prepare(state, slot) {
   return 0;
 }
 
-# The child changes only its own copy of the stack and path. Cut the
-# parent link so the walker stops when this range is exhausted.
-fn child(slot, frame, first, last, count, path, buffer, stack) {
-  store64(0, frame);
-  store64(first, add(frame, 24));
-  store64(last, add(frame, 32));
-  store64(count, add(frame, 56));
-  let current = frame;
-  while current {
-    current = scan.step(slot, current, path, buffer, stack);
+# Each child inherits a private frame and stack. Resolve the assigned
+# range in the packed list of variable-length names, then detach its
+# parent so the existing sequential walker stops at the end of the range.
+fn work(context, first, end, slot) {
+  let frame = load64(add(context, 8));
+  let path = load64(add(context, 16));
+  let buffer = load64(add(context, 24));
+  let stack = load64(add(context, 32));
+  drop prepare(load64(context), slot);
+  let cursor = load64(add(frame, 24));
+  let i = 0;
+  while lt(i, end) {
+    if eq(i, first) { store64(cursor, add(frame, 24)); }
+    cursor = scan.next_name(cursor, load64(cursor));
+    i = add(i, 1);
   }
-  host.exit(0);
+  store64(0, frame);
+  store64(cursor, add(frame, 32));
+  store64(sub(end, first), add(frame, 56));
+  while frame {
+    frame = scan.step(slot, frame, path, buffer, stack);
+  }
   return 0;
 }
 
 fn split(state, frame, path, buffer, stack, jobs) {
-  memory pids 128;
+  memory context 40;
+  store64(state, context);
+  store64(frame, add(context, 8));
+  store64(path, add(context, 16));
+  store64(buffer, add(context, 24));
+  store64(stack, add(context, 32));
   let stride = journal_end();
   if lt(1, load64(add(state, 96))) {
     stride = add(stride, rank.list_size(load64(load64(add(state, 120)))));
   }
-  let bytes = mul(stride, jobs);
-  let slots = disk.shared(bytes);
-  let ok = eq(sys.error(slots), 0);
-  if ok {
-    let cursor = load64(add(frame, 24));
-    let count = load64(add(frame, 56));
-    let i = 0;
-    let remainder = 0;
-    while bitand(ok, lt(i, jobs)) {
-      let first = cursor;
-      let assigned = 0;
-      # Accumulate a fractional count so ranges differ by at most one.
-      remainder = add(remainder, count);
-      while eq(lt(remainder, jobs), 0) {
-        cursor = scan.next_name(cursor, load64(cursor));
-        assigned = add(assigned, 1);
-        remainder = sub(remainder, jobs);
-      }
-      let slot = add(slots, mul(i, stride));
-      drop prepare(state, slot);
-      let pid = disk.fork();
-      if eq(pid, 0) { drop child(slot, frame, first, cursor, assigned, path, buffer, stack); }
-      if sys.error(pid) { ok = 0; }
-      else {
-        store64(pid, add(pids, mul(i, 8)));
-        i = add(i, 1);
-      }
-    }
-    # Drain even after a failed fork or a child requesting a serial retry.
-    while i {
-      i = sub(i, 1);
-      if eq(disk.completed(load64(add(pids, mul(i, 8)))), 0) { ok = 0; }
-    }
-    if ok {
-      while lt(i, jobs) {
-        drop merge(state, add(slots, mul(i, stride)));
-        i = add(i, 1);
-      }
-      store64(cursor, add(frame, 24));
-      store64(0, add(frame, 56));
-    }
-    drop disk.release(slots, bytes);
+  let status = ranges.run(context, load64(add(frame, 56)), jobs, stride);
+  if eq(status, 2) { drop report.fatal(text.merge_failure()); }
+  if eq(status, 0) {
+    store64(load64(add(frame, 32)), add(frame, 24));
+    store64(0, add(frame, 56));
   }
-  return ok;
+  return eq(status, 0);
 }
 
 # Plan words: active CPUs, performance CPUs, limit, minimum fanout,
@@ -170,9 +148,7 @@ fn plan(out, active, performance, requested) {
     if eq(limit, 0) { limit = 4; }
     minimum = 8;
   }
-  if lt(active, limit) { limit = active; }
-  if lt(max_jobs(), limit) { limit = max_jobs(); }
-  if eq(limit, 0) { limit = 1; }
+  limit = ranges.limit(active, limit);
   store64(active, out);
   store64(performance, add(out, 8));
   store64(limit, add(out, 16));
@@ -183,5 +159,5 @@ fn plan(out, active, performance, requested) {
 }
 
 fn detect(out, requested) {
-  return plan(out, disk.cpu_count(text.active_key()), disk.cpu_count(text.performance_key()), requested);
+  return plan(out, process.cpu_count(text.active_key()), process.cpu_count(text.performance_key()), requested);
 }

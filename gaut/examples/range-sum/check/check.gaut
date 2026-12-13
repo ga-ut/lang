@@ -1,0 +1,86 @@
+fn require(ok, code) {
+  if eq(ok, 0) { host.exit(code); }
+  return 0;
+}
+
+# Verify floor(k * count / jobs) without overflowing on wide counts.
+fn check_ends(count, jobs) {
+  memory ends 128;
+  drop require(ranges.partition(count, jobs, ends), 10);
+  let width = load64(ends);
+  let previous = 0;
+  let i = 0;
+  while lt(i, jobs) {
+    let end = load64(add(ends, mul(i, 8)));
+    drop require(lt(previous, end), 11);
+    let size = sub(end, previous);
+    drop require(bitor(eq(size, width), eq(size, add(width, 1))), 14);
+    # Wrapping products cancel in the residual, which lies in [0, jobs).
+    i = add(i, 1);
+    let residual = sub(mul(i, count), mul(end, jobs));
+    drop require(lt(residual, jobs), 12);
+    previous = end;
+  }
+  drop require(eq(previous, count), 13);
+  return 0;
+}
+
+# The context holds the failure mode, next expected index and merge count.
+# Return a nonzero word with a zero low byte to exercise exit conversion.
+fn work(context, first, end, slot) {
+  if bitor(load64(slot), load64(add(slot, 8))) { host.exit(20); }
+  store64(first, slot);
+  store64(end, add(slot, 8));
+  let status = 0;
+  if bitand(eq(load64(context), 1), eq(first, 3)) { status = 256; }
+  return status;
+}
+
+fn merge(context, slot) {
+  let first = load64(slot);
+  drop require(eq(first, load64(add(context, 8))), 21);
+  store64(load64(add(slot, 8)), add(context, 8));
+  store64(add(load64(add(context, 16)), 1), add(context, 16));
+  return bitand(eq(load64(context), 2), eq(first, 3));
+}
+
+fn batch(mode, status, merged, end) {
+  memory context 24;
+  store64(mode, context);
+  store64(0, add(context, 8));
+  store64(0, add(context, 16));
+  drop require(eq(ranges.run(context, 10, 3, 16), status), 30);
+  drop require(eq(load64(add(context, 16)), merged), 31);
+  drop require(eq(load64(add(context, 8)), end), 32);
+  return 0;
+}
+
+fn main() {
+  let jobs = 1;
+  while eq(lt(ranges.max_jobs(), jobs), 0) {
+    let count = jobs;
+    while lt(count, 258) {
+      drop check_ends(count, jobs);
+      count = add(count, 1);
+    }
+    drop check_ends(0x8000000000000001, jobs);
+    drop check_ends(0xffffffffffffffff, jobs);
+    jobs = add(jobs, 1);
+  }
+  memory context 24;
+  store64(0, context);
+  store64(0, add(context, 8));
+  store64(0, add(context, 16));
+  drop require(eq(ranges.run(context, 0, 1, 16), 1), 40);
+  drop require(eq(ranges.run(context, 3, 0, 16), 1), 41);
+  drop require(eq(ranges.run(context, 3, 4, 16), 1), 42);
+  drop require(eq(ranges.run(context, 17, 17, 16), 1), 43);
+  drop require(eq(ranges.run(context, 3, 2, 0), 1), 44);
+  drop require(eq(ranges.run(context, 3, 2, 17), 1), 45);
+  drop require(eq(ranges.run(context, 3, 2, 0x8000000000000008), 1), 46);
+  drop require(eq(load64(add(context, 16)), 0), 47);
+  drop batch(1, 1, 0, 0);
+  drop batch(2, 2, 2, 6);
+  drop batch(0, 0, 3, 10);
+  return 0;
+}

@@ -6,7 +6,7 @@ fn require(ok, code) {
 
 fn check_scan(state, mode, query, limit, matches) {
   memory plan 48;
-  drop parallel.detect(plan, 0);
+  drop task.detect(plan, 0);
   let status = scan.run(state, sys.arg(1), mode, query, limit, plan);
   drop require(eq(status, 0), 10);
   drop require(eq(load64(state), 3), 11);
@@ -18,15 +18,15 @@ fn check_scan(state, mode, query, limit, matches) {
 
 fn check_budget() {
   memory plan 48;
-  drop parallel.plan(plan, 10, 4, 0);
+  drop task.plan(plan, 10, 4, 0);
   drop require(eq(load64(add(plan, 16)), 4), 60);
   drop require(eq(load64(add(plan, 24)), 8), 61);
-  drop parallel.plan(plan, 3, 4, 8);
+  drop task.plan(plan, 3, 4, 8);
   drop require(eq(load64(add(plan, 16)), 3), 62);
-  drop parallel.plan(plan, 0, 4, 8);
+  drop task.plan(plan, 0, 4, 8);
   drop require(eq(load64(add(plan, 16)), 1), 63);
-  drop parallel.plan(plan, 64, 64, 0);
-  drop require(eq(load64(add(plan, 16)), parallel.max_jobs()), 64);
+  drop task.plan(plan, 64, 64, 0);
+  drop require(eq(load64(add(plan, 16)), ranges.max_jobs()), 64);
   return 0;
 }
 
@@ -41,17 +41,17 @@ fn check_links() {
   store64(1, list);
   store64(0, add(list, 8));
   store64(list, add(state, 120));
-  store64(parallel.journal_start(slot), add(slot, 136));
-  drop parallel.record(slot, 42, 10, 4096, 0);
-  drop parallel.replay(state, slot);
-  store64(parallel.journal_start(slot), add(slot, 136));
-  drop parallel.record(slot, 42, 10, 4096, text.file());
-  drop parallel.replay(state, slot);
+  store64(task.journal_start(slot), add(slot, 136));
+  drop task.record(slot, 42, 10, 4096, 0);
+  drop task.replay(state, slot);
+  store64(task.journal_start(slot), add(slot, 136));
+  drop task.record(slot, 42, 10, 4096, text.file());
+  drop task.replay(state, slot);
   drop require(eq(load64(add(state, 24)), 4096), 65);
   drop require(eq(load64(add(state, 40)), 1), 66);
   drop require(eq(load64(add(list, 8)), 1), 67);
   drop require(eq(load64(load64(rank.row(list, 0))), 0), 68);
-  drop disk.release(load64(add(state, 88)), 4194304);
+  drop process.release(load64(add(state, 88)), 4194304);
   return 0;
 }
 
@@ -70,9 +70,9 @@ fn compare(root, mode) {
   memory split 144;
   let query = 0;
   if eq(mode, 3) { query = text.file(); }
-  drop parallel.detect(plan, 1);
+  drop task.detect(plan, 1);
   drop require(eq(scan.run(serial, root, mode, query, 7, plan), 0), 71);
-  drop parallel.detect(plan, 4);
+  drop task.detect(plan, 4);
   drop require(eq(scan.run(split, root, mode, query, 7, plan), 0), 72);
   if lt(1, load64(add(plan, 16))) {
     drop require(lt(1, load64(add(plan, 32))), 73);

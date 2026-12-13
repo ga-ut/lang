@@ -113,7 +113,7 @@ fn file(state, frame, path, item) {
   if defer {
     let inode = load64(add(item, 24));
     if eq(inode, 0) { host.exit(75); }
-    drop parallel.record(state, inode, logical, allocated, candidate);
+    drop task.record(state, inode, logical, allocated, candidate);
   } else {
     if keep { drop rank.offer(load64(add(state, 120)), path, 1, logical, allocated); }
   }
@@ -195,7 +195,7 @@ fn step(state, frame, path, batch, stack) {
         let logical = sub(load64(add(state, 16)), load64(add(frame, 40)));
         let allocated = sub(load64(add(state, 24)), load64(add(frame, 48)));
         if load64(add(state, 136)) {
-          drop parallel.record(state, 0, logical, allocated, path);
+          drop task.record(state, 0, logical, allocated, path);
         } else {
           drop rank.offer(load64(add(state, 120)), path, 2, logical, allocated);
         }
@@ -252,7 +252,7 @@ fn run(state, root, mode, query, limit, plan) {
       let count = load64(add(frame, 56));
       if eq(lt(count, load64(add(plan, 24))), 0) {
         if lt(count, budget) { budget = count; }
-        if parallel.split(state, frame, path, batch, stack, budget) {
+        if task.split(state, frame, path, batch, stack, budget) {
           store64(budget, add(plan, 32));
         } else { store64(1, add(plan, 40)); }
         budget = 1;
@@ -260,16 +260,16 @@ fn run(state, root, mode, query, limit, plan) {
     }
     frame = step(state, frame, path, batch, stack);
   }
-  drop disk.release(stack, stack_bytes());
+  drop process.release(stack, stack_bytes());
   let table = load64(add(state, 88));
-  if table { drop disk.release(table, 4194304); store64(0, add(state, 88)); }
+  if table { drop process.release(table, 4194304); store64(0, add(state, 88)); }
   return lt(0, load64(add(state, 64)));
 }
 
 fn finish(state) {
   let list = load64(add(state, 120));
   if list {
-    drop disk.release(list, rank.list_size(load64(list)));
+    drop process.release(list, rank.list_size(load64(list)));
     store64(0, add(state, 120));
   }
   return 0;
