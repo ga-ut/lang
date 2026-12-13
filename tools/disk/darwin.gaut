@@ -1,0 +1,88 @@
+# Darwin arm64. Only directory descriptors are opened. Descend one component
+# at a time so a renamed ancestor cannot redirect a queued path.
+fn directory(parent, name) {
+  # O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW
+  let fd = sub(0, 4);
+  while eq(fd, sub(0, 4)) {
+    fd = sys.call(463, parent, name, 0x1100100, 0, 0, 0);
+  }
+  return fd;
+}
+
+fn root(path) { return directory(sub(0, 2), path); }
+
+fn release(address, bytes) {
+  return sys.call(73, address, bytes, 0, 0, 0, 0);
+}
+
+fn device(fd) {
+  memory info 160;
+  let dev = sub(0, 4);
+  while eq(dev, sub(0, 4)) { dev = sys.call(339, fd, info, 0, 0, 0, 0); }
+  if eq(dev, 0) { dev = load32(info); }
+  return dev;
+}
+
+fn buffer_size() { return 262144; }
+
+fn batch(fd, buffer) {
+  memory attrs 24;
+  # Returned attributes, error, name, device, vnode type and file ID.
+  # File fields request link count, logical bytes and allocated bytes.
+  store32(5, attrs);
+  store32(0xa200000b, add(attrs, 4));
+  store64(0, add(attrs, 8));
+  store64(7, add(attrs, 16));
+  let count = sub(0, 4);
+  while eq(count, sub(0, 4)) {
+    count = sys.call(461, fd, attrs, buffer, buffer_size(), 0, 0);
+  }
+  return count;
+}
+
+# Packed 64-bit attributes only have four-byte alignment.
+fn wide(address) {
+  return bitor(load32(address), shl(load32(add(address, 4)), 32));
+}
+
+# Decode one bounded getattrlistbulk record. Return zero on missing fields
+# or a per-entry error. The name borrows the batch until the next read.
+# Output words: name, length, device, inode, links, logical, allocated.
+fn decode(record, bytes, item) {
+  let kind = 0;
+  let common = load32(add(record, 4));
+  let start = 24;
+  let valid = eq(bitand(common, 0x8200000b), 0x8200000b);
+  if bitand(common, 0x20000000) {
+    if lt(bytes, 28) { valid = 0; }
+    else { if load32(add(record, 24)) { valid = 0; } }
+    start = 28;
+  }
+  if bitand(valid, eq(lt(bytes, add(start, 24)), 0)) {
+    let fields = add(record, start);
+    let offset = add(start, load32(fields));
+    let length = load32(add(fields, 4));
+    valid = bitand(lt(1, length), eq(lt(bytes, add(offset, length)), 0));
+    valid = bitand(valid, eq(lt(offset, add(start, 24)), 0));
+    if valid {
+      let name = add(record, offset);
+      let size = sub(length, 1);
+      if eq(load8(add(name, size)), 0) {
+        store64(name, item);
+        store64(size, add(item, 8));
+        store64(load32(add(fields, 8)), add(item, 16));
+        store64(wide(add(fields, 16)), add(item, 24));
+        kind = load32(add(fields, 12));
+        if eq(kind, 1) {
+          let mask = bitand(load32(add(record, 16)), 7);
+          if bitand(eq(mask, 7), eq(lt(offset, add(start, 44)), 0)) {
+            store64(load32(add(fields, 24)), add(item, 32));
+            store64(wide(add(fields, 28)), add(item, 40));
+            store64(wide(add(fields, 36)), add(item, 48));
+          } else { kind = 0; }
+        }
+      }
+    }
+  }
+  return kind;
+}

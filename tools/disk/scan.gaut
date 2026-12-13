@@ -1,0 +1,239 @@
+# Counters at offsets 0..72: files, subdirectories, logical, allocated,
+# symlinks, duplicate links, special entries, other devices, errors, matches.
+# Then device, link table, mode, query, query bytes, ranking, link table use.
+fn increment(address, amount) {
+  let prior = load64(address);
+  let total = add(prior, amount);
+  if lt(total, prior) { drop report.fatal(text.overflow()); }
+  store64(total, address);
+  return total;
+}
+
+fn problem(state, path) {
+  if lt(load64(add(state, 64)), 5) { drop report.warning(path); }
+  drop increment(add(state, 64), 1);
+  return 0;
+}
+
+# Only multiply linked files need an identity. All accepted entries have
+# the root's device. Anonymous mappings start at zero. Keep load <= 50%.
+fn duplicate(state, inode) {
+  let table = load64(add(state, 88));
+  if eq(table, 0) {
+    table = platform.source_memory(4194304);
+    if sys.error(table) { drop report.fatal(text.workspace()); }
+    store64(table, add(state, 88));
+  }
+  if eq(inode, 0) { drop report.fatal(text.identity()); }
+  let index = shr(mul(inode, 0x9e3779b97f4a7c15), 45);
+  let slot = add(table, mul(index, 8));
+  while bitand(lt(0, load64(slot)), eq(eq(load64(slot), inode), 0)) {
+    index = bitand(add(index, 1), 524287);
+    slot = add(table, mul(index, 8));
+  }
+  let seen = eq(load64(slot), inode);
+  if eq(seen, 0) {
+    if lt(262144, increment(add(state, 128), 1)) { drop report.fatal(text.identity()); }
+    store64(inode, slot);
+  }
+  return seen;
+}
+
+fn append(path, prefix, name, length) {
+  let cursor = prefix;
+  if eq(eq(load8(add(path, sub(prefix, 1))), 47), 0) { cursor = add(cursor, 1); }
+  let size = add(cursor, length);
+  if eq(lt(size, rank.path_capacity()), 0) { drop report.fatal(text.path_limit()); }
+  if lt(prefix, cursor) { store8(47, add(path, prefix)); }
+  drop sys.copy(add(path, cursor), name, add(length, 1));
+  return size;
+}
+
+# A frame stores the previous frame, open descriptor, path length, next
+# child, end of children, and starting logical and allocated totals.
+# Each pending directory needs just a length and a padded basename.
+fn push(at, parent, fd, length, state) {
+  store64(parent, at);
+  store64(fd, add(at, 8));
+  store64(length, add(at, 16));
+  store64(add(at, 56), add(at, 24));
+  store64(add(at, 56), add(at, 32));
+  store64(load64(add(state, 16)), add(at, 40));
+  store64(load64(add(state, 24)), add(at, 48));
+  return at;
+}
+
+fn next_name(at, length) { return add(at, bitand(add(length, 16), 0xfffffffffffffff8)); }
+
+fn queue(frame, item, end) {
+  let at = load64(add(frame, 32));
+  let length = load64(add(item, 8));
+  let next = next_name(at, length);
+  if lt(end, add(next, 56)) { drop report.fatal(text.workspace()); }
+  store64(length, at);
+  drop sys.copy(add(at, 8), load64(item), add(length, 1));
+  store64(next, add(frame, 32));
+  return 0;
+}
+
+fn file(state, frame, path, item) {
+  let logical = load64(add(item, 40));
+  let allocated = load64(add(item, 48));
+  if lt(1, load64(add(item, 32))) {
+    if duplicate(state, load64(add(item, 24))) {
+      drop increment(add(state, 40), 1);
+      allocated = 0;
+    }
+  }
+  drop increment(state, 1);
+  drop increment(add(state, 16), logical);
+  drop increment(add(state, 24), allocated);
+
+  # Summary keeps no file rows. du shows direct children only.
+  let mode = load64(add(state, 96));
+  let keep = bitor(eq(mode, 2), bitand(eq(mode, 1), eq(load64(frame), 0)));
+  if eq(mode, 3) {
+    keep = rank.contains(load64(item), load64(add(item, 8)),
+                         load64(add(state, 104)), load64(add(state, 112)));
+  }
+  if keep {
+    drop increment(add(state, 72), 1);
+    let prefix = load64(add(frame, 16));
+    drop append(path, prefix, load64(item), load64(add(item, 8)));
+    drop rank.offer(load64(add(state, 120)), path, 1, logical, allocated);
+    store8(0, add(path, prefix));
+  }
+  return 0;
+}
+
+fn visit(state, frame, path, buffer, end) {
+  memory item 56;
+  let fd = load64(add(frame, 8));
+  let count = disk.batch(fd, buffer);
+  while count {
+    if sys.error(count) { drop problem(state, path); count = 0; }
+    else {
+      let pos = 0;
+      while count {
+        if lt(disk.buffer_size(), add(pos, 24)) { drop report.fatal(text.record()); }
+        let record = add(buffer, pos);
+        let size = load32(record);
+        if bitor(lt(size, 24), bitor(bitand(size, 3), lt(disk.buffer_size(), add(pos, size)))) {
+          drop report.fatal(text.record());
+        }
+        let kind = disk.decode(record, size, item);
+        if eq(kind, 0) { drop problem(state, path); }
+        else {
+          if eq(eq(load64(add(item, 16)), load64(add(state, 80))), 0) {
+            drop increment(add(state, 56), 1);
+          } else {
+            if eq(kind, 2) { drop queue(frame, item, end); }
+            else {
+              if eq(kind, 1) { drop file(state, frame, path, item); }
+              else {
+                if eq(kind, 5) { drop increment(add(state, 32), 1); }
+                else { drop increment(add(state, 48), 1); }
+              }
+            }
+          }
+        }
+        pos = add(pos, size);
+        count = sub(count, 1);
+      }
+      count = disk.batch(fd, buffer);
+    }
+  }
+  return 0;
+}
+
+fn stack_bytes() { return 33554432; }
+
+# Call with a 136-byte result and a nonempty root. Modes are summary (0),
+# du (1), big (2) and find (3). Only find requires a nonempty query.
+fn run(state, root, mode, query, limit) {
+  memory path 16384;
+  memory batch 262144;
+  let pos = 0;
+  while lt(pos, 136) { store64(0, add(state, pos)); pos = add(pos, 8); }
+  store64(mode, add(state, 96));
+  if query {
+    store64(query, add(state, 104));
+    store64(sys.length(query), add(state, 112));
+  }
+  if mode {
+    if bitor(eq(limit, 0), lt(rank.max_rows(), limit)) { drop report.fatal(text.usage()); }
+    let list = platform.source_memory(rank.list_size(limit));
+    if sys.error(list) { drop report.fatal(text.workspace()); }
+    store64(limit, list);
+    store64(list, add(state, 120));
+  }
+  let length = sys.length(root);
+  if eq(length, 0) { drop report.fatal(text.usage()); }
+  if eq(lt(length, rank.path_capacity()), 0) { drop report.fatal(text.path_limit()); }
+  drop sys.copy(path, root, add(length, 1));
+  while bitand(lt(1, length), eq(load8(add(path, sub(length, 1))), 47)) {
+    length = sub(length, 1);
+    store8(0, add(path, length));
+  }
+  let fd = disk.root(path);
+  if sys.error(fd) { drop report.warning(path); host.exit(1); }
+  let dev = disk.device(fd);
+  if sys.error(dev) { drop report.warning(path); host.exit(1); }
+  store64(dev, add(state, 80));
+  let stack = platform.source_memory(stack_bytes());
+  if sys.error(stack) { drop report.fatal(text.workspace()); }
+  let end = add(stack, stack_bytes());
+  let frame = push(stack, 0, fd, length, state);
+  drop visit(state, frame, path, batch, end);
+  while frame {
+    let next = load64(add(frame, 24));
+    let top = load64(add(frame, 32));
+    let prefix = load64(add(frame, 16));
+    if lt(next, top) {
+      let name = add(next, 8);
+      store64(next_name(next, load64(next)), add(frame, 24));
+      length = append(path, prefix, name, load64(next));
+      fd = disk.directory(load64(add(frame, 8)), name);
+      if sys.error(fd) { drop problem(state, path); store8(0, add(path, prefix)); }
+      else {
+        let child_dev = disk.device(fd);
+        if eq(child_dev, dev) {
+          drop increment(add(state, 8), 1);
+          frame = push(top, frame, fd, length, state);
+          drop visit(state, frame, path, batch, end);
+        } else {
+          if sys.error(child_dev) { drop problem(state, path); }
+          else { drop increment(add(state, 56), 1); }
+          drop platform.close(fd);
+          store8(0, add(path, prefix));
+        }
+      }
+    } else {
+      drop platform.close(load64(add(frame, 8)));
+      let parent = load64(frame);
+      if parent {
+        if bitand(eq(load64(add(state, 96)), 1), eq(parent, stack)) {
+          let logical = sub(load64(add(state, 16)), load64(add(frame, 40)));
+          let allocated = sub(load64(add(state, 24)), load64(add(frame, 48)));
+          drop rank.offer(load64(add(state, 120)), path, 2, logical, allocated);
+          drop increment(add(state, 72), 1);
+        }
+        store8(0, add(path, load64(add(parent, 16))));
+      }
+      frame = parent;
+    }
+  }
+  drop disk.release(stack, stack_bytes());
+  let table = load64(add(state, 88));
+  if table { drop disk.release(table, 4194304); store64(0, add(state, 88)); }
+  return lt(0, load64(add(state, 64)));
+}
+
+fn finish(state) {
+  let list = load64(add(state, 120));
+  if list {
+    drop disk.release(list, rank.list_size(load64(list)));
+    store64(0, add(state, 120));
+  }
+  return 0;
+}

@@ -1,0 +1,11 @@
+[modules]
+@text = strings.tsv
+app = main.gaut
+scan = scan.gaut
+rank = rank.gaut
+report = report.gaut
+sys = ../../gaut/native/sys.gaut
+
+[targets.macos]
+disk = darwin.gaut
+platform = ../../gaut/adapters/macos/native.gaut

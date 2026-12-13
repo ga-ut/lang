@@ -39,6 +39,16 @@ can run the same directory. The program copies up to 64 KiB.
 
 [Copy project](gaut/examples/copy/gaut.project) · [File-copy program](gaut/examples/copy/copy.gaut)
 
+## Inspect a directory on Apple Silicon
+
+[Gaut Disk](tools/disk/README.md) reports disk usage, ranks large files and
+searches file names. It reads directory metadata and supports JSON output.
+
+```text
+./dist/gaut run tools/disk du gaut 10
+./dist/gaut run tools/disk find gaut .gaut 5 --json
+```
+
 ## Run the repository checks
 
 The repository automation is an ordinary Gaut program. From the checkout root,

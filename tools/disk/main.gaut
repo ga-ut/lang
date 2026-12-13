@@ -1,0 +1,69 @@
+fn equal(a, b) {
+  let i = 0;
+  let same = 1;
+  while bitand(same, lt(0, load8(add(a, i)))) {
+    same = eq(load8(add(a, i)), load8(add(b, i)));
+    i = add(i, 1);
+  }
+  if same { same = eq(load8(add(b, i)), 0); }
+  return same;
+}
+
+fn usage() {
+  drop report.emit(2, text.usage());
+  host.exit(2);
+  return 0;
+}
+
+fn parse_limit(value) {
+  let number = 0;
+  while load8(value) {
+    let digit = sub(load8(value), 48);
+    if lt(9, digit) { drop usage(); }
+    number = add(mul(number, 10), digit);
+    if lt(rank.max_rows(), number) { drop usage(); }
+    value = add(value, 1);
+  }
+  if eq(number, 0) { drop usage(); }
+  return number;
+}
+
+fn main() {
+  memory state 136;
+  let argc = load64(host.startup());
+  if eq(argc, 2) {
+    if equal(sys.arg(1), text.help()) { drop report.emit(1, text.usage()); host.exit(0); }
+  }
+  if lt(argc, 3) { drop usage(); }
+  let command = sys.arg(1);
+  let mode = 0;
+  if equal(command, text.du()) { mode = 1; }
+  if equal(command, text.big()) { mode = 2; }
+  if equal(command, text.find()) { mode = 3; }
+  if eq(mode, 0) { if eq(equal(command, text.summary()), 0) { drop usage(); } }
+  let root = sys.arg(2);
+  if eq(load8(root), 0) { drop usage(); }
+  let next = 3;
+  let query = 0;
+  if eq(mode, 3) {
+    if lt(argc, 4) { drop usage(); }
+    query = sys.arg(3);
+    if eq(load8(query), 0) { drop usage(); }
+    next = 4;
+  }
+  let json = 0;
+  if lt(next, argc) {
+    json = equal(sys.arg(sub(argc, 1)), text.json());
+    argc = sub(argc, json);
+  }
+  let limit = 0;
+  if mode {
+    limit = 20;
+    if lt(next, argc) { limit = parse_limit(sys.arg(next)); next = add(next, 1); }
+  }
+  if eq(eq(argc, next), 0) { drop usage(); }
+  let status = scan.run(state, root, mode, query, limit);
+  drop report.show(state, json);
+  drop scan.finish(state);
+  return status;
+}

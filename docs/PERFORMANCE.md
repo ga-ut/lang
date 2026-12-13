@@ -1,5 +1,46 @@
 # Gaut performance and capacity baseline
 
+## Gaut Disk on Apple Silicon
+
+On 2026-12-13, an Apple M4 running macOS 27.2.1 ran
+[Gaut Disk](../tools/disk/README.md) built with `858b8fd` and the Swift
+FSQScan scanner used by Gaut Disk Map. Times are medians in milliseconds
+from process launch through exit. CPU adds user and system time across
+threads. Peak resident memory is the median of per-process peaks.
+
+| Operation | Engine | Threads | Elapsed ms | CPU ms | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Summary | Gaut | 1 | 57.146 | 56.447 | 5.500 |
+| Summary | Swift | 1 | 65.919 | 64.327 | 18.312 |
+| Summary | Swift | 8 | 32.561 | 166.356 | 21.586 |
+| Name search | Gaut | 1 | 62.183 | 61.186 | 5.812 |
+| Name search | Swift | 1 | 85.224 | 83.231 | 18.375 |
+| Name search | Swift | 8 | 52.252 | 180.591 | 21.852 |
+
+Each operation used one warm-up per engine and 24 timed runs per engine.
+All six engine orders ran four times, one process at a time. The tree
+contained 20 groups of 30 folders with 100 regular file names per folder.
+Each folder had one duplicate hard link and a sparse file. Every tenth
+folder had a symbolic link. The 144 timed runs agreed on 60,000 regular
+file names, 620 subdirectories, 60 symlinks, 1,478,106,000 logical bytes,
+12,288,000 allocated bytes and zero read errors. Searching for `needle`
+matched 6,000 names. An independent directory walk checked the totals
+using file sizes, inode identities and 512-byte block counts.
+
+Gaut streamed metadata and emitted JSON, including the first 20 ranked
+matches for search. The Swift driver built with Swift 6.4.2 `-O` used
+`scan` with `keepEntries` and `readLinkCounts` enabled, followed by
+`countLinkedBlocksOnce()` and a single pass for totals and match counts.
+FSQScan `Scanner.swift` SHA-256 was
+`25d6f9b6b89b9c6acecf47fe60f41892695d00a1686b34d9da315058be114a63`.
+
+Swift with eight workers finished first in both operations. Gaut used
+less peak resident memory and CPU time on this tree. Retention, hard-link
+handling and string matching differ between the two implementations.
+The measurements cover warm scans and exclude GUI rendering, persistent
+indexes and whole-volume scans. They cannot establish a general language
+speed advantage.
+
 ## Empty Ethernet queue
 
 On 2026-12-12, QEMU 11.1.0 on Apple Silicon ran the resident virt-net

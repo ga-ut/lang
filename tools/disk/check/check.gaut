@@ -1,0 +1,69 @@
+# Run from the repository root with tools/disk/check/sample as the argument.
+fn require(ok, code) {
+  if eq(ok, 0) { host.exit(code); }
+  return 0;
+}
+
+fn check_scan(state, mode, query, limit, matches) {
+  let status = scan.run(state, sys.arg(1), mode, query, limit);
+  drop require(eq(status, 0), 10);
+  drop require(eq(load64(state), 3), 11);
+  drop require(eq(load64(add(state, 8)), 1), 12);
+  drop require(eq(load64(add(state, 16)), 14), 13);
+  drop require(eq(load64(add(state, 72)), matches), 14);
+  return load64(add(state, 120));
+}
+
+fn main() {
+  memory state 136;
+  drop require(eq(load64(host.startup()), 2), 2);
+  drop require(eq(check_scan(state, 0, 0, 0, 0), 0), 15);
+  drop scan.finish(state);
+
+  # The three direct children must add up to the full scan, including
+  # the nested file. Filesystem allocation units may vary.
+  let list = check_scan(state, 1, 0, 3, 3);
+  drop require(eq(load64(add(list, 8)), 3), 20);
+  let i = 0;
+  let allocated = 0;
+  let logical = 0;
+  let folders = 0;
+  while lt(i, 3) {
+    let row = load64(rank.row(list, i));
+    allocated = add(allocated, load64(row));
+    logical = add(logical, load64(add(row, 8)));
+    if eq(load64(add(row, 16)), 2) {
+      folders = add(folders, 1);
+      drop require(eq(load64(add(row, 8)), 7), 21);
+    }
+    i = add(i, 1);
+  }
+  drop require(eq(folders, 1), 22);
+  drop require(eq(logical, 14), 23);
+  drop require(eq(allocated, load64(add(state, 24))), 24);
+  drop scan.finish(state);
+
+  list = check_scan(state, 2, 0, 2, 3);
+  drop require(eq(load64(add(list, 8)), 2), 30);
+  drop scan.finish(state);
+
+  # Prefix and suffix matches both count even with one slot.
+  list = check_scan(state, 3, text.file(), 1, 2);
+  drop require(eq(load64(add(list, 8)), 1), 40);
+  drop require(eq(rank.contains(text.file(), 4, text.files(), 5), 0), 41);
+  drop scan.finish(state);
+
+  # Tie-break by bytewise path. Reuse the discarded row on insertion.
+  list = check_scan(state, 3, text.usage(), 2, 0);
+  drop rank.offer(list, text.find(), 1, 9, 100);
+  drop rank.offer(list, text.du(), 1, 10, 100);
+  drop rank.offer(list, text.file(), 1, 9, 100);
+  drop rank.offer(list, text.big(), 1, 11, 99);
+  let first = load64(rank.row(list, 0));
+  let second = load64(rank.row(list, 1));
+  drop require(eq(load64(add(first, 8)), 10), 50);
+  drop require(eq(load64(add(second, 8)), 9), 51);
+  drop require(rank.contains(add(second, 24), 4, text.file(), 4), 52);
+  drop scan.finish(state);
+  return 0;
+}

@@ -6,6 +6,23 @@ setting after upgrade and rollback. The preceding release also recovered a
 new value committed by its successor.
 [Deployment and operating limits](SETTINGS-RELEASE.md) · [Production milestones](#route-to-a-first-production-deployment)
 
+## Application trial with draft 0.5
+
+Hold the [language](GAUT-SPEC.md), [primitives](PRIMITIVES.tsv),
+[effects](EFFECTS.tsv), build profiles and compiler at `858b8fd` for
+this trial. Use existing Gaut modules for application and platform work.
+Record concrete limitations encountered by the application before reopening
+language changes.
+
+The first trial is [Gaut Disk](../tools/disk/README.md) on Apple Silicon.
+Directory traversal, file-name search, hard-link accounting and ranked
+results fit this baseline. The Darwin adapter assembles packed 64-bit
+fields from aligned 32-bit reads. The scanner holds its own directory
+stack. Neither required a new primitive. The [first comparison](PERFORMANCE.md#gaut-disk-on-apple-silicon)
+measures one scan per process. Next, measure repeated queries on one
+unchanged tree and check freshness after file changes before making a
+decision about indexing.
+
 ## Current verified boundary
 
 - readable Gaut compiler directly emits AArch64 Linux ELF, QEMU raw images and macOS Mach-O
@@ -337,7 +354,8 @@ this saved 16384 cache bytes without changing the executable.
 [Transfer tests](../tests/cases/fixed-memory-start.case) ·
 [Capacity and build cost](PERFORMANCE.md#transfer-starts-with-runtime-counts)
 
-Next, retain a known block size when the offset comes from a load.
+After the application trial, the next compiler candidate is retaining
+a known block size when the offset comes from a load.
 All four profiles still accept `host.write(1, add(p, load8(p)), 9)` on
 an eight-byte block. No starting offset in the block can fit nine bytes.
 Check only cases with a proven extent, keep runtime validation explicit

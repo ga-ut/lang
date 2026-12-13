@@ -1,0 +1,85 @@
+# Retain only the requested rows. Sort pointers, never move whole paths.
+# Order by allocated bytes, logical bytes, then ascending path bytes.
+fn path_capacity() { return 16384; }
+fn max_rows() { return 200; }
+fn row_size() { return add(24, path_capacity()); }
+fn list_size(limit) { return add(16, mul(limit, add(8, row_size()))); }
+
+fn before(a, b) {
+  let i = 0;
+  let left = load8(a);
+  let right = load8(b);
+  while bitand(lt(0, left), eq(left, right)) {
+    i = add(i, 1);
+    left = load8(add(a, i));
+    right = load8(add(b, i));
+  }
+  return lt(left, right);
+}
+
+fn contains(name, bytes, needle, length) {
+  let hit = 0;
+  let i = 0;
+  while bitand(eq(hit, 0), eq(lt(bytes, add(i, length)), 0)) {
+    if eq(load8(add(name, i)), load8(needle)) {
+      let j = 1;
+      let same = 1;
+      while bitand(same, lt(j, length)) {
+        same = eq(load8(add(name, add(i, j))), load8(add(needle, j)));
+        j = add(j, 1);
+      }
+      hit = same;
+    }
+    i = add(i, 1);
+  }
+  return hit;
+}
+
+fn precedes(path, logical, allocated, other) {
+  let ahead = lt(load64(other), allocated);
+  if eq(load64(other), allocated) {
+    let size = load64(add(other, 8));
+    ahead = lt(size, logical);
+    if eq(size, logical) { ahead = before(path, add(other, 24)); }
+  }
+  return ahead;
+}
+
+# The first two words are the row limit and count, followed by row pointers.
+fn row(list, index) { return add(add(list, 16), mul(index, 8)); }
+
+fn offer(list, path, kind, logical, allocated) {
+  let limit = load64(list);
+  let count = load64(add(list, 8));
+  let lo = 0;
+  let hi = count;
+  # Most files cannot displace the last retained row.
+  if eq(count, limit) {
+    let last = load64(row(list, sub(count, 1)));
+    if eq(precedes(path, logical, allocated, last), 0) { lo = count; }
+  }
+  while lt(lo, hi) {
+    let mid = shr(add(lo, hi), 1);
+    if precedes(path, logical, allocated, load64(row(list, mid))) { hi = mid; }
+    else { lo = add(mid, 1); }
+  }
+  if lt(lo, limit) {
+    let target = 0;
+    if lt(count, limit) {
+      target = add(row(list, limit), mul(count, row_size()));
+      count = add(count, 1);
+      store64(count, add(list, 8));
+    } else { target = load64(row(list, sub(count, 1))); }
+    let index = sub(count, 1);
+    while lt(lo, index) {
+      store64(load64(row(list, sub(index, 1))), row(list, index));
+      index = sub(index, 1);
+    }
+    store64(target, row(list, lo));
+    store64(allocated, target);
+    store64(logical, add(target, 8));
+    store64(kind, add(target, 16));
+    drop sys.copy(add(target, 24), path, add(sys.length(path), 1));
+  }
+  return 0;
+}
