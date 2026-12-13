@@ -89,7 +89,7 @@ new value committed by its successor.
   fallback preserve their Gaut-native results without new syntax or types
 - the deterministic binary fixture fell from 298 to 208 instructions and from
   89 to 43 total evaluation-stack movements
-- the current default compiler reaches a 131072-byte Gaut-native fixed
+- the current default compiler reaches a 139264-byte Gaut-native fixed
   point across two following freestanding generations
 - decimal and lowercase `0x` hexadecimal literals produce the same unsigned
   `word` and byte-identical generated programs without a new type or operator
@@ -319,13 +319,22 @@ cached caller. Device reads and writes keep their original order.
 [Incremental tests](../tests/cases/incremental-build.case) ·
 [Build cost](PERFORMANCE.md#fixed-block-returns)
 
-Next, diagnose a proven use of an address after its declaring function
-returns. A helper can still return its own `memory` address and a caller
-can compile a load through that expired address. Track whose invocation
-owns the block, including through a forwarding helper. Keep accepting a
-caller-owned block returned by a helper and explicit device addresses.
-Check all profiles, cached edits and diagnostics without executing an
-invalid access.
+The compiler now rejects accesses through a returned address when its
+owner has finished. Forwarding a caller's block preserves its lifetime.
+Ownership can survive a branch join, a runtime displacement or a transfer
+with a runtime count. A change in the owner returned by a helper rechecks
+cached callers. All four profiles reject the expired load. The three
+native workloads retained byte-identical executables.
+[Lifetime tests](../tests/cases/fixed-memory-lifetime.case) ·
+[Cache format](HOST-TOOLS.md#incremental-builds) ·
+[Measurements](PERFORMANCE.md#fixed-block-lifetimes)
+
+Next, check where a byte transfer starts even if its count is loaded
+at runtime. All four profiles currently accept `host.write(1, add(p, 9), n)`
+for an eight-byte block `p` and an unknown count `n`. Even zero bytes
+cannot fit there. Preserve the valid empty range at byte 8, check both
+transfer directions and cached calls, and measure the cost of retaining
+the starting offset. Keep the generated code for valid calls unchanged.
 
 The persistent workspace and direct-expression gates changed the baseline
 deliberately. Later work must now reduce a measured capacity or cost without

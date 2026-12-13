@@ -456,6 +456,7 @@ fn require_span(state, head, origin, start, size, mask) {
 
 # Apply a concrete width to a block, or pass it back to a caller.
 fn check_span(state, current, name, origin, start, size, mask) {
+  if eq(origin, compiler.expired()) { drop compiler.fail_access(state, name, 2); }
   if lt(origin, 0x100000) {
     if eq(span.contains(origin, start, size), 0) { drop compiler.fail_access(state, name, 0); }
     if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
@@ -529,6 +530,8 @@ fn require_pair(state, current, base, start, count, delta, extra) {
 # separate so it can wrap before checking the range and alignment.
 fn substitute(state, args, origin, displacement) {
   let base = origin;
+  let only_owner = compiler.owner_parameter(origin);
+  if only_owner { base = add(0x100000, bitand(origin, 255)); }
   let offset = 0;
   let indexed = compiler.indexed(origin);
   let slot = 0;
@@ -568,19 +571,28 @@ fn substitute(state, args, origin, displacement) {
       let term = compiler.scale_origin(state, load32(add(index, 24)), stride);
       base = compiler.combine(state, base, term, 0);
       offset = add(offset, mul(load64(add(index, 32)), stride));
-    } else { base = 0; }
+    } else { base = compiler.block_owner(state, base); }
   }
+  if only_owner { base = compiler.block_owner(state, base); offset = 0; }
   store64(offset, displacement);
   return base;
 }
 
 fn check_transfer(state, current, name, base, start, count, bytes, extra) {
   if compiler.address_origin(state, base) {
+    if eq(base, compiler.expired()) { drop compiler.fail_access(state, name, 2); }
     if eq(count, 0xffffffff) {
       drop check_span(state, current, name, base, start, required_bytes(bytes, extra), 255);
     } else {
-      if bitand(lt(0, current), compiler.count_term(state, count)) {
-        drop require_pair(state, current, base, start, count, bytes, extra);
+      if current {
+        if compiler.count_term(state, count) {
+          drop require_pair(state, current, base, start, count, bytes, extra);
+        } else {
+          # Unknown length still requires a live buffer at each caller.
+          if eq(compiler.own_block(state, base), 0) {
+            drop require_pair(state, current, base, 0, 0, 0, 0);
+          }
+        }
       }
     }
   }
@@ -733,7 +745,13 @@ fn check_arguments(state, queue) {
           if eq(tag, 2) {
             let origin = compiler.resolve_value(state, event, 20);
             if origin {
-              if compiler.returnable(state, origin) { store64(event, current); }
+              # Expire the callee's blocks before substituting a caller's
+              # arguments. A forwarded parameter still belongs to its owner.
+              if compiler.own_block(state, origin) {
+                store32(compiler.expired(), add(event, 20));
+                store64(0, add(event, 32));
+              }
+              store64(event, current);
             }
             event = load64(event);
           } else {

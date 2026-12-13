@@ -395,8 +395,12 @@ The reference adapter stores its latest
 successful build cache in sectors 80–96 of the second CFI bank, beginning
 at `0x05400000`. The adapter verifies the written payload and writes its
 commit word last. The source catalog and durable settings occupy independent
-sectors. A missing commit or a damaged cache causes a cold build from the
-stored sources. A flash backing file retains this cache across boots.
+sectors. A missing commit, a damaged cache or an older format causes a cold
+build from the stored sources. A flash backing file retains this cache
+across boots. The resident compiler uses the same
+[GAUTIN12 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
+It checks cached callers against the current callees' block lifetimes
+before publishing an image. Rejection preserves the last successful cache.
 
 The optional repository terminal command preloads its source arguments and
 sends text lines directly to the UART. At EOF it finishes a partial line and

@@ -142,13 +142,41 @@ fn resolve_value(state, event, field) {
   return origin;
 }
 
-# A callee's own block expires on return. Only parameters and word
-# constants can describe a result in the caller's address space.
-fn returnable(state, origin) {
+# Concrete block origins belong to the invocation being analyzed.
+# Caller-owned blocks are still symbolic parameters at this point.
+# A join may lose the extent and offset but retain the owner.
+fn local_only() { return 0x300000; }
+fn expired() { return 0x300001; }
+fn owner_parameter(origin) { return lt(sub(origin, 0x300100), 256); }
+
+fn block_owner(state, origin) {
   let base = origin;
   if indexed(origin) { base = index_base(origin); }
   if scaled(origin) { base = load32(add(scale_record(state, origin), 8)); }
-  return bitor(eq(base, 0), eq(lt(base, 0x100000), 0));
+  let result = 0;
+  if lt(sub(base, 1), 917504) { result = local_only(); }
+  if bitor(eq(base, local_only()), eq(base, expired())) { result = base; }
+  if parameter(base) { result = add(0x300100, bitand(base, 255)); }
+  if owner_parameter(base) { result = base; }
+  return result;
+}
+
+fn own_block(state, origin) {
+  return eq(block_owner(state, origin), local_only());
+}
+
+fn join_owner(state, left, right) {
+  let a = block_owner(state, left);
+  let b = block_owner(state, right);
+  let common = 0;
+  if eq(a, b) { common = a; }
+  else {
+    # Both paths expire by return, even if only one has expired now.
+    if bitand(lt(sub(a, local_only()), 2), lt(sub(b, local_only()), 2)) {
+      common = local_only();
+    }
+  }
+  return common;
 }
 
 # An indexed origin contains the base (extent or positive parameter),
@@ -204,7 +232,8 @@ fn count_term(state, origin) {
 
 fn address_origin(state, origin) {
   let known = bitand(lt(0, origin), lt(origin, 0xffffffff));
-  return bitand(known, eq(bitor(negated(origin), scaled_term(state, origin)), 0));
+  let scalar = bitor(negated(origin), scaled_term(state, origin));
+  return bitand(known, eq(bitor(scalar, eq(origin, local_only())), 0));
 }
 
 # Multiplication can turn a non-unit stride back into a constant,
@@ -244,7 +273,7 @@ fn scale_origin(state, origin, factor) {
   return result;
 }
 
-fn combine(state, left, right, difference) {
+fn known_sum(state, left, right, difference) {
   let result = 0;
   if eq(right, 0xffffffff) { result = left; }
   else {
@@ -256,6 +285,14 @@ fn combine(state, left, right, difference) {
     else {
       # Give equivalent sums a single order across calls and branch joins.
       if lt(right, left) { let swap = left; left = right; right = swap; }
+      # Displacements cannot extend a lifetime. A subtraction with an
+      # address on the right has already removed its origin above.
+      if bitor(owner_parameter(left), lt(sub(left, local_only()), 2)) {
+        if count_term(state, right) { result = left; }
+      }
+      if bitor(owner_parameter(right), lt(sub(right, local_only()), 2)) {
+        if count_term(state, left) { result = right; }
+      }
       if bitand(lt(0, left), lt(left, 0x100100)) {
         let negative = negated(right);
         if bitor(parameter(right), negative) {
@@ -269,6 +306,19 @@ fn combine(state, left, right, difference) {
         }
       }
     }
+  }
+  return result;
+}
+
+# An unknown displacement loses the exact range. Preserve only the
+# owner of a known address. Subtracting an address is not a displacement.
+fn combine(state, left, right, difference) {
+  let result = 0;
+  if eq(right, 0) { result = block_owner(state, left); }
+  else {
+    if eq(left, 0) {
+      if eq(difference, 0) { result = block_owner(state, right); }
+    } else { result = known_sum(state, left, right, difference); }
   }
   return result;
 }
@@ -309,6 +359,7 @@ fn binary_fact(state, fact, id, left, a, right, b) {
   let offset = 0;
   if eq(id, 0) {
     if bitand(eq(left, right), eq(a, b)) { result = left; offset = a; }
+    else { result = join_owner(state, left, right); }
   } else {
     if lt(id, 18) {
       result = combine(state, left, right, eq(id, 17));
@@ -343,6 +394,7 @@ fn combine_facts(state, fact, id, other) {
     if bitand(eq(left, right), eq(a, b)) { wait = 0; }
   } else {
     if lt(id, 18) {
+      if bitor(pending(left), bitand(eq(id, 16), pending(right))) { wait = 1; }
       if bitor(eq(right, 0xffffffff), bitand(eq(id, 16), eq(left, 0xffffffff))) { wait = 0; }
     }
   }
@@ -434,30 +486,36 @@ fn write_source_location(unit, token) {
 
 # Native project access diagnostics retain the path supplied by the project
 # loader, while the module name disambiguates projects with several units.
-fn fail_access(state, token, misaligned) {
+fn fail_access(state, token, reason) {
   memory text 56;
   let project = state_get(state, 240);
   let unit = request.entry(project, state_get(state, 176));
   if load64(add(unit, 40)) {
     drop write_source_location(unit, token);
-    if eq(misaligned, 0) {
-      # ": fixed-block access is out of bounds\n"
-      store64(0x2d6465786966203a, text);
-      store64(0x6361206b636f6c62, add(text, 8));
-      store64(0x2073692073736563, add(text, 16));
+    # ": fixed-block access is "
+    store64(0x2d6465786966203a, text);
+    store64(0x6361206b636f6c62, add(text, 8));
+    store64(0x2073692073736563, add(text, 16));
+    if eq(reason, 0) {
+      # "out of bounds\n"
       store64(0x6220666f2074756f, add(text, 24));
       store64(0x00000a73646e756f, add(text, 32));
       drop diagnostic_write(text, 38);
     } else {
-      # ": fixed-block access is misaligned for its width\n"
-      store64(0x2d6465786966203a, text);
-      store64(0x6361206b636f6c62, add(text, 8));
-      store64(0x2073692073736563, add(text, 16));
-      store64(0x6e67696c6173696d, add(text, 24));
-      store64(0x6920726f66206465, add(text, 32));
-      store64(0x6874646977207374, add(text, 40));
-      store8(10, add(text, 48));
-      drop diagnostic_write(text, 49);
+      if eq(reason, 1) {
+        # "misaligned for its width\n"
+        store64(0x6e67696c6173696d, add(text, 24));
+        store64(0x6920726f66206465, add(text, 32));
+        store64(0x6874646977207374, add(text, 40));
+        store8(10, add(text, 48));
+        drop diagnostic_write(text, 49);
+      } else {
+        # ": fixed-block access after return\n"
+        store64(0x7466612073736563, add(text, 16));
+        store64(0x7275746572207265, add(text, 24));
+        store64(0xa6e, add(text, 32));
+        drop diagnostic_write(text, 34);
+      }
     }
     host.exit(2);
   } else { drop fail(state); }

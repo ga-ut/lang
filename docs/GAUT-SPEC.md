@@ -315,14 +315,42 @@ fn main() {
 ```
 
 The example returns 42. Replacing the last expression with `load8(edge)`
-is a compile error at the load. Returning an address does not extend
-the lifetime of a function's own block. The compiler does not yet
-diagnose all uses of such expired addresses.
+is a compile error at the load. The caller owns `block` throughout both
+calls. A helper can also return a word read from its own live block.
+
+When the compiler can establish that the invocation owning a block
+has returned, it rejects a load, store, `host.read` or `host.write` using
+that address. The diagnostic identifies the access or the call that
+establishes the violation. For example, the following load is invalid
+even though all eight bytes fit the original declaration.
+
+```gaut
+fn main() {
+  return load64(make());
+}
+
+fn make() {
+  memory block 8;
+  store64(42, block);
+  return block;
+}
+```
+
+The check follows returned addresses through aliases and forwarding
+calls across modules. Returning a parameter preserves its caller's
+ownership. An unknown byte displacement can lose the exact range while
+preserving the owner. At a branch join, two expired addresses remain
+expired. If one path supplies a local block and the other an expired
+block, both have expired once this function returns. A transfer still
+requires a live buffer when its count is zero or known only at runtime.
+These are compile-time checks. The program contract also applies when
+the compiler cannot establish ownership, for example after storing an
+address in memory and loading it back.
 
 An access or forwarding call inside a conditional or loop body does not
-impose an unconditional requirement on its function's parameters. A loaded
-word, an unresolved function result, an unknown index or a raw address
-carries the ordinary word contract. The caller must validate those accesses.
+impose an unconditional requirement on its function's parameters. The
+caller must validate any unresolved range or lifetime, including accesses
+through raw addresses and indices loaded at runtime.
 
 The same block and offset rules apply to `host.read` and `host.write` when
 the byte count is a known word constant. A transfer can start at any byte.

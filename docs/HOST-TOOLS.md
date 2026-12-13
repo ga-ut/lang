@@ -124,11 +124,11 @@ longer function can therefore cause another module to emit a new branch.
 An edit to a text resource always updates the embedded bytes, including when
 its generated accessors can be reused.
 
-The version 11 cache stores each module's function records at a file-relative
+The version 12 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source. Version 11 uses the eight-byte tag `GAUTIN11`.
+compiles from source. Version 12 uses the eight-byte tag `GAUTIN12`.
 
 Each 120-byte module header includes an offset and count for 32-byte access
 records. The tag at offset 20 distinguishes calls and aligned accesses
@@ -156,6 +156,21 @@ reference to an earlier result before use. A cached caller keeps the
 expression so changing a callee rechecks the access against its new
 return value.
 
+Version 12 can retain ownership when the exact offset is lost. Origin
+`0x300000` denotes a local block in an expression or argument. Origins
+`0x300100` through `0x3001ff` identify the owning parameter by its
+zero-based position, checked against the function's arity. The compiler
+determines expiration while resolving returns in callee-first order.
+It never reads a cached verdict that an address has expired. A helper
+that starts returning its own block can therefore invalidate a cached
+reader even when the old and new offsets both fit.
+
+In a transfer pair a zero count origin denotes a runtime count. The
+buffer still participates in lifetime checking. In a deferred sum either
+operand may have unknown origin zero when the other is a pending result.
+In a deferred subtraction only the displacement may be unknown. These
+forms use the existing 32-byte records.
+
 An index with a stride other than one or minus one can refer to a
 16-byte record by file offset. It contains the base, parameter slot
 and full 64-bit multiplier. A zero base denotes a scaled scalar, such
@@ -173,7 +188,8 @@ lack stride information. Version 6 uses the previous AArch64 address
 selection rules. Version 7 predates direct comparison branches and
 version 8 predates direct local destinations. Version 9 lacks the
 loop literal records needed to reconstruct the current code layout.
-Version 10 omits return expressions.
+Version 10 omits return expressions. Version 11 (`GAUTIN11`) lacks the
+ownership and runtime-displacement information needed for lifetime checks.
 
 At offsets 112 and 116 each module header stores a 32-bit file offset
 and count for the loop literal list. Each 16-byte entry holds the
@@ -254,11 +270,12 @@ source continues to use the general compiler diagnostic. A rejected build
 preserves the previous output. Restore the zero-argument call, repeat the build
 and run the same test to receive `gaut-os: test passed` for all three requests.
 
-Invalid fixed-block loads, stores and constant-size transfers use the same
+Invalid fixed-block loads, stores and byte transfers use the same
 location prefix and point to the failing operation. For an error established
 at a call with a known block argument, the position identifies the caller's
-use of that function. The final message identifies either `fixed-block access
-is out of bounds` or `fixed-block access is misaligned for its width`. Columns
+use of that function. The final message is `fixed-block access is out of
+bounds`, `fixed-block access is misaligned for its width` or
+`fixed-block access after return`. Columns
 count bytes, so a multibyte UTF-8 character occupies multiple columns. Requests
 without an opened project path retain the general compiler diagnostic.
 [External application regression](../tests/cases/external-application.case)

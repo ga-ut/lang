@@ -37,6 +37,7 @@ stage	tests/fixtures/incremental-build/returns/seed.gaut	-	pick.gaut
 stage	tests/fixtures/incremental-build/returns/independent.gaut	-	tail.gaut
 stage	tests/fixtures/incremental-build/returns/past.gaut	-	tail-past.gaut
 stage	tests/fixtures/incremental-build/returns/last.gaut	-	tail-last.gaut
+stage	tests/fixtures/incremental-build/returns/expired.gaut	-	tail-expired.gaut
 begin	test
 source	fixture
 line	fn value() { return 7; }
@@ -625,6 +626,24 @@ expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: read
 expect	gaut-os: stored independent\ngaut-os: ready\n
 expect	view.gaut:4:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
 boot
+
+# The new byte offset fits, but the helper now returns its own block.
+# Recheck the cached reader and relay before replacing a good output.
+stage	tail-expired.gaut	-	independent.gaut
+expect	view.gaut:4:10: module view: fixed-block access after return\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:4:10: module view: fixed-block access after return\n
+compile	-	gaut.project	indexed
+same	tail.cache	indexed.gaut-cache
+same	clean	indexed
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:4:10: module view: fixed-block access after return\ngaut-os: ready\n
+boot
+
 # A workspace export compiles the stored sources. Restore the prior
 # source and prove that its successful cache survived the failed build.
 stage	tail.gaut	-	independent.gaut

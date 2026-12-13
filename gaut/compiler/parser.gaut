@@ -189,12 +189,17 @@ fn check_transfer(state, frame, count, bytes) {
     drop check_access(state, frame, base, start, bytes, 1);
   } else {
     let later = bitor(compiler.pending(base), compiler.pending(count));
-    if bitand(bitor(compiler.pending(count), compiler.count_term(state, count)),
-              bitor(later, eq(load64(add(state, 112)), 0))) {
+    if bitor(later, eq(load64(add(state, 112)), 0)) {
       if compiler.address_origin(state, base) {
-        let length = load64(add(frame, 8));
-        drop record_access(state, frame, length, 1, base, 1, start);
-        drop record_access(state, frame, length, 2, count, 1, bytes);
+        # A runtime count does not establish bounds. Keep a symbolic
+        # address so the caller can still establish its lifetime.
+        let measured = bitor(compiler.pending(count), compiler.count_term(state, count));
+        if bitor(measured, eq(compiler.own_block(state, base), 0)) {
+          if eq(measured, 0) { count = 0; bytes = 0; }
+          let length = load64(add(frame, 8));
+          drop record_access(state, frame, length, 1, base, 1, start);
+          drop record_access(state, frame, length, 2, count, 1, bytes);
+        }
       }
     }
   }

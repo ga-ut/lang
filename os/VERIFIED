@@ -1,5 +1,39 @@
 Gaut verification
-2026-12-12
+2026-12-13
+
+Fixed-block lifetimes (2026-12-12, release recheck 2026-12-13)
+
+All 54 cases, four profiles and four retained checksums passed again
+on December 13. The release reproduced the retained artifacts and
+passed the guest fixed-point, persistent workspace and serial checks.
+QEMU used zero CPU centiseconds over the two-second serial idle sample.
+The guests requested shutdown, QEMU exited zero and no emulator remained.
+
+The ec5fb09 resident compiler built the transition images in
+networkless AArch64 QEMU. Both following generations matched the
+transition and the native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   279a57b47d521dc305f61194d65d129146577fc393a8c32b4c936d91f999dce3
+virt-net               147456   64ec876e275d43cc48af6847e4c20e6810074bcbe0ce71aaf329fd065428aa83
+nvdla-vp/resident      147456   0e64ae41b21b0c0368a8131f2c24c5b117712052acdd4b58bc0c8627450e6ae2
+
+All four profiles rejected the expired load at read.gaut:2:10.
+The resident lifetime case rejected nine image requests and ran two
+valid children in the same boot. The PL011 program echoed abcd as
+aBcD. In the four-module project a change from a caller-owned block
+to a callee-owned block failed at view.gaut:4:10 on full and cached
+builds. The previous native image and cache survived. After restoring
+the source, Gaut OS reused all four modules and exported the same image.
+
+On December 12, seven projects under both Linux AArch64 HVF and TCG
+produced 70 matching diagnostics in 14 clean boots. The guests rebuilt
+the compiler and all three images. Over 4096 iterations, 98304 effect
+bytes and 32768 result bytes matched an independent calculation.
+Two consecutive NVDLA virtual platform runs passed seven comparisons,
+two timeout recoveries and a 21-module self-build each. The driver,
+service, application and self-build transcripts were 166, 13, 562
+and 925 bytes. All eight QBox processes exited zero.
 
 Fixed-block returns (2026-12-12)
 

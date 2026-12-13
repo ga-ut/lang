@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x31314e4954554147; } # GAUTIN11
+fn magic() { return 0x32314e4954554147; } # GAUTIN12
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
@@ -33,7 +33,7 @@ fn valid_base(kind, arity) {
 }
 
 fn valid_origin(bank, bytes, kind, arity, argument) {
-  let ok = valid_base(kind, arity);
+  let ok = bitor(valid_base(kind, arity), lt(sub(kind, 0x300100), arity));
   if compiler.indexed(kind) {
     ok = bitand(valid_base(compiler.index_base(kind), arity), lt(compiler.index_slot(kind), arity));
   }
@@ -70,10 +70,13 @@ fn valid_value(bank, bytes, kind, arity, results, role) {
   let ok = 0;
   if compiler.pending(kind) { ok = lt(sub(kind, 0xc0000000), results); }
   else {
-    if eq(role, 2) { ok = valid_count(bank, bytes, kind, arity); }
+    if eq(role, 2) { ok = bitor(eq(kind, 0), valid_count(bank, bytes, kind, arity)); }
     else {
       ok = valid_origin(bank, bytes, kind, arity, role);
-      if role { ok = bitor(ok, bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity))); }
+      if role {
+        ok = bitor(ok, bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity)));
+        ok = bitor(ok, eq(kind, compiler.local_only()));
+      }
     }
   }
   return ok;
@@ -144,8 +147,12 @@ fn valid_accesses(bank, bytes, module) {
               let right = sub(record, 32);
               ok = bitand(eq(id, load32(right)), eq(load32(add(right, 8)), 0));
               ok = bitand(ok, eq(load64(add(right, 16)), add(shl(4, 32), kind)));
-              ok = bitand(ok, valid_value(bank, bytes, slot, arity, results, 1));
-              ok = bitand(ok, valid_value(bank, bytes, load32(add(right, 12)), arity, results, 1));
+              # An add or subtract may have a runtime displacement.
+              let other = load32(add(right, 12));
+              let left_unknown = bitand(eq(slot, 0), bitand(eq(kind, 16), compiler.pending(other)));
+              let right_unknown = bitand(eq(other, 0), bitand(lt(sub(kind, 16), 2), compiler.pending(slot)));
+              ok = bitand(ok, bitor(left_unknown, valid_value(bank, bytes, slot, arity, results, 1)));
+              ok = bitand(ok, bitor(right_unknown, valid_value(bank, bytes, other, arity, results, 1)));
               results = add(results, 1);
             }
           } else {

@@ -1,0 +1,136 @@
+# Expired addresses are only compiled. Only the valid children execute.
+request	gaut-os	tests/fixtures/fixed-memory-lifetime/read.gaut
+request	gaut-os	tests/fixtures/fixed-memory-lifetime/write.gaut
+request	test	tests/fixtures/fixed-memory-lifetime/valid.gaut
+
+# The owner has already returned when the reader receives the address.
+begin	gaut-os
+source	app
+line	fn main() { return relay.read(leaf.make()); }
+end-source
+source	relay
+line	fn read(p) { return leaf.read(add(p, 4)); }
+end-source
+source	leaf
+line	fn make() { memory block 8; store64(42, block); return block; }
+line	fn read(p) { return load32(p); }
+end-source
+emit
+
+# Both paths yield an expired address, even after an independent call.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory flag 1;
+line	  store8(1, flag);
+line	  let p = make();
+line	  if load8(flag) { p = make(); }
+line	  store32(42, add(p, 4));
+line	  return 0;
+line	}
+line	fn make() { memory block 8; return block; }
+end-source
+emit
+
+# One block has expired already. The other expires when choose returns.
+begin	gaut-os
+source	app
+line	fn main() { return load8(choose()); }
+line	fn choose() {
+line	  memory local 1;
+line	  store8(1, local);
+line	  let p = make();
+line	  if load8(local) { p = local; }
+line	  return p;
+line	}
+line	fn make() { memory block 1; store8(42, block); return block; }
+end-source
+emit
+
+# The displacement is unknown, but the owner has certainly returned.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory index 1;
+line	  store8(4, index);
+line	  return load32(add(make(), load8(index)));
+line	}
+line	fn make() { memory block 8; store64(42, block); return block; }
+end-source
+emit
+
+# The byte transfer fits the former extent, but the block is no longer live.
+begin	gaut-os
+source	app
+line	fn main() { return host.write(1, make(), 1); }
+line	fn make() { memory block 1; store8(42, block); return block; }
+end-source
+emit
+
+begin	gaut-os
+source	app
+line	fn main() { return send(make(), 1); }
+line	fn make() { memory block 1; store8(42, block); return block; }
+line	fn send(p, n) { return host.write(1, p, n); }
+end-source
+emit
+
+# A count loaded at runtime cannot make an expired buffer live again.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory count 1;
+line	  store8(1, count);
+line	  return host.write(1, make(), load8(count));
+line	}
+line	fn make() { memory block 1; store8(42, block); return block; }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-lifetime/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-lifetime/uart.gaut
+artifact	uart
+kernel	uart
+console	abcd
+expect	aBcD
+boot
+
+# Native diagnostics identify the access, even when the address is in bounds.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-lifetime/valid.gaut	-	valid.gaut
+stage	tests/fixtures/fixed-memory-lifetime/read.gaut	-	read.gaut
+stage	tests/fixtures/fixed-memory-lifetime/write.gaut	-	write.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	read.gaut:2:10: module app: fixed-block access after return\n
+compile	macos	read.gaut	app
+expect	read.gaut:2:10: module app: fixed-block access after return\n
+compile	linux	read.gaut	app
+expect	read.gaut:2:10: module app: fixed-block access after return\n
+compile	gaut-os	read.gaut	app
+expect	read.gaut:2:10: module app: fixed-block access after return\n
+compile	child	read.gaut	app
+expect	write.gaut:3:3: module app: fixed-block access after return\n
+compile	macos	write.gaut	app

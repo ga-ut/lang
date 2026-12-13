@@ -925,6 +925,51 @@ variation. The revised medians were within 0.13% of both C builds and
 0.44% to 0.81% below Rust on these inputs. This comparison does not
 establish a general execution speed advantage.
 
+## Fixed-block lifetimes
+
+The compiler now tracks the invocation that owns a returned block.
+The check adds no runtime instructions. On December 12, 2026, the
+macOS integer, hash and mixer executables built with `ec5fb09` and
+the revised compiler matched byte for byte. In a separate comparison
+across profiles, 377 successful builds retained identical output,
+985 previously accepted builds received an expired-access diagnostic
+and 16 builds were rejected by both compilers.
+
+| Retained artifact | Before, bytes | After, bytes |
+| --- | ---: | ---: |
+| macOS native compiler | 151985 | 151985 |
+| Linux native compiler | 126976 | 131072 |
+| Linux hosted compiler | 114688 | 118784 |
+| Gaut OS compiler | 139264 | 139264 |
+
+On an Apple M4 running macOS 27.2.1, both compilers built the same
+revised `gaut/native` sources. Each series alternated compiler order
+over 40 measured pairs per mode after warmup. Series 2 reversed the
+starting compiler and mode order. All 17 modules were reused on warm
+builds. The cache grew by 2560 bytes, from 682336 (`GAUTIN11`) to
+684896 (`GAUTIN12`). The table gives median child CPU time.
+
+| Series | Full CPU ms before → after | Change | Warm CPU ms before → after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.6025 → 16.6835 | +0.49% | 6.8585 → 6.8975 | +0.57% |
+| 2 | 17.8760 → 17.9205 | +0.25% | 7.8635 → 7.9500 | +1.10% |
+
+The [three native workloads](#three-native-workloads) ran in two
+balanced series of 40 rounds. Each program occupied every position
+eight times per series. The table gives median CPU milliseconds over
+80 runs per cell, including startup and I/O, for 1200 runs in total.
+
+| Workload | Gaut `ec5fb09` | Revised Gaut | C `-O2` | C `-O3` | Rust `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Integer | 69.2445 | 69.2505 | 69.3455 | 69.3940 | 69.5750 |
+| Hash | 31.3985 | 31.4110 | 31.3885 | 31.3800 | 31.5470 |
+| Mixer | 36.2995 | 36.3400 | 36.3415 | 36.3635 | 36.5875 |
+
+The revised medians were within 0.21% of both C builds. Even the
+byte-identical Gaut binaries differed by up to 0.11% across these
+measurements. These workloads do not establish a general speed
+advantage over C or Rust.
+
 ## Native comparison with optimized C
 
 On 2026-11-29 an Apple M4 running macOS 26.5.2 ran the native arm64 programs
