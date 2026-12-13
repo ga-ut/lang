@@ -12,6 +12,9 @@ or produce a standalone command.
 ```sh
 ./dist/gaut run tools/disk du gaut 10
 ./dist/gaut build tools/disk /tmp/gaut-disk macos
+/tmp/gaut-disk --stats summary "$HOME/Downloads"
+/tmp/gaut-disk --jobs 1 summary "$HOME/Downloads"
+/tmp/gaut-disk --jobs 4 find "$HOME/Downloads" .pdf 20 --json
 /tmp/gaut-disk summary "$HOME/Downloads"
 /tmp/gaut-disk du "$HOME/Downloads" 10
 /tmp/gaut-disk big "$HOME/Downloads" 5
@@ -31,8 +34,39 @@ then logical bytes descending, then path bytes ascending. Matching is
 case-sensitive and does not normalize Unicode. A search for `.pdf` will
 also match `draft.pdf.bak`. The root totals always cover the full scan.
 
-For example, `./dist/gaut run tools/disk/check tools/disk/check/sample`
-runs the native checks. To inspect the same fixture, run
+## CPU selection
+
+The default `--jobs auto` reads `hw.activecpu` and
+`hw.perflevel0.logicalcpu` on each invocation. The first value counts
+online logical CPUs, including busy CPUs. The second sets a budget based
+on the highest performance class. macOS chooses the actual cores. The
+budget is capped at the online count and 16. If the performance count is
+unavailable, the initial budget is four. If the online count is unknown,
+the scan stays serial.
+
+- Automatic mode splits the first directory with at least eight immediate
+  subdirectories. A narrow root can lead to a split deeper in the tree.
+  A flat directory runs in one process regardless of its file count.
+- `--jobs N` sets an upper limit of N workers (1–16), subject to the online count.
+  One forces serial traversal. Larger values allow a split from two
+  subdirectories onward. Place the option before the command or after
+  positional arguments, before any final `--json`.
+- `--stats` before the command prints the detected counts, job limit,
+  number of workers whose results were used, and serial retry flag to
+  standard error. The output on standard output retains the same format.
+  A worker count of one means the original process walked the tree.
+
+## Check the scanner
+
+```sh
+./dist/gaut run tools/disk/check tools/disk/check/sample tests/fixtures
+```
+
+The optional second directory must be stable, readable and contain at
+least two sibling directories. On a multicore machine the checks require
+actual parallel execution and compare all four modes with a serial pass.
+They also exercise budget selection and duplicate links across ranges.
+To inspect the small fixture, run
 `./dist/gaut run tools/disk find tools/disk/check/sample file 1 --json`.
 The result counts three files, one subdirectory and 14 logical bytes.
 Two names match and the limit selects one row.
@@ -64,7 +98,7 @@ Two names match and the limit selects one row.
 ## Implementation and limits
 
 The [Darwin adapter](darwin.gaut) obtains batches of directory attributes.
-The [single-threaded walker](scan.gaut) uses a 256 KiB buffer, one open
+Each [walker](scan.gaut) uses a 256 KiB buffer, one open
 descriptor per directory along the active path and a 32 MiB virtual
 workspace for frames and pending directory names. A 4 MiB table allocated
 on first use tracks up to 262,144 distinct multiply linked files. The
@@ -73,8 +107,24 @@ paths may occupy up to 16,383 bytes, subject to macOS path limits when
 opening DIR. Workspace exhaustion, size overflow and malformed record
 lengths terminate the scan.
 
+The [parallel scan](parallel.gaut) makes one split per invocation. It
+assigns consecutive ranges of sibling directories to child processes.
+Each child inherits an open directory descriptor and its own copy of
+the traversal state. Ranges differ by at most one directory, but their
+subtrees can differ greatly in size. Work does not move between children.
+
+Each child writes to a separate shared slot. The first MiB holds counters
+and ordered records for hard links and direct directory totals. For
+`big` and `find`, each worker also retains up to LIMIT ordinary files.
+The parent waits for every worker, merges ranges in traversal order,
+and resolves linked files before ranking them. This preserves the first
+path's allocation even when only a later name matches the search.
+If a slot fills, a child cannot read an entry, or worker startup or
+completion fails, the parent discards the slots and traverses the pending
+range serially. No partial worker totals enter that retry.
+
 The [project](gaut.project) selects the existing macOS profile. Gaut
 emits the arm64 Mach-O and its ad-hoc signature. The host loads it with
 dyld and libSystem. The command needs no Swift or Python installation.
 
-[Native checks](check/check.gaut) · [Measured comparison](../../docs/PERFORMANCE.md#gaut-disk-on-apple-silicon)
+[Native checks](check/check.gaut) · [Parallel measurements](../../docs/PERFORMANCE.md#parallel-gaut-disk)

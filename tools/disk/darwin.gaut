@@ -86,3 +86,42 @@ fn decode(record, bytes, item) {
   }
   return kind;
 }
+
+# The parent maps the result slots before forking. Ordinary mappings such
+# as the directory stack stay private to each process.
+fn shared(bytes) {
+  return sys.call(197, 0, bytes, 3, 0x1001, sub(0, 1), 0);
+}
+
+fn fork() {
+  memory args 48;
+  let pid = host.trap(2, args);
+  if eq(sys.error(pid), 0) {
+    if load64(add(args, 8)) { pid = 0; }
+  }
+  return pid;
+}
+
+fn completed(pid) {
+  memory status 8;
+  let child = sub(0, 4);
+  while eq(child, sub(0, 4)) { child = sys.call(7, pid, status, 0, 0, 0, 0); }
+  let ok = 0;
+  if eq(child, pid) { ok = eq(load32(status), 0); }
+  return ok;
+}
+
+# Darwin sysctlbyname accepts a counted name and a size_t result length.
+# A missing key is an unknown count, never a reason to oversubscribe.
+fn cpu_count(name) {
+  memory value 8;
+  memory size 8;
+  store64(4, size);
+  let rc = sys.call(274, name, sys.length(name), value, size, 0, 0);
+  let count = 0;
+  if bitand(eq(rc, 0), eq(load64(size), 4)) {
+    count = load32(value);
+    if lt(4096, count) { count = 0; }
+  }
+  return count;
+}

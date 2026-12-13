@@ -197,3 +197,17 @@ fn show(state, json) {
   }
   return 0;
 }
+
+fn stats(plan) {
+  drop emit(2, text.active_label());
+  drop sys.decimal(load64(plan));
+  drop emit(2, text.performance_label());
+  drop sys.decimal(load64(add(plan, 8)));
+  drop emit(2, text.limit_label());
+  drop sys.decimal(load64(add(plan, 16)));
+  drop emit(2, text.workers_label());
+  drop sys.decimal(load64(add(plan, 32)));
+  drop emit(2, text.replay_label());
+  drop sys.decimal(load64(add(plan, 40)));
+  return emit(2, text.nl());
+}

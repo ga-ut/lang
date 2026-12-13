@@ -19,7 +19,11 @@ Directory traversal, file-name search, hard-link accounting and ranked
 results fit this baseline. The Darwin adapter assembles packed 64-bit
 fields from aligned 32-bit reads. The scanner holds its own directory
 stack. Neither required a new primitive. The [first comparison](PERFORMANCE.md#gaut-disk-on-apple-silicon)
-measures one scan per process. Next, measure repeated queries on one
+measures one scan per process. [Parallel scans](PERFORMANCE.md#parallel-gaut-disk)
+now use existing platform effects to detect active CPUs, split a set of
+sibling directories and merge partial results in traversal order. The
+first version splits only once, so one large subtree can dominate.
+Next, measure repeated queries on one
 unchanged tree and check freshness after file changes before making a
 decision about indexing.
 

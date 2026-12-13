@@ -4,7 +4,7 @@ big	big
 find	find
 json	--json
 help	--help
-usage	gaut-disk  |  Apple Silicon\n\n  gaut-disk summary DIR [--json]\n  gaut-disk du DIR [LIMIT] [--json]\n  gaut-disk big DIR [LIMIT] [--json]\n  gaut-disk find DIR NAME [LIMIT] [--json]\n\n  du ranks immediate children by allocated space.\n  big ranks files at any depth. find matches a literal, case-sensitive basename substring.\n  LIMIT is 1 to 200 (default 20). Hidden files are included. Symlinks are skipped.\n
+usage	gaut-disk  |  Apple Silicon\n\n  Options before command: [--jobs auto|1..16] [--stats]\n  gaut-disk summary DIR [--json]\n  gaut-disk du DIR [LIMIT] [--json]\n  gaut-disk big DIR [LIMIT] [--json]\n  gaut-disk find DIR NAME [LIMIT] [--json]\n\n  du ranks immediate children by allocated space.\n  big ranks files at any depth. find matches a literal, case-sensitive basename substring.\n  LIMIT is 1 to 200 (default 20). Hidden files are included. Symlinks are skipped.\n
 prefix	gaut-disk: 	space
 warning	gaut-disk: cannot read directory or entry under 	space
 workspace	directory workspace exhausted
@@ -61,3 +61,13 @@ dedup	  |  Duplicate hard links 	space
 other	  |  Special files 	space
 mounts	  |  Other devices 	space
 partial	Incomplete scan. Read errors 	space
+active_key	hw.activecpu
+performance_key	hw.perflevel0.logicalcpu
+jobs	--jobs
+stats	--stats
+auto	auto
+active_label	gaut-disk: active_cpus=
+performance_label	  performance_cpus=
+limit_label	  job_limit=
+workers_label	  workers=
+replay_label	  serial_retry=

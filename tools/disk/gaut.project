@@ -2,6 +2,7 @@
 @text = strings.tsv
 app = main.gaut
 scan = scan.gaut
+parallel = parallel.gaut
 rank = rank.gaut
 report = report.gaut
 sys = ../../gaut/native/sys.gaut

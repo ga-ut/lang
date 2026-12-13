@@ -1,0 +1,187 @@
+# Split one batch of sibling directories into contiguous ranges. Each
+# child owns a result slot in a shared mapping. The parent reads results
+# only after every child has exited successfully.
+fn max_jobs() { return 16; }
+fn journal_end() { return 1048576; }
+fn journal_start(state) { return add(state, 144); }
+
+# Record multiply linked files in traversal order. A directory boundary
+# (inode zero) closes a du row. Only ranked entries need a retained path.
+# A full journal requests a serial replay before any results are committed.
+fn record(state, inode, logical, allocated, path) {
+  let entry = load64(add(state, 136));
+  let bytes = 0;
+  if path { bytes = add(sys.length(path), 1); }
+  let next = add(entry, bitand(add(39, bytes), 0xfffffffffffffff8));
+  if lt(add(state, journal_end()), next) { host.exit(75); }
+  store64(inode, entry);
+  store64(logical, add(entry, 8));
+  store64(allocated, add(entry, 16));
+  store64(sub(next, entry), add(entry, 24));
+  if path { drop sys.copy(add(entry, 32), path, bytes); }
+  store64(next, add(state, 136));
+  return 0;
+}
+
+# Only the parent's table knows the first occurrence of an inode. Replay
+# all links, including non-matches that own a later match's allocation.
+fn replay(state, slot) {
+  let at = journal_start(slot);
+  let end = load64(add(slot, 136));
+  let list = load64(add(state, 120));
+  let pending = 0;
+  while lt(at, end) {
+    let inode = load64(at);
+    let logical = load64(add(at, 8));
+    let allocated = load64(add(at, 16));
+    let bytes = load64(add(at, 24));
+    if inode {
+      if scan.duplicate(state, inode) {
+        drop scan.increment(add(state, 40), 1);
+        allocated = 0;
+      } else {
+        drop scan.increment(add(state, 24), allocated);
+        pending = add(pending, allocated);
+      }
+      if lt(32, bytes) { drop rank.offer(list, add(at, 32), 1, logical, allocated); }
+    } else {
+      drop rank.offer(list, add(at, 32), 2, logical, add(allocated, pending));
+      pending = 0;
+    }
+    at = add(at, bytes);
+  }
+  return 0;
+}
+
+# Top K of the union needs only the K best ordinary files in each range,
+# plus the linked files whose final sizes are decided above.
+fn merge(state, slot) {
+  let i = 0;
+  while lt(i, 80) {
+    drop scan.increment(add(state, i), load64(add(slot, i)));
+    i = add(i, 8);
+  }
+  drop replay(state, slot);
+  let list = load64(add(slot, 120));
+  if list {
+    i = 0;
+    while lt(i, load64(add(list, 8))) {
+      let row = load64(rank.row(list, i));
+      drop rank.offer(load64(add(state, 120)), add(row, 24), 1, load64(add(row, 8)), load64(row));
+      i = add(i, 1);
+    }
+  }
+  return 0;
+}
+
+# Copy just the scan options and device. Each zero-filled result has its
+# own counters, journal and optional ranked list. The child inherits the
+# same virtual addresses in the shared mapping.
+fn prepare(state, slot) {
+  store64(load64(add(state, 80)), add(slot, 80));
+  let mode = load64(add(state, 96));
+  store64(mode, add(slot, 96));
+  store64(load64(add(state, 104)), add(slot, 104));
+  store64(load64(add(state, 112)), add(slot, 112));
+  store64(journal_start(slot), add(slot, 136));
+  if lt(1, mode) {
+    let list = add(slot, journal_end());
+    store64(load64(load64(add(state, 120))), list);
+    store64(list, add(slot, 120));
+  }
+  return 0;
+}
+
+# The child changes only its own copy of the stack and path. Cut the
+# parent link so the walker stops when this range is exhausted.
+fn child(slot, frame, first, last, count, path, buffer, stack) {
+  store64(0, frame);
+  store64(first, add(frame, 24));
+  store64(last, add(frame, 32));
+  store64(count, add(frame, 56));
+  let current = frame;
+  while current {
+    current = scan.step(slot, current, path, buffer, stack);
+  }
+  host.exit(0);
+  return 0;
+}
+
+fn split(state, frame, path, buffer, stack, jobs) {
+  memory pids 128;
+  let stride = journal_end();
+  if lt(1, load64(add(state, 96))) {
+    stride = add(stride, rank.list_size(load64(load64(add(state, 120)))));
+  }
+  let bytes = mul(stride, jobs);
+  let slots = disk.shared(bytes);
+  let ok = eq(sys.error(slots), 0);
+  if ok {
+    let cursor = load64(add(frame, 24));
+    let count = load64(add(frame, 56));
+    let i = 0;
+    let remainder = 0;
+    while bitand(ok, lt(i, jobs)) {
+      let first = cursor;
+      let assigned = 0;
+      # Accumulate a fractional count so ranges differ by at most one.
+      remainder = add(remainder, count);
+      while eq(lt(remainder, jobs), 0) {
+        cursor = scan.next_name(cursor, load64(cursor));
+        assigned = add(assigned, 1);
+        remainder = sub(remainder, jobs);
+      }
+      let slot = add(slots, mul(i, stride));
+      drop prepare(state, slot);
+      let pid = disk.fork();
+      if eq(pid, 0) { drop child(slot, frame, first, cursor, assigned, path, buffer, stack); }
+      if sys.error(pid) { ok = 0; }
+      else {
+        store64(pid, add(pids, mul(i, 8)));
+        i = add(i, 1);
+      }
+    }
+    # Drain even after a failed fork or a child requesting a serial retry.
+    while i {
+      i = sub(i, 1);
+      if eq(disk.completed(load64(add(pids, mul(i, 8)))), 0) { ok = 0; }
+    }
+    if ok {
+      while lt(i, jobs) {
+        drop merge(state, add(slots, mul(i, stride)));
+        i = add(i, 1);
+      }
+      store64(cursor, add(frame, 24));
+      store64(0, add(frame, 56));
+    }
+    drop disk.release(slots, bytes);
+  }
+  return ok;
+}
+
+# Plan words: active CPUs, performance CPUs, limit, minimum fanout,
+# actual workers and serial replay flag. An explicit limit still respects
+# the online count. With no CPU information always stay serial.
+fn plan(out, active, performance, requested) {
+  let limit = requested;
+  let minimum = 2;
+  if eq(requested, 0) {
+    limit = performance;
+    if eq(limit, 0) { limit = 4; }
+    minimum = 8;
+  }
+  if lt(active, limit) { limit = active; }
+  if lt(max_jobs(), limit) { limit = max_jobs(); }
+  if eq(limit, 0) { limit = 1; }
+  store64(active, out);
+  store64(performance, add(out, 8));
+  store64(limit, add(out, 16));
+  store64(minimum, add(out, 24));
+  store64(1, add(out, 32));
+  store64(0, add(out, 40));
+  return 0;
+}
+
+fn detect(out, requested) {
+  return plan(out, disk.cpu_count(text.active_key()), disk.cpu_count(text.performance_key()), requested);
+}

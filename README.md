@@ -47,6 +47,7 @@ searches file names. It reads directory metadata and supports JSON output.
 ```text
 ./dist/gaut run tools/disk du gaut 10
 ./dist/gaut run tools/disk find gaut .gaut 5 --json
+./dist/gaut run tools/disk --stats summary tests
 ```
 
 ## Run the repository checks

@@ -28,33 +28,70 @@ fn parse_limit(value) {
   return number;
 }
 
+fn parse_jobs(value) {
+  let jobs = 0;
+  if eq(equal(value, text.auto()), 0) {
+    jobs = parse_limit(value);
+    if lt(parallel.max_jobs(), jobs) { drop usage(); }
+  }
+  return jobs;
+}
+
 fn main() {
-  memory state 136;
+  memory state 144;
+  memory plan 48;
   let argc = load64(host.startup());
   if eq(argc, 2) {
     if equal(sys.arg(1), text.help()) { drop report.emit(1, text.usage()); host.exit(0); }
   }
-  if lt(argc, 3) { drop usage(); }
-  let command = sys.arg(1);
+  let next = 1;
+  let stats = 0;
+  let jobs = 0;
+  let explicit = 0;
+  let flags = 1;
+  while bitand(flags, lt(next, argc)) {
+    let option = sys.arg(next);
+    if equal(option, text.stats()) {
+      if stats { drop usage(); }
+      stats = 1;
+      next = add(next, 1);
+    } else {
+      if equal(option, text.jobs()) {
+        if bitor(explicit, lt(argc, add(next, 2))) { drop usage(); }
+        jobs = parse_jobs(sys.arg(add(next, 1)));
+        explicit = 1;
+        next = add(next, 2);
+      } else { flags = 0; }
+    }
+  }
+  if lt(argc, add(next, 2)) { drop usage(); }
+  let command = sys.arg(next);
   let mode = 0;
   if equal(command, text.du()) { mode = 1; }
   if equal(command, text.big()) { mode = 2; }
   if equal(command, text.find()) { mode = 3; }
   if eq(mode, 0) { if eq(equal(command, text.summary()), 0) { drop usage(); } }
-  let root = sys.arg(2);
+  let root = sys.arg(add(next, 1));
   if eq(load8(root), 0) { drop usage(); }
-  let next = 3;
+  next = add(next, 2);
   let query = 0;
   if eq(mode, 3) {
-    if lt(argc, 4) { drop usage(); }
-    query = sys.arg(3);
+    if eq(argc, next) { drop usage(); }
+    query = sys.arg(next);
     if eq(load8(query), 0) { drop usage(); }
-    next = 4;
+    next = add(next, 1);
   }
   let json = 0;
   if lt(next, argc) {
     json = equal(sys.arg(sub(argc, 1)), text.json());
     argc = sub(argc, json);
+  }
+  if eq(lt(argc, add(next, 2)), 0) {
+    if equal(sys.arg(sub(argc, 2)), text.jobs()) {
+      if explicit { drop usage(); }
+      jobs = parse_jobs(sys.arg(sub(argc, 1)));
+      argc = sub(argc, 2);
+    }
   }
   let limit = 0;
   if mode {
@@ -62,7 +99,9 @@ fn main() {
     if lt(next, argc) { limit = parse_limit(sys.arg(next)); next = add(next, 1); }
   }
   if eq(eq(argc, next), 0) { drop usage(); }
-  let status = scan.run(state, root, mode, query, limit);
+  drop parallel.detect(plan, jobs);
+  let status = scan.run(state, root, mode, query, limit, plan);
+  if stats { drop report.stats(plan); }
   drop report.show(state, json);
   drop scan.finish(state);
   return status;

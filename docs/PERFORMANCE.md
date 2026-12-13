@@ -1,5 +1,58 @@
 # Gaut performance and capacity baseline
 
+## Parallel Gaut Disk
+
+On 2026-12-13 an Apple M4 running macOS 27.2.1 reported 10 active
+logical CPUs and 4 in the highest performance class. [Gaut Disk](../tools/disk/README.md)
+automatically used four child processes for the 20 top-level directories
+in the [60,000-file fixture](#gaut-disk-on-apple-silicon). Each child
+scanned five complete subtrees. The comparison includes a fresh run of
+the original single-process executable at `6d8f529`.
+
+| Elapsed time (ms) | Original | 1 worker | 2 workers | Auto (4) | 8 workers | 10 workers | Speedup over original |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Summary | 57.380 | 58.432 | 33.860 | 19.965 | 23.286 | 29.413 | 2.87× |
+| Name search | 61.109 | 61.552 | 36.131 | 22.266 | 25.422 | 29.735 | 2.74× |
+| Directory sizes | 59.404 | 60.078 | 34.854 | 21.089 | 24.594 | 29.741 | 2.82× |
+| Largest files | 60.786 | 60.490 | 35.376 | 21.507 | 24.756 | 31.203 | 2.83× |
+
+Values are median elapsed milliseconds from launch to exit. Numbered
+columns indicate worker limits. One runs serially in the caller. All
+Gaut runs used JSON and requested 20 rows for ranked output. The driver
+warmed each combination once, then rotated launch positions over 24
+rounds, reversing the order after each full rotation. It checked all
+576 timed Gaut outputs against the original byte for byte. The same
+Swift driver and scanner as below ran another 96 times for summary
+and search. Eight Swift threads took 32.089 ms and 47.735 ms respectively.
+The Swift driver retains every entry and reports match counts, while
+Gaut retains ranked candidates and returns the top paths.
+
+| Operation | Original CPU ms | Auto CPU ms | 8 workers CPU ms | 10 workers CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| Summary | 56.858 | 71.201 | 133.644 | 222.991 |
+| Name search | 60.467 | 76.108 | 133.318 | 205.243 |
+| Directory sizes | 58.807 | 72.204 | 135.897 | 211.497 |
+| Largest files | 60.040 | 73.637 | 143.737 | 232.734 |
+
+CPU is the median user plus system time reported by `wait4` after
+child collection. Automatic summary spent about 25% more CPU time
+than the original. All four operations finished fastest at four workers
+among the tested configurations. These warm, evenly sized subtrees
+do not predict results for a flat tree, uneven subtrees or cold storage.
+
+Separate runs sampled the sum of parent and child resident sizes.
+The median of seven sampled peaks for summary was 5.47 MiB in the
+original and 5.45 MiB in automatic mode. For name search it was 5.78
+and 6.66 MiB respectively. Sampling can miss short peaks and count
+shared pages more than once. These numbers give no evidence of a
+memory saving.
+
+For smaller inputs, 48 more rounds per configuration measured summary
+on the repository's `tests` tree (257 files) at 2.293 ms originally
+and 2.256 ms on automatic. A single 3,000-file group from the fixture
+took 3.364 and 2.345 ms respectively. A directory count alone cannot
+predict how much work is available.
+
 ## Gaut Disk on Apple Silicon
 
 On 2026-12-13, an Apple M4 running macOS 27.2.1 ran

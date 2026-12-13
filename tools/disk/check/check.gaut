@@ -1,11 +1,13 @@
-# Run from the repository root with tools/disk/check/sample as the argument.
+# Pass tools/disk/check/sample and optionally a stable, wide tree.
 fn require(ok, code) {
   if eq(ok, 0) { host.exit(code); }
   return 0;
 }
 
 fn check_scan(state, mode, query, limit, matches) {
-  let status = scan.run(state, sys.arg(1), mode, query, limit);
+  memory plan 48;
+  drop parallel.detect(plan, 0);
+  let status = scan.run(state, sys.arg(1), mode, query, limit, plan);
   drop require(eq(status, 0), 10);
   drop require(eq(load64(state), 3), 11);
   drop require(eq(load64(add(state, 8)), 1), 12);
@@ -14,9 +16,96 @@ fn check_scan(state, mode, query, limit, matches) {
   return load64(add(state, 120));
 }
 
+fn check_budget() {
+  memory plan 48;
+  drop parallel.plan(plan, 10, 4, 0);
+  drop require(eq(load64(add(plan, 16)), 4), 60);
+  drop require(eq(load64(add(plan, 24)), 8), 61);
+  drop parallel.plan(plan, 3, 4, 8);
+  drop require(eq(load64(add(plan, 16)), 3), 62);
+  drop parallel.plan(plan, 0, 4, 8);
+  drop require(eq(load64(add(plan, 16)), 1), 63);
+  drop parallel.plan(plan, 64, 64, 0);
+  drop require(eq(load64(add(plan, 16)), parallel.max_jobs()), 64);
+  return 0;
+}
+
+# The matching name in the second range cannot claim the first one's
+# allocation. Every multiply linked file participates, even a non-match.
+fn check_links() {
+  memory state 144;
+  memory slot 256;
+  memory list 16432;
+  let i = 0;
+  while lt(i, 144) { store64(0, add(state, i)); i = add(i, 8); }
+  store64(1, list);
+  store64(0, add(list, 8));
+  store64(list, add(state, 120));
+  store64(parallel.journal_start(slot), add(slot, 136));
+  drop parallel.record(slot, 42, 10, 4096, 0);
+  drop parallel.replay(state, slot);
+  store64(parallel.journal_start(slot), add(slot, 136));
+  drop parallel.record(slot, 42, 10, 4096, text.file());
+  drop parallel.replay(state, slot);
+  drop require(eq(load64(add(state, 24)), 4096), 65);
+  drop require(eq(load64(add(state, 40)), 1), 66);
+  drop require(eq(load64(add(list, 8)), 1), 67);
+  drop require(eq(load64(load64(rank.row(list, 0))), 0), 68);
+  drop disk.release(load64(add(state, 88)), 4194304);
+  return 0;
+}
+
+fn same(left, right, size) {
+  let pos = 0;
+  while lt(pos, size) {
+    drop require(eq(load8(add(left, pos)), load8(add(right, pos))), 70);
+    pos = add(pos, 1);
+  }
+  return 0;
+}
+
+fn compare(root, mode) {
+  memory plan 48;
+  memory serial 144;
+  memory split 144;
+  let query = 0;
+  if eq(mode, 3) { query = text.file(); }
+  drop parallel.detect(plan, 1);
+  drop require(eq(scan.run(serial, root, mode, query, 7, plan), 0), 71);
+  drop parallel.detect(plan, 4);
+  drop require(eq(scan.run(split, root, mode, query, 7, plan), 0), 72);
+  if lt(1, load64(add(plan, 16))) {
+    drop require(lt(1, load64(add(plan, 32))), 73);
+  }
+  drop same(serial, split, 80);
+  if mode {
+    let a = load64(add(serial, 120));
+    let b = load64(add(split, 120));
+    drop same(a, b, 16);
+    let count = load64(add(a, 8));
+    let i = 0;
+    while lt(i, count) {
+      let left = load64(rank.row(a, i));
+      let right = load64(rank.row(b, i));
+      drop same(left, right, add(25, sys.length(add(left, 24))));
+      i = add(i, 1);
+    }
+  }
+  drop scan.finish(serial);
+  drop scan.finish(split);
+  return 0;
+}
+
 fn main() {
-  memory state 136;
-  drop require(eq(load64(host.startup()), 2), 2);
+  memory state 144;
+  let argc = load64(host.startup());
+  drop require(bitor(eq(argc, 2), eq(argc, 3)), 2);
+  drop check_budget();
+  drop check_links();
+  if eq(argc, 3) {
+    let mode = 0;
+    while lt(mode, 4) { drop compare(sys.arg(2), mode); mode = add(mode, 1); }
+  }
   drop require(eq(check_scan(state, 0, 0, 0, 0), 0), 15);
   drop scan.finish(state);
 
