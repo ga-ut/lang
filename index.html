@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gaut 한국어 가이드</title>
+<meta name="description" content="64비트 word부터 고정 메모리까지, 실행 가능한 예제 네 개로 배우는 Gaut 시스템 프로그래밍 언어.">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #101421;
+  --body: #43506a;
+  --blue: #2054f6;
+  --line: #dce3ef;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  color: var(--ink);
+  scroll-behavior: smooth;
+  scroll-padding-top: 72px;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, figure, pre, fieldset { margin: 0 }
+body { word-break: keep-all; overflow-wrap: anywhere; line-height: 1.7 }
+a { color: inherit; text-decoration: none }
+a:hover, summary:hover { color: var(--blue) }
+a, label, summary { -webkit-tap-highlight-color: transparent; transition: color .18s, background-color .18s, transform .18s }
+:focus-visible, input:focus-visible + label { outline: 3px solid #709bff; outline-offset: 4px }
+.symbols, .sr, input[type=radio], .skip:not(:focus) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+.skip:focus { position: fixed; background: #fff; z-index: 8; top: 10px; left: 10px }
+.wrap { width: min(1120px, 86%); margin-inline: auto }
+header { position: sticky; z-index: 5; top: 0; background: rgba(255,255,255,.94); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line) }
+nav, .links, .github, .brand, .actions, .actions a, footer .wrap { display: flex; align-items: center }
+nav { height: 72px; gap: clamp(40px,6vw,96px) }
+.brand { font: 700 1.65rem/1 -apple-system,BlinkMacSystemFont,sans-serif; letter-spacing: -.038em; gap: 10px }
+.brand svg { width: 31px; height: 31px; fill: var(--blue) }
+.links, .github { font-size: .96rem; font-weight: 550; color: #354057; letter-spacing: -.025em }
+.links { gap: clamp(24px,3vw,48px) }
+nav a { padding-block: 10px }
+.github { margin-left: auto; gap: 9px; color: #161b29; letter-spacing: -.01em }
+.github svg { width: 21px; height: 21px }
+.hero { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(104deg, #fff 12%,#f9fbff 62%, #f0f5ff); border-bottom: 1px solid var(--line) }
+.hero::before { content: ''; position: absolute; inset: 0; z-index: -1; background-image: radial-gradient(#a7bfe7 .85px,transparent .95px); background-size: 20px 20px; mask-image: linear-gradient(90deg,transparent 15%,#0008 52%,#000a 100%) }
+.hero-inner { display: grid; grid-template-columns: 42% 58%; min-height: clamp(490px,42vw,590px); align-items: center }
+.intro { z-index: 1; padding: 54px 0 60px; animation: intro .55s ease-out }
+.version { font: 600 .87rem/1.3 var(--mono); color: var(--blue); letter-spacing: .065em; text-transform: uppercase; display: flex; gap: 11px; align-items: center }
+.version::before { content: ''; display: block; width: 26px; height: 2px; background: currentColor }
+h1 { font: 680 clamp(6.7rem,10.9vw,9.25rem)/1 -apple-system,BlinkMacSystemFont,sans-serif; letter-spacing: -.052em; margin: 15px 0 21px -.05em; color: #0c101c }
+.intro p { margin: 0; font-size: clamp(1.19rem,1.74vw,1.46rem); line-height: 1.55; font-weight: 500; letter-spacing: -.04em; color: #37415a }
+.actions { gap: 12px; margin-top: 34px }
+.actions a { justify-content: center; gap: 10px; background: white; border: 1px solid #ccd5e4; padding: 0 23px; min-height: 49px; border-radius: 9px; font-weight: 600; letter-spacing: -.025em }
+.actions svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7 }
+.actions .primary { background: var(--blue); color: #fff; border-color: var(--blue); box-shadow: 0 3px 6px #2855de20 }
+.actions a:hover { transform: translateY(-2px); border-color: var(--blue) }
+.actions .primary:hover { background: #123bce }
+figure { margin: 0 -8% 0 -2%; pointer-events: none }
+.word { width: 100%; height: auto; display: block }
+.cells { animation: lift .8s cubic-bezier(.17,.8,.2,1) }
+.middle { animation: lift .6s cubic-bezier(.17,.8,.2,1) }
+.annotation { animation: appear 1.2s ease }
+@keyframes lift { from { transform: translateY(42px); opacity: .35 } }
+@keyframes appear { 0%,50% { opacity: 0 } }
+@keyframes intro { from { opacity: 0; transform: translateY(10px) } }
+h2 { font-size: clamp(1.85rem,2.6vw,2.25rem); line-height: 1.3; letter-spacing: -.055em }
+h3 { font-size: 1.45rem; letter-spacing: -.045em; line-height: 1.45 }
+p { color: var(--body); letter-spacing: -.018em; margin: 14px 0 }
+.learn, .reference, .docs { padding-block: clamp(54px,5.5vw,82px) }
+fieldset { border: 0; min-width: 0; padding: 0; margin-top: 17px }
+label { display: inline-block; cursor: pointer; font-weight: 550; color: #58657b; margin-right: 28px; padding: 11px 0; letter-spacing: -.02em; border-bottom: 2px solid transparent }
+label:hover, :checked + label { color: var(--blue) }
+:checked + label { border-color: currentColor; font-weight: 650 }
+article { display: none; border-top: 1px solid var(--line); padding: 32px 0 36px; grid-template-columns: 39% 56%; justify-content: space-between; align-items: start }
+#first:checked ~ .first, #branch:checked ~ .branch, #loop:checked ~ .loop, #memory:checked ~ .memory { display: grid; animation: intro .24s ease-out }
+.lesson { padding: 8px 0 }
+.lesson p, .lead p { font-size: 1.055rem; line-height: 1.85 }
+code, pre, .file, output, small, td:first-child, td:nth-child(2), th { font-family: var(--mono) }
+:not(pre)>code { font-size: .9em; padding: .13em .28em; border-radius: 4px; background: #edf2fd; color: #1943b5; letter-spacing: 0 }
+pre { overflow-x: auto; padding: 21px 26px; line-height: 1.65; font-size: .98rem; tab-size: 2; text-align: left }
+.editor { border-radius: 14px; background: #111928; color: #f6f8ff; min-width: 0; overflow: hidden }
+.editor pre { min-height: 141px }
+.file, .result { display: flex; align-items: center; padding: 13px 26px; gap: 12px; font-size: .9rem; color: #c5d2e7 }
+.file { border-bottom: 1px solid #2c3547 }
+.file::before { content: '</>'; color: #79a4ff; font-weight: 600 }
+.result { border-top: 1px solid #2c3547; font-weight: 500 }
+output { color: #95e5cd; font-size: 1.06rem }
+.editor b { color: #c5a7ff; font-weight: 500 }
+.editor span { color: #8bcaff }
+.editor i { color: #ffc18e; font-style: normal }
+summary { display: flex; justify-content: space-between; align-items: center; gap: 18px; cursor: pointer; font-weight: 550; list-style: none; padding: 17px 0 }
+summary::-webkit-details-marker { display: none }
+summary::after { content: ''; width: 14px; height: 14px; flex: none; background: linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat, linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat }
+details[open] > summary { color: var(--blue) }
+details[open] > summary::after { background-size: 100% 1.5px, 0 0 }
+.hint { color: var(--body) }
+.hint summary { color: var(--blue); justify-content: flex-start; gap: 9px; padding: 5px 0; margin-bottom: 7px }
+.hint summary::after { width: 12px; height: 12px }
+.run { border-top: 1px solid #cdd7e9 }
+.run, .chapters details { border-bottom: 1px solid #cdd7e9 }
+.run a { text-decoration: underline; color: var(--blue) }
+.run h4 { margin: 20px 0 6px }
+.run pre, .prose pre { background: #eff3fb; border-radius: 8px }
+.docs { background: #f7f9fd; border-block: 1px solid var(--line) }
+.docs-layout { display: grid; grid-template-columns: 30% 63%; justify-content: space-between; align-items: start }
+.lead { position: sticky; top: 110px }
+.lead .version { margin-top: 26px }
+.chapters { min-width: 0; word-break: normal; color: #1f2a43 }
+.chapters details:first-of-type { margin-top: 25px; border-top: 1px solid #cdd7e9 }
+.prose { white-space: pre-line; padding-bottom: 20px; color: #36415b }
+.prose pre { white-space: pre; font-size: .91rem; background: #eaf0fc }
+.prose h4 { margin: 0 }
+.reference h3 { margin: 42px 0 14px }
+small { display: inline-block; font-size: .81rem; color: #526484; letter-spacing: 0; font-weight: 500; margin-left: 10px }
+.table { overflow-x: auto; word-break: normal }
+table { border-collapse: collapse; text-align: left; width: 100%; font-size: .96rem; min-width: 740px }
+th, td { padding: 10px 16px; border-bottom: 1px solid var(--line) }
+th { font-size: .89rem; background: #f3f6fc; font-weight: 500; color: #44516e }
+td:nth-child(2) { color: #1645ce; white-space: nowrap }
+td:first-child { color: #5c6680 }
+footer { border-top: 1px solid var(--line) }
+footer .wrap { gap: 25px; padding: 35px 0; color: var(--body); font-size: .93rem }
+footer .brand { font-size: 1.25rem; gap: 6px; color: var(--ink) }
+footer svg { max-height: 22px }
+footer a:last-child { margin-left: auto }
+@media(max-width: 920px) {
+  .wrap { width: 90% }
+  .hero-inner { grid-template-columns: 45% 55%; min-height: 430px }
+  .intro p { font-size: 1.085rem }
+  .actions a { padding: 0 17px }
+  figure { margin-inline: -7% -11% }
+  article { grid-template-columns: 42% 54% }
+  pre { padding: 18px; font-size: .89rem }
+  .docs-layout { grid-template-columns: 32% 61% }
+}
+@media(max-width: 730px) {
+  :root { scroll-padding-top: 60px }
+  .wrap { width: 88% }
+  nav { height: 60px; gap: 0; justify-content: space-between }
+  .brand { font-size: 1.3rem; gap: 6px }
+  .brand svg { width: 24px; height: 24px }
+  .github { margin: 0 }
+  .github span { display: none }
+  .links { font-size: .875rem; gap: clamp(12px,4.3vw,30px) }
+  .hero-inner { display: flex; flex-direction: column; align-items: center }
+  .hero::before { mask-image: linear-gradient(180deg,transparent 10%,#000a 100%) }
+  .intro { text-align: center; padding: 44px 0 0 }
+  h1 { font-size: clamp(5rem,22vw,6rem); margin: 12px 0 }
+  .intro p { font-size: 1.065rem }
+  .intro .version, .actions { justify-content: center }
+  .version { font-size: .8rem }
+  .intro .version::after { content: ''; width: 26px; height: 2px; background: currentColor }
+  .actions { margin-top: 23px; gap: 10px }
+  .actions a { min-height: 45px; padding: 0 16px; gap: 8px; font-size: .95rem }
+  figure { width: min(111%,440px); margin: 6px 0 14px }
+  .annotation { font-size: 20px }
+  .learn, .reference, .docs { padding-block: 42px }
+  h2 { font-size: 1.7rem }
+  h3 { font-size: 1.27rem }
+  label { font-size: .93rem; margin-right: clamp(12px,4vw,28px) }
+  label:last-of-type { margin: 0 }
+  article { grid-template-columns: minmax(0,1fr); gap: 20px; padding: 24px 0 }
+  .editor { grid-row: 1 }
+  .editor pre { min-height: 118px }
+  .file,.result { padding: 10px 18px }
+  .lesson { padding: 0 }
+  .lesson p,.lead p { font-size: 1rem }
+  .docs-layout { display: block }
+  .lead { position: static; margin-bottom: 20px }
+  .lead .version { margin-top: 16px }
+  footer .wrap { flex-wrap: wrap; gap: 12px }
+  footer span { order: 3; width: 100% }
+}
+@media(max-width: 380px) {
+  .wrap { width: 92% }
+  label { margin-right: 10px; font-size: .875rem }
+  .links { gap: 10px }
+  .brand { gap: 4px; font-size: 1.2rem }
+  .brand svg { width: 21px }
+}
+@media(prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto }
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
+
+</style>
+</head>
+<body id="top">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="logo" viewBox="0 0 36 36">
+      <path d="M18 1 35 10 18 19 1 10Z M1 14 18 23 35 14 35 20 18 29 1 20Z M1 24 18 33 35 24 35 27 18 36 1 27Z"/>
+    </symbol>
+    <symbol id="book" viewBox="0 0 24 24">
+      <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+    </symbol>
+    <symbol id="file" viewBox="0 0 24 24">
+      <path d="M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6m-6 4h6"/>
+    </symbol>
+    <symbol id="repo" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.8-.26.8-.56l-.02-2.17c-3.23.7-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.17.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.38.97.1-.75.41-1.26.74-1.55-2.58-.3-5.29-1.29-5.29-5.74 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.11-3.08 0 0 .98-.31 3.2 1.2a11 11 0 0 1 5.8 0c2.22-1.51 3.2-1.2 3.2-1.2.63 1.6.23 2.78.11 3.08.75.82 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16l-.01 3.16c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/>
+    </symbol>
+  </defs>
+</svg>
+<a class="skip" href="#learn">예제로 건너뛰기</a>
+<header>
+  <nav class="wrap" aria-label="주요 메뉴">
+    <a href="#top" class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Gaut</a>
+    <div class="links">
+      <a href="#learn">예제</a><a href="#spec">언어 명세</a><a href="#reference">연산 목록</a>
+    </div>
+    <a class="github" href="https://github.com/ga-ut/lang" aria-label="Gaut GitHub 저장소"><svg aria-hidden="true"><use href="#repo"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main>
+  <section class="hero" aria-labelledby="name">
+    <div class="wrap hero-inner">
+      <div class="intro">
+        <div class="version">draft 0.5</div>
+        <h1 id="name">Gaut</h1>
+        <p>64비트 값 하나로 메모리를 직접 다루는<br>시스템 프로그래밍 언어</p>
+        <div class="actions">
+          <a href="#learn" class="primary"><svg aria-hidden="true"><use href="#book"/></svg>시작하기</a>
+          <a href="#spec"><svg aria-hidden="true"><use href="#file"/></svg>언어 명세</a>
+        </div>
+      </div>
+      <figure>
+        <svg class="word" role="img" aria-labelledby="word-title word-desc" viewBox="0 0 660 475" xmlns="http://www.w3.org/2000/svg">
+          <title id="word-title">64비트 word에 담긴 42</title>
+          <desc id="word-desc">파란 칸은 1이고 흰 칸은 0입니다. 32, 8, 2 자리가 켜져 있어 합이 42입니다.</desc>
+          <defs>
+            <linearGradient id="plate" x2=".95" y2=".5">
+              <stop stop-color="#abcaff"/><stop offset=".45" stop-color="#558aff"/><stop offset="1" stop-color="#235aff"/>
+            </linearGradient>
+            <linearGradient id="side">
+              <stop stop-color="#2154ee"/><stop offset=".5" stop-color="#1037cd"/><stop offset=".5" stop-color="#0528a6"/><stop offset="1" stop-color="#164eff"/>
+            </linearGradient>
+            <linearGradient id="glass" x2=".9" y2=".5">
+              <stop stop-color="#f5fbff" stop-opacity=".86"/><stop offset="1" stop-color="#a2c5ff" stop-opacity=".75"/>
+            </linearGradient>
+            <linearGradient id="tile" x2=".7" y2=".9">
+              <stop stop-color="#fff"/><stop offset="1" stop-color="#ebf2ff"/>
+            </linearGradient>
+            <linearGradient id="live" x2=".8" y2="1">
+              <stop stop-color="#508dff"/><stop offset="1" stop-color="#1248fe"/>
+            </linearGradient>
+            <filter id="shadow" x="-40%" y="-50%" width="180%" height="220%">
+              <feGaussianBlur stdDeviation="15"/>
+            </filter>
+            <path id="plane" d="m330 48 232 120-232 120L98 168Z"/>
+            <g id="cell" stroke-linejoin="round" stroke-width="1.15">
+              <path fill="#bfd2f6" stroke="#97b4ed" d="m-27.6 0 27.6 14.3V24L-27.6 9.7Z"/>
+              <path fill="#9bb8ef" stroke="#85a7e8" d="M0 14.3 27.6 0v9.7L0 24Z"/>
+              <path fill="url(#tile)" stroke="#b3caf3" d="M0-14.3 27.6 0 0 14.3-27.6 0Z"/>
+            </g>
+            <g id="set" stroke-linejoin="round" stroke-width="1.2">
+              <path fill="#154bef" stroke="#1641df" d="m-27.6-18 27.6 14.3V24L-27.6 9.7Z"/>
+              <path fill="#0c2dbb" stroke="#0d38e2" d="M0-3.7 27.6-18V9.7L0 24Z"/>
+              <path fill="url(#live)" stroke="#326dff" d="M0-32.3 27.6-18 0-3.7-27.6-18Z"/>
+            </g>
+            <path id="lane" d="m0 0 232 120" stroke="#477bff" stroke-width="1"/>
+            <g id="grid">
+              <use href="#lane" x="301" y="63"/><use href="#lane" x="272" y="78"/>
+              <use href="#lane" x="243" y="93"/><use href="#lane" x="214" y="108"/>
+              <use href="#lane" x="185" y="123"/><use href="#lane" x="156" y="138"/>
+              <use href="#lane" x="127" y="153"/>
+            </g>
+            <g id="ticks" stroke="white" stroke-width="2">
+              <path d="M0 0v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8"/>
+            </g>
+          </defs>
+          <g stroke="#82a6ef" stroke-dasharray="4 6" fill="none">
+            <path d="M98 130V335m464-205V335M330 19V444M37 136l571 295M623 136 52 431"/>
+          </g>
+          <use href="#plane" y="143" filter="url(#shadow)" fill="#4c79d8" opacity=".24"/>
+          <g transform="translate(0 118)">
+            <path fill="url(#side)" d="m98 168 232 120 232-120v20L330 308 98 188Z"/>
+            <use href="#plane" fill="url(#plate)" stroke="#2056fb" stroke-width="2"/>
+            <use href="#plane" fill="none" stroke="#bbd7ff" stroke-width="1.6" transform="translate(33 16.8) scale(.9)"/>
+            <use href="#ticks" x="126" y="188"/><use href="#ticks" x="197" y="225"/>
+
+            <path d="m364 279 65-34m15-7 20-10" stroke="#bbe2ff" stroke-width="2.6"/>
+          </g>
+          <g class="middle">
+            <g transform="translate(0 65)">
+              <path fill="#6194ff" opacity=".6" d="m98 168 232 120 232-120v7L330 295 98 175Z"/>
+              <use href="#plane" fill="url(#glass)" stroke="#6093ff" stroke-width="1.7"/>
+              <use href="#grid" opacity=".72"/><use href="#grid" transform="translate(660 0) scale(-1 1)" opacity=".72"/>
+            </g>
+          </g>
+          <g class="cells">
+            <use href="#plane" y="10" fill="#98b5ee"/>
+            <use href="#cell" x="330" y="63"/>
+<use href="#cell" x="359" y="78"/>
+<use href="#cell" x="301" y="78"/>
+<use href="#cell" x="388" y="93"/>
+<use href="#cell" x="330" y="93"/>
+<use href="#cell" x="272" y="93"/>
+<use href="#cell" x="417" y="108"/>
+<use href="#cell" x="359" y="108"/>
+<use href="#cell" x="301" y="108"/>
+<use href="#cell" x="243" y="108"/>
+<use href="#cell" x="446" y="123"/>
+<use href="#cell" x="388" y="123"/>
+<use href="#cell" x="330" y="123"/>
+<use href="#cell" x="272" y="123"/>
+<use href="#cell" x="214" y="123"/>
+<use href="#cell" x="475" y="138"/>
+<use href="#cell" x="417" y="138"/>
+<use href="#cell" x="359" y="138"/>
+<use href="#cell" x="301" y="138"/>
+<use href="#cell" x="243" y="138"/>
+<use href="#cell" x="185" y="138"/>
+<use href="#cell" x="504" y="153"/>
+<use href="#cell" x="446" y="153"/>
+<use href="#cell" x="388" y="153"/>
+<use href="#cell" x="330" y="153"/>
+<use href="#cell" x="272" y="153"/>
+<use href="#cell" x="214" y="153"/>
+<use href="#cell" x="156" y="153"/>
+<use href="#cell" x="533" y="168"/>
+<use href="#cell" x="475" y="168"/>
+<use href="#cell" x="417" y="168"/>
+<use href="#cell" x="359" y="168"/>
+<use href="#cell" x="301" y="168"/>
+<use href="#cell" x="243" y="168"/>
+<use href="#cell" x="185" y="168"/>
+<use href="#cell" x="127" y="168"/>
+<use href="#cell" x="504" y="183"/>
+<use href="#cell" x="446" y="183"/>
+<use href="#cell" x="388" y="183"/>
+<use href="#cell" x="330" y="183"/>
+<use href="#cell" x="272" y="183"/>
+<use href="#cell" x="214" y="183"/>
+<use href="#cell" x="156" y="183"/>
+<use href="#cell" x="475" y="198"/>
+<use href="#cell" x="417" y="198"/>
+<use href="#cell" x="359" y="198"/>
+<use href="#cell" x="301" y="198"/>
+<use href="#cell" x="243" y="198"/>
+<use href="#set" x="185" y="198"/>
+<use href="#cell" x="446" y="213"/>
+<use href="#cell" x="388" y="213"/>
+<use href="#cell" x="330" y="213"/>
+<use href="#cell" x="272" y="213"/>
+<use href="#cell" x="214" y="213"/>
+<use href="#cell" x="417" y="228"/>
+<use href="#cell" x="359" y="228"/>
+<use href="#cell" x="301" y="228"/>
+<use href="#set" x="243" y="228"/>
+<use href="#cell" x="388" y="243"/>
+<use href="#cell" x="330" y="243"/>
+<use href="#cell" x="272" y="243"/>
+<use href="#cell" x="359" y="258"/>
+<use href="#set" x="301" y="258"/>
+<use href="#cell" x="330" y="273"/>
+
+          </g>
+          <g class="annotation" font-family="ui-monospace,monospace" font-size="16" font-weight="500">
+            <path d="M302 244 536 123h74" fill="none" stroke="#174fff" stroke-width="1.2"/>
+            <circle cx="302" cy="244" r="4" stroke="white" stroke-width="1.5" fill="#1c56ff"/>
+            <text x="611" y="112" text-anchor="end" fill="#1045e5">42 = 0x2a</text>
+            <path d="M93 349v16l232 120" transform="translate(0 -29)" fill="none" stroke="#7392c7" stroke-dasharray="3 5"/>
+            <text x="79" y="361" fill="#455d88" transform="rotate(27.35 79 361)">64 bits</text>
+          </g>
+        </svg>
+      </figure>
+    </div>
+  </section>
+  <section class="wrap learn" id="learn" aria-labelledby="learn-head">
+    <h2 id="learn-head">예제로 배우기</h2>
+    <fieldset>
+      <legend class="sr">예제 선택</legend>
+      <input type="radio" id="first" name="example" checked><label for="first">첫 프로그램</label>
+      <input type="radio" id="branch" name="example"><label for="branch">조건문</label>
+      <input type="radio" id="loop" name="example"><label for="loop">반복문</label>
+      <input type="radio" id="memory" name="example"><label for="memory">메모리</label>
+      <article class="first">
+        <div class="lesson">
+          <h3>두 수를 더해 42 반환하기</h3>
+          <p>프로그램은 <code>main()</code>에서 시작합니다. <code>add(40, 2)</code>가 두 수를 더하고, <code>return</code>이 결과를 돌려줍니다.</p>
+          <p>위 그림에서 파란 칸 세 개는 각각 32, 8, 2를 나타냅니다. 합은 42이고, 16진수로 쓰면 <code>0x2a</code>입니다.</p>
+          <p>두 번째 인수를 <code>3</code>으로 바꾸면 어떤 값이 나올까요?</p>
+          <details class="hint"><summary>정답 확인</summary>40과 3을 더한 값은 <strong>43</strong>입니다. 터미널에서는 종료 코드로 확인할 수 있습니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">return42.gaut</div>
+          <pre><code><b>fn</b> <span>main</span>() {
+  <b>return</b> <span>add</span>(<i>40</i>, <i>2</i>);
+}
+</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+      <article class="branch">
+        <div class="lesson">
+          <h3>조건에 따라 값 정하기</h3>
+          <p><code>eq(1, 1)</code>은 두 값이 같으므로 <code>1</code>을 돌려줍니다. <code>if</code>는 조건이 0이 아닐 때 첫 블록을 실행합니다.</p>
+          <p>조건을 <code>eq(1, 2)</code>로 바꾸면 어디로 갈까요?</p>
+          <details class="hint"><summary>정답 확인</summary>비교 결과가 0이므로 <code>else</code>가 실행됩니다. 최종 반환값은 <strong>1</strong>입니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">branch.gaut</div>
+          <pre><code><b>fn</b> <span>main</span>() {
+  <b>let</b> result = <i>0</i>;
+
+  <b>if</b> <span>eq</span>(<i>1</i>, <i>1</i>) {
+    result = <i>42</i>;
+  } <b>else</b> {
+    result = <i>1</i>;
+  }
+
+  <b>return</b> result;
+}
+</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+      <article class="loop">
+        <div class="lesson">
+          <h3>1부터 10까지 더하기</h3>
+          <p><code>sum(10)</code>은 <code>i</code>가 11보다 작은 동안 <code>total</code>에 현재 수를 더합니다. 매번 <code>i</code>도 1씩 늘어납니다.</p>
+          <p>조건을 <code>lt(i, limit)</code>으로 바꾸면 마지막에 더하는 수는 무엇일까요?</p>
+          <details class="hint"><summary>정답 확인</summary>10보다 작은 마지막 수는 9입니다. 1부터 9까지의 합은 <strong>45</strong>입니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">loop.gaut</div>
+          <pre><code><b>fn</b> <span>sum</span>(limit) {
+  <b>let</b> total = <i>0</i>;
+  <b>let</b> i = <i>1</i>;
+
+  <b>while</b> <span>lt</span>(i, <span>add</span>(limit, <i>1</i>)) {
+    total = <span>add</span>(total, i);
+    i = <span>add</span>(i, <i>1</i>);
+  }
+
+  <b>return</b> total;
+}
+
+<b>fn</b> <span>main</span>() {
+  <b>return</b> <span>sum</span>(<i>10</i>);
+}
+</code></pre>
+          <div class="result">반환값 <output>55</output></div>
+        </div>
+      </article>
+      <article class="memory">
+        <div class="lesson">
+          <h3>메모리에 한 바이트 쓰기</h3>
+          <p><code>memory bytes 16;</code>은 16바이트 공간을 확보합니다. <code>bytes</code>는 그 시작 주소입니다. <code>store8</code>으로 쓴 42를 같은 주소에서 <code>load8</code>로 읽습니다.</p>
+          <p>쓰기 전에 이 공간을 읽어도 될까요?</p>
+          <details class="hint"><summary>정답 확인</summary>처음에는 값이 정해져 있지 않아 읽으면 안 됩니다. 함수가 끝나면 이 공간의 주소도 더 이상 유효하지 않습니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">memory.gaut</div>
+          <pre><code><b>fn</b> <span>main</span>() {
+  <b>memory</b> bytes <i>16</i>;
+  <span>store8</span>(<i>42</i>, bytes);
+  <b>return</b> <span>load8</span>(bytes);
+}
+</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+    </fieldset>
+    <details class="run">
+      <summary>내 컴퓨터에서 실행하기</summary>
+      <p><a href="https://github.com/ga-ut/lang">저장소</a>를 내려받고 루트 폴더로 이동하세요. 다른 예제는 마지막 파일 이름만 바꾸면 됩니다.</p>
+      <h4>macOS · Apple Silicon</h4>
+      <pre><code>./dist/gaut run gaut/examples/return42.gaut
+echo $?</code></pre>
+      <h4>Linux · AArch64</h4>
+      <pre><code>./dist/gaut-linux run gaut/examples/return42.gaut
+echo $?</code></pre>
+      <p>이 예제는 화면에 글자를 출력하지 않습니다. 두 번째 명령이 직전 프로그램의 종료 코드 <code>42</code>를 보여 줍니다.</p>
+    </details>
+  </section>
+  <section id="spec" class="docs">
+    <div class="wrap docs-layout">
+      <div class="lead">
+        <h2>언어 명세</h2>
+        <p>이 가이드를 만들 때 사용한 <code>GAUT-SPEC.md</code>의 영어 원문입니다. 공개 저장소와 일부 내용이 다를 수 있습니다.</p>
+        <div class="version">draft 0.5</div>
+      </div>
+      <div class="chapters" lang="en">Gaut is the one semantic layer shared by the compiler, future kernel, and later frontends. It is deliberately small, unsafe, and direct.
+
+<details id="s1"><summary>1. One behavior, one primitive</summary><div class="prose">
+Each observable raw behavior has exactly one primitive ID, one spelling, one semantic definition, and one lowering function per target.
+
+- No aliases or overloads.
+- No hidden macro expansion or compiler-known library helpers.
+- No alternative fast path outside the same primitive lowering.
+- Derived behavior is ordinary Gaut source.
+- A build profile may supply ordinary Gaut source modules that adapt the   selected machine boundary.
+
+</div></details>
+<details id="s2"><summary>2. Not built yet</summary><div class="prose">
+- signed integers
+- source-level type declarations
+- separate boolean, byte, pointer, slice, array, structure, enum, or string   value types
+- ownership, garbage collection, exceptions, or hidden bounds checks
+- infix precedence, implicit conversions, generics, macros, optimizers, or   multiple calling conventions
+
+A feature is added only after a compiler or OS program demonstrates that the existing primitives cannot express a required behavior clearly and correctly.
+
+</div></details>
+<details id="s3"><summary>3. Readability is a semantic requirement</summary><div class="prose">
+The maintained compiler and OS source must expose names and tree structure. A reader must not have to simulate the data stack or decode numbered slots to understand an assignment or call.
+
+Gaut uses explicitly terminated statements, braced blocks, and call-shaped expressions. Whitespace, including line breaks, never changes program meaning. There is no infix expression parser, operator precedence, indentation semantics, shorthand, or implicit call syntax.
+
+<pre><code>fn sum(limit) {
+  let total = 0;
+  let i = 1;
+
+  while lt(i, limit) {
+    total = add(total, i);
+    i = add(i, 1);
+  }
+
+  return total;
+}
+</code></pre>
+Names replace numbered storage and every operation's arguments are visible at its use site.
+
+</div></details>
+<details id="s4"><summary>4. Lexical format</summary><div class="prose">
+Source is ASCII. Other input bytes are rejected. Space, tab, LF, and CR are equivalent whitespace and separate tokens. A <code>#</code> begins a comment through LF or end of file.
+
+- A decimal literal is one or more digits from <code>0</code> through <code>9</code>.
+- A hexadecimal literal starts with lowercase <code>0x</code> and contains one or more   lowercase digits from <code>0</code> through <code>9</code> or <code>a</code> through <code>f</code>.
+- A name starts with an ASCII letter or underscore and continues with ASCII   letters, digits, underscore, or dot.
+- Punctuation is limited to <code>(</code>, <code>)</code>, <code>{</code>, <code>}</code>, <code>,</code>, <code>;</code>, and <code>=</code>.
+
+Whitespace is ignored outside tokens; indentation and line breaks have no meaning. Decimal and hexadecimal literals produce the same <code>word</code>; the notation does not select a type. A value above the maximum 64-bit unsigned word or any malformed literal is rejected rather than truncated. Uppercase <code>0X</code> and <code>A-F</code> are not alternative spellings. There are no strings or escapes.
+
+</div></details>
+<details id="s5"><summary>5. The only runtime type</summary><div class="prose">
+<pre><code>word = unsigned 64-bit value
+</code></pre>
+Every parameter, local, return value, address, comparison result, and loaded value is one <code>word</code>. Source contains no type annotations because there is no second value type to select.
+
+- Arithmetic wraps modulo 2^64.
+- Comparisons return exactly zero or one.
+- Zero is false; every nonzero word is true.
+- Addresses are words interpreted as byte addresses by memory primitives.
+- Address validity and alignment are programmer obligations.
+- Allocation and conversion never happen implicitly.
+
+The compiler still distinguishes name categories at compile time. A value name, fixed-memory name, function name, primitive name, and effect name cannot be redeclared or used in a position that requires another category. This is name and arity validation, not a source-visible type system.
+
+Gaut is intentionally unsafe. A new type is proposed only with a concrete compiler or kernel failure that it prevents.
+
+</div></details>
+<details id="s6"><summary>6. Canonical grammar and small-parser boundary</summary><div class="prose">
+The grammar below is the entire maintained source surface for draft 0.5.
+
+<pre><code>program    := function+
+function   := "fn" name "(" parameters? ")" function-body
+parameters := name ("," name)*
+function-body := "{" statement* "return" expression ";" "}"
+block      := "{" statement* "}"
+
+statement  := "let" name "=" expression ";"
+            | name "=" expression ";"
+            | "memory" name literal ";"
+            | "drop" expression ";"
+            | call ";"
+            | "if" expression block ("else" block)?
+            | "while" expression block
+
+expression := literal
+            | name
+            | call
+call       := name "(" arguments? ")"
+arguments  := expression ("," expression)*
+</code></pre>
+The lexer has ten token kinds: name, unsigned literal, left/right parenthesis, left/right brace, comma, equals, semicolon, and end-of-file. Keywords are ordinary names interpreted by statement position. Expression parsing needs one token of lookahead and three cases: literal, name, or call. There is no Pratt parser, precedence table, newline state, or backtracking.
+
+<code>let</code> introduces one initialized local. Plain assignment changes an existing local. Parameters and locals share one namespace; shadowing, redeclaration, and assignment before declaration are errors.
+
+Every function ends with exactly one <code>return</code> and returns one word. <code>return</code> is not a general statement and therefore cannot occur inside <code>if</code>, <code>while</code>, or another nested block. Early return, void functions, and recursion are outside draft 0.5. Calls may name functions declared later in the same build request. Every call must resolve after all source units are parsed and must match parameter count. A direct or indirect call cycle is rejected.
+
+Arguments evaluate left to right exactly once. A call whose inventory entry has zero outputs is legal only as a <code>call ";"</code> statement and cannot appear inside an expression. A call with one output must be consumed by an expression, assignment, return, condition, or explicit <code>drop</code>; it is an error to use it as a bare statement.
+
+<h4>6.1 Named source units</h4>
+A build request contains one or more externally named source units. Each unit uses the grammar above and contains one or more function declarations. Source does not contain <code>module</code> or <code>import</code> declarations.
+
+- A module name is one or more ordinary name segments separated by dots.
+- A function declaration name contains no dot.
+- An unqualified call such as <code>answer()</code> resolves in the current module.
+- A qualified call such as <code>math.vector.answer()</code> resolves <code>answer</code> in module   <code>math.vector</code>; the last dot separates module and function.
+- Equal function names in different modules are distinct.
+- Duplicate module names, duplicate functions within one module, unresolved   calls, and more than one <code>main()</code> are errors.
+- One parameterless <code>main()</code> across the whole build request is required.
+
+A filesystem adapter may remove the final <code>.gaut</code> suffix from a path relative to its source root and replace path separators with dots. Therefore <code>browser/render/html.gaut</code> becomes module <code>browser.render.html</code>. Filesystem paths are adapter input, not Gaut syntax or compiler behavior. The native compiler takes explicit module names and paths from the [project file](HOST-TOOLS.md#project-files) and supplies the selected units in the same build-request format.
+
+</div></details>
+<details id="s7"><summary>7. Canonical value primitives</summary><div class="prose">
+Each name below has one arity, one meaning, and one primitive ID. <code>PRIMITIVES.tsv</code> is the machine-readable authoritative inventory. Compiler dispatch, lowering coverage, and conformance coverage must be checked against that file; a backend must not maintain a second handwritten inventory.
+
+<pre><code>add a b      wrapping addition
+sub a b      wrapping subtraction
+mul a b      low 64 bits of multiplication
+bitand a b   bitwise AND
+bitor a b    bitwise OR
+bitxor a b   bitwise XOR
+shl a n      shift left by (n bitand 63)
+shr a n      unsigned shift right by (n bitand 63)
+eq a b       one when equal, otherwise zero
+lt a b       one when a is unsigned-less-than b, otherwise zero
+</code></pre>
+There is no primitive division, remainder, not-equal, greater-than, less-or-equal, or greater-or-equal. Such behavior begins as an ordinary Gaut function composed from the canonical primitives. The compiler never recognizes that helper as special.
+
+There are no source-visible <code>dup</code>, <code>swap</code>, <code>over</code>, local-slot, register, or stack operations. Evaluation storage is an implementation detail, not work the human author must simulate.
+
+</div></details>
+<details id="s8"><summary>8. Canonical memory primitives</summary><div class="prose">
+<code>memory name literal;</code> declares one fixed byte region. Its size is a positive compile-time constant. The compiler aligns the region's base to eight bytes and decides its physical placement; no allocator is called at runtime.
+
+- The name evaluates to the region's base byte address but cannot be assigned.
+- The declaration is visible from its source position to the end of the   function, including later nested blocks; there is no shadowing.
+- Each function invocation has a fresh logical region. Its bytes are   uninitialized, and reading a byte not written during that invocation   violates the program contract.
+- The address becomes invalid when the invocation returns. Retaining or using   it afterward violates the program contract.
+- A declaration inside a repeated or conditional block still denotes the one   statically allocated region for that function invocation. Entering the block   does not allocate or initialize it.
+- A zero size, a region larger than the target limit, or total fixed storage   beyond the target limit is a compile error.
+
+A platform may also provide addresses with a documented lifetime. For example, the Gaut OS cell exchange ABI supplies initialized input on each entry and a private 16-byte state area valid from installation through removal. Programs obtain these addresses from the supplied <code>exchange</code> module. Ordinary <code>memory</code> declarations in the same program follow the invocation rules above.
+
+<pre><code>load8 address
+load32 address
+load64 address
+store8 value address
+store32 value address
+store64 value address
+</code></pre>
+The three widths are different observable behaviors, not aliases. They are already justified by source parsing, 32-bit instruction/MMIO emission, and 64-bit machine values.
+
+Every Gaut memory access is ordered and observable. A compiler must not remove, duplicate, merge, or move it across another memory or target effect. The same primitive therefore serves RAM and device access through one lowering path. Reorderable ordinary memory is not introduced yet.
+
+Stores keep the low 8, 32, or 64 bits. Loads zero-extend 8- and 32-bit values. Misaligned or invalid addresses violate the Gaut program contract and may produce a target fault; no hidden check is inserted.
+
+For a named fixed block, the compiler checks a load or store when the address expression identifies that block and a constant byte offset. A bare block starts at offset zero. Nested <code>add</code> and <code>sub</code> of literals compute word constants. Adding a constant on either side of a block address or subtracting a constant from it preserves the block and updates the offset modulo 2^64. The entire access width must fit inside the declared size and the offset must be aligned to the width. Bounds take priority over alignment. Computing an end address is allowed. A scalar initialized or assigned from a known block address or word constant carries that information until its next assignment. At an <code>if</code> join, the compiler retains an offset and extent only when both paths agree, including the path which skips a branch. Equal extents and offsets suffice even when the two blocks have different names. Before checking a <code>while</code> condition or body, it forgets the incoming values of scalars assigned anywhere in the body. A definite assignment can establish a value again within the body. The loop exit also includes the path with zero iterations. Calls preserve the caller's scalars.
+
+A parameter can carry an address relative to the caller's block. The compiler records unconditional reads and writes at constant offsets from that parameter. Passing the parameter on to another function at a constant offset carries the same requirements back through the resolved, acyclic call graph. Each call with a known fixed-block argument must satisfy every required byte range and alignment. Diagnostics point to that call. Adding or subtracting a constant can bring an end address back inside its block before an access.
+
+The address may also combine two parameters with <code>add</code> or subtract an index parameter from a base with <code>sub</code>. A function can supply its own fixed block and take just the index. The compiler substitutes arguments from the same call, including constant displacements and aliases, until the result identifies a block and a constant byte offset. Width and alignment apply to the resulting address. For example, <code>load32(add(p, i))</code> can read the last four bytes of an eight-byte block when the arguments are its base plus one and the index three. An index of four would put the last byte outside the block. These rules also apply when the computed address is passed on to a helper.
+
+The index may be multiplied on either side by a constant word, or shifted left by a constant count. These operations apply to the index and its existing displacement. For instance, <code>mul(add(i, 1), 3)</code> contributes <code>3 * i + 3</code> bytes. Products and additions wrap as words. The low six bits of a shift count select the power of two. Scales can compose through unconditional calls. With a 16-byte block, <code>load64(add(p, shl(i, 3)))</code> accepts index one and rejects index two. Multiplication by a runtime stride still requires explicit validation.
+
+When a function returns a known constant or a supported expression of its parameters, the caller substitutes the arguments from that call. This applies through forward references, module boundaries and aliases. Two separately computed results at a branch join can agree after substitution. The same arithmetic rules apply to returned addresses, indices and transfer counts. For example, with the following helper an eight-byte block may supply the end address to a caller.
+
+<pre><code>fn end(p) { return add(p, 8); }
+
+fn main() {
+  memory block 8;
+  let edge = end(block);
+  store8(42, sub(edge, 1));
+  return load8(sub(edge, 1));
+}
+</code></pre>
+The example returns 42. Replacing the last expression with <code>load8(edge)</code> is a compile error at the load. The caller owns <code>block</code> throughout both calls. A helper can also return a word read from its own live block.
+
+When the compiler can establish that the invocation owning a block has returned, it rejects a load, store, <code>host.read</code> or <code>host.write</code> using that address. The diagnostic identifies the access or the call that establishes the violation. For example, the following load is invalid even though all eight bytes fit the original declaration.
+
+<pre><code>fn main() {
+  return load64(make());
+}
+
+fn make() {
+  memory block 8;
+  store64(42, block);
+  return block;
+}
+</code></pre>
+The check follows returned addresses through aliases and forwarding calls across modules. Returning a parameter preserves its caller's ownership. An unknown byte displacement can lose the exact range while preserving the owner. At a branch join, two expired addresses remain expired. If one path supplies a local block and the other an expired block, both have expired once this function returns. A transfer still requires a live buffer when its count is zero or known only at runtime. These are compile-time checks. The program contract also applies when the compiler cannot establish ownership, for example after storing an address in memory and loading it back.
+
+An access or forwarding call inside a conditional or loop body does not impose an unconditional requirement on its function's parameters. The caller must validate any unresolved range or lifetime, including accesses through raw addresses and indices loaded at runtime.
+
+The same block and offset rules apply to <code>host.read</code> and <code>host.write</code>. A transfer may start at any byte through the end of a live block. The compiler rejects a known offset greater than the block size even when the count is only available at runtime. The count must fit in the remaining bytes. At the end of a block only a count of zero fits. Even an empty transfer evaluates its arguments and invokes the selected adapter. An unconditional transfer carries this requirement back through callers even when the address and count arrive in different parameters. Each call supplies its own arguments. Constant additions and subtractions on either parameter wrap as words before the range check. The compiler checks the start as soon as the fixed range is known and checks the entire transfer when the count is also known. A callee can supply its own block. A constant multiplication or left shift can scale the count. The count and address may use different scales. Both wrap as words before the compiler compares the count with the remaining block size. For example, passing an eight-byte block and <code>9</code> to <code>send(base, count)</code> is invalid if it always executes <code>host.write(1, base, count)</code>. With the same block, <code>host.write(1, add(base, 9), load8(base))</code> fails for every possible count. At offset eight the caller must ensure a runtime count is zero. These checks emit no instructions and preserve the order of effects.
+
+For a buffer whose length arrives at runtime, a project can include the ordinary Gaut module <code>span = path/to/span.gaut</code>. Its function <code>span.contains(extent, offset, length)</code> returns one if the entire byte range fits and zero otherwise. All three arguments are unsigned words. A zero-length range fits at the end. The function only compares words. The caller supplies the actual extent of live storage and the length of the intended access. After a successful check, the caller forms the address explicitly. Wider accesses also require alignment.
+
+<pre><code>fn byte_or_zero(base, extent, offset) {
+  let value = 0;
+  if span.contains(extent, offset, 1) { value = load8(add(base, offset)); }
+  return value;
+}
+</code></pre>
+[Range predicate](../gaut/compiler/span.gaut)
+
+</div></details>
+<details id="s9"><summary>9. Control and function behavior</summary><div class="prose">
+<code>if</code> evaluates its condition once and executes exactly one explicit branch. <code>while</code> evaluates its condition before every iteration. There are no labels, numeric branches, fallthrough cases, or second control-flow representation.
+
+Each function invocation receives fresh storage for its parameters and locals. The backend may assign the same physical slot range to functions that cannot be active together. Every caller and reachable callee receive disjoint ranges, so this compile-time reuse changes neither value lifetime nor call behavior. Slot selection is not source syntax and adds no runtime allocation or release step. The AArch64 backend may keep scalar parameters and locals in registers across loop iterations and function calls. It may also retain expression operands in temporary registers. Each use of a local on the right of an assignment reads its value before the assignment, even across nested calls. The final operation may write its result directly to that local's register. Operands are evaluated left to right. An explicit load observes memory at that point, including when a later operand calls a function that writes to the same address. Calls preserve pending values, and each branch executes the memory accesses and platform effects of its selected path in order. The backend has one calling convention. Stack underflow cannot be a source concept because the maintained language has expression arity; arity mismatch is rejected before emission.
+
+<code>main</code> has no parameters and returns one word as the bootstrap-host status. A freestanding target supplies a separate, explicit entry adapter.
+
+</div></details>
+<details id="s10"><summary>10. Platform boundary</summary><div class="prose">
+Platform effects are outside the canonical value primitive set and are legal only for the selected platform. Trap numbers and device addresses are backend data, never implicit source behavior.
+
+Platform selection is not Gaut syntax. <code>target</code>, platform names, ABI names, container names, and board names are never keywords or canonical source names. Identical source bytes may be submitted with different external build profiles without changing the source or parser.
+
+The compiler consumes one binary request. The first twenty-four bytes are:
+
+<pre><code>offset  size  meaning
+0       8     little-endian build profile ID
+8       8     little-endian bytes following this sixteen-byte serial header
+16      8     little-endian command ID
+</code></pre>
+Command <code>1</code> builds immediately. It is followed by an eight-byte source-unit count and that many unpadded source-unit records. The payload length includes the command, source-unit count, and every record:
+
+<pre><code>offset  size  meaning
+0       8     little-endian module-name byte length
+8       8     little-endian source byte length
+16      N     exact ASCII module-name bytes
+16+N    M     exact Gaut source bytes
+</code></pre>
+Command <code>2</code> is valid only for profile <code>3</code> and stores exactly one source-unit record without compiling it. Command <code>3</code> is valid only for profile <code>3</code> and is followed by an eight-byte module-name length and the exact name bytes. It finds the stored source, validates the record and runs the module. Command <code>4</code> is valid only for profile <code>3</code> and carries the same source-unit payload as command <code>1</code>. The supervisor compiles and runs it through the same path, treats the returned <code>main()</code> word as a test result, and emits one result record: zero passes and every nonzero word fails. Command <code>5</code> is valid only for profile <code>2</code> and also carries the command <code>1</code> source-unit payload. It retains the generated compiler, transfers control to it, and has that compiler build and compare the following generation before emitting the same test result record. Command <code>6</code> selects stored modules. A 24-byte request selects the entire catalog in physical order. A longer request carries a little-endian count (1–64) followed by one unpadded record for each selected module in project order. Each record contains a u64 name length, a u64 origin length, the name, a little-endian u64 FNV-1a fingerprint of the exact source bytes, and the original path bytes. The origin length includes the eight fingerprint bytes and 1–1023 path bytes. The receiver checks each named source against its fingerprint before parsing. Profile <code>3</code> runs the result as a test. Profile <code>2</code> builds and compares compiler generations. Other profiles reject command <code>6</code>. Profile-3 commands <code>7</code> (install or replace an owner) and <code>8</code> (run a requesting cell) carry the command <code>1</code> source-unit payload. The resident supervisor uses the four-word exchange record documented in <code>docs/OS.md</code>. Commands <code>9</code> and <code>10</code> select the version 2 owner and sender ABI. Commands <code>11</code>, <code>12</code> and <code>13</code> install an approver, propose a value and apply an approved value. All five carry the same profile-3 source-unit payload. Both compiler passes start ordinary fixed storage after a 48-byte platform prefix. The framer supplies the ordinary Gaut module <code>exchange</code> for these builds. The profile-2 board can bind a supervisor handler to a command-10 target. The NVDLA board supplies its interface version and packet layout through ordinary Gaut modules. [Resident device interface](NVDLA.md#resident-application-interface) Profile-3 command <code>14</code> carries one command line for the resident shell. Command <code>15</code> compiles stored sources for the requested profile and writes <code>gaut-os: image\n</code>, an eight-byte little-endian size, and that many image bytes. Command <code>19</code> uses the same protocol and prints one <code>compile NAME\n</code> or <code>reuse NAME\n</code> line per module before the image header. Both accept profiles 1–4 and the ordered selection payload of command <code>6</code>. An empty payload after the command word selects the entire catalog in slot order. Profile-3 commands <code>16</code>, <code>17</code> and <code>18</code> install a durable settings owner, write and read. They carry the same named source payload and reserve the same 48-byte prefix as the version 2 exchange. The serial console also accepts plain commands and multiline source. [Durable settings](OS.md#durable-settings-contract) · [Console protocol](OS.md#gaut-shell) · [Cell approval protocol](OS.md#three-cell-approval)
+
+Profile <code>1</code> selects the current AArch64 Linux static ELF adapter. Profile <code>2</code> selects the current AArch64 QEMU virt boot-image adapter. Profile <code>3</code> selects the returnable Gaut OS child-image adapter when a stored or immediate source is run. Profile <code>4</code> selects the Apple Silicon Mach-O host adapter. These IDs belong to the compiler request protocol, not the language inventory. A command <code>1</code> request contains between one and 64 units. Every request occupies at most 131072 bytes and contains no trailing bytes.
+
+The current resident catalog has 64 fixed 112-byte entries in an 8192-byte region. Each occupied entry holds exact name and source lengths, a physical record index, format version, checksum, and up to 64 name bytes. Source payloads remain in platform storage instead of reserving one full RAM slot per name. Storing an existing name replaces the same physical record; a new name takes the first empty catalog entry. No allocator or implicit growth exists. Under profile <code>2</code>, ordinary platform functions read or write one exact 32768-byte record through the board adapter; persistence remains platform behavior rather than Gaut syntax. The compiler's two passes use an ordered table of module names, stable source spans and optional diagnostic paths. Inline requests point into the checked frame. A stored project points into the validated flash records. Source size across modules can therefore exceed one serial frame.
+
+The resident Gaut OS input channel may place multiple requests consecutively. Serial requests have no padding because <code>host.read</code> consumes the exact declared record length. A sixteen-byte zero record terminates a bounded session. Termination is supervisor framing rather than Gaut source or a build profile.
+
+A build profile selects the architecture backend, ABI, container, entry adapter, available effect lowering, and any profile-supplied source units. Profiles <code>1</code> and <code>2</code> append ordinary source units externally named <code>platform</code>, <code>cell</code>, and <code>verification</code>; this does not add syntax, perform an import search, or reserve those names for other profiles. <code>cell</code> implements a fixed-record install, generation handle, state version, lookup, and removal contract with ordinary Gaut memory primitives. <code>verification</code> compares explicit byte regions and sizes in the same way. Adding a new platform changes that external profile table and its adapters; it must not change the Gaut grammar.
+
+Profile selection does not grant an implicit UART operation. Gaut board source performs device access through the same ordered <code>load32</code> and <code>store32</code> primitive implementations used for ordinary explicit addresses. Board addresses belong in board-specific source and must not leak into portable programs.
+
+Compiler-known effects retain one spelling and arity across targets. Their lowerings may differ only where the selected machine boundary requires it:
+
+- <code>host.read(descriptor, address, count)</code> reads platform input bytes and   returns the number copied. On bootstrap Linux it is the direct descriptor   read. In the QEMU <code>virt</code> compiler image, it reads one complete build request   from the PL011 serial receive channel. When no byte is available, the adapter   waits through a PL011/GIC wake event and <code>WFI</code> rather than polling   continuously. Descriptor 3 reads raw UART bytes. Descriptor 4 reads raw   bytes until the count is reached or the board alarm expires, returning the   number copied. Other descriptors use the framed reader.   A framed output buffer shorter than the 16-byte header returns the   all-ones word before reading or writing a byte. A payload exceeding the   remaining capacity returns the same error after copying only the header.   A successful read returns the full frame length for an aligned or unaligned   byte buffer. The resident platform's recovery policy is specified in   <code>docs/OS.md</code>.
+- <code>host.write(descriptor, address, count)</code> writes platform output bytes and   returns the number written. On bootstrap Linux it is the direct descriptor   write. Under profile <code>2</code>, the machine has one polled PL011 serial output   channel, so every descriptor maps to that channel.
+- <code>host.exit(status)</code> terminates the current hosted process. Under profile <code>2</code>,   status zero invokes PSCI <code>SYSTEM_OFF</code> through the configured HVC conduit,   while a nonzero status abandons the current build request, restores the   resident compiler entry state, and accepts another request. Under profile   <code>3</code>, the development board policy invokes PSCI <code>SYSTEM_OFF</code> for every   status. In the settings service deployment any status aborts the cell entry   and returns failure to the supervisor.
+- <code>cpu.wait();</code> issues an ordered interrupt wait at EL1 on profile <code>2</code>.   The AArch64 lowering completes preceding memory accesses with <code>DSB SY</code>   and issues <code>WFI</code>. It has no inputs or result. The caller configures   wake sources, checks the condition before sleeping and rechecks it after   each return, including immediate or unrelated wakeups. The effect leaves   interrupt masks, device acknowledgements and input queues to the caller.   A supplied module named <code>cpu</code> takes precedence in any unit order.   Profiles <code>1</code>, <code>3</code> and <code>4</code> resolve <code>cpu.wait</code> only as an ordinary module call.
+- <code>call_image(address)</code> is the irreducible profile <code>2</code> control-transfer   operation. It preserves the resident supervisor continuation and runtime   registers and calls a generated raw-image entry. A retained profile <code>2</code>   compiler takes over   the supervisor arena and continues the serial session instead of returning   to the overwritten generation. Other profiles currently reject this effect.
+
+<code>platform.run(address)</code>, <code>platform.fixed_point(address, size)</code>, <code>platform.workspace_record(index)</code>, <code>platform.workspace_save(record)</code>, and <code>platform.ready()</code> are not effects. They are ordinary functions in the profile-supplied <code>platform</code> module. The profile <code>2</code> module implements <code>run</code> by installing the image in one fixed <code>cell</code> record, resolving its generation handle, calling <code>enter_image(address, tables)</code>, and removing the record after return or fault. Translation policy is built in ordinary Gaut platform code. It stages a fixed-point generation with ordinary loads and stores before the same control transfer, and owns the retained-image and CFI workspace layout behind ordinary Gaut functions. Workspace functions use the same ordered memory primitives as other RAM and device access. A read returns the address of the validated flash record or zero. A save receives one 32768-byte scratch record followed by its physical-index word. <code>ready</code> is implemented in Gaut with ordered PL011 <code>load32</code> and <code>store32</code> operations. The profile <code>1</code> module supplies hosted no-op or rejection implementations. A profile <code>3</code> request receives no implicit <code>platform</code>, <code>cell</code>, or <code>verification</code> module. Version 2 exchange builds explicitly supply <code>exchange</code> through their build request. All of these names follow ordinary module resolution.
+
+The complete effect IDs and arities are in <code>EFFECTS.tsv</code>. These are ordered, observable effects, not value primitives. The current freestanding adapter accepts a bounded serial request stream and one generated-image transfer at a time; it is not a file system.
+
+The QEMU profile additionally supports <code>enter_image(address, tables)</code>. This irreducible effect installs platform-supplied stage-1 translation tables, enters an image at EL0, and restores the EL1 caller on return or access fault. An access fault returns the all-ones word. Table layout and cell policy belong to the supplied Gaut platform module. Profile-3 output uses the same <code>host.write</code> spelling through a checked exception adapter; the buffer must be inside the current cell data arena. The service adapter also returns the all-ones word when an entry exceeds its board-clock budget or invokes <code>host.exit</code>. [Service deployment](OS.md#settings-service-availability-contract)
+
+</div></details>
+<details id="s11"><summary>11. Determinism and failure</summary><div class="prose">
+Identical request bytes and compiler version must produce identical artifact bytes.
+
+- Output contains no timestamps, machine paths, locale, or randomness.
+- Unknown forms, wrong arity, malformed names, duplicate bindings, bad literal   width, and unmatched parentheses are compile errors.
+- The whole source is validated before an artifact is written.
+- Failure emits zero artifact bytes and returns a nonzero status.
+- Diagnostic labels use ASCII on a separate error channel. Native builds and path-bearing workspace selections   include the original path bytes and the source location for an unknown   callee or a wrong argument count. [Native diagnostic format](HOST-TOOLS.md#build-and-diagnose-an-external-application)
+
+</div></details>
+<details id="s12"><summary>12. Single lowering path</summary><div class="prose">
+The pipeline is fixed:
+
+<pre><code>source form -&gt; primitive ID -&gt; validated operands -&gt; platform lowering
+</code></pre>
+There is no second source-to-instruction route. Compiler, kernel, and user programs use the same primitive inventory and lowering. Container headers, entry setup, and image metadata remain separate platform construction.
+
+The reference parser passes arithmetic and memory primitive IDs to <code>gaut/compiler/operands.gaut</code>. It can defer the final address addition or subtraction until the enclosing load or store has been checked. The access still occurs at its original position and width. The selector uses the existing operand registers and instruction writer in <code>gaut/compiler/emitter.gaut</code>, which also lowers calls, branches, returns and platform effects. The build request module writes the ELF or Mach-O header once it knows the final image size.
+
+When the entire condition of an <code>if</code> or <code>while</code> is <code>eq</code> or <code>lt</code>, the branch can consume the comparison directly. Both operands are still evaluated once in source order. A nested comparison, a stored result or a returned result still produces the word zero or one. Any other condition tests the entire word for zero.
+
+An arithmetic result, materialized comparison, block address, load or returned effect word can carry its final instruction site and template in the current operand. Only the immediately consuming assignment may change that instruction's destination. A pending shift first consumes its input and can itself write the destination. Stores have no result to redirect. Analysis counts each eliminated frame access when it computes the function size used for call placement.
+
+For a <code>while</code> and its nested loops, the AArch64 emitter may build literal words once before the outer condition. It does this only when the entire nest contains no user call or platform effect. A loop that executes zero times can still prepare those literal words. Preparing an address literal never reads the device or memory at that address. The load or store still occurs only when execution reaches that expression, with its original width and ordering.
+
+Each platform owns exactly one lowering function for each supported primitive. An unsupported primitive is a compile error. On a clean build, after every function has been parsed, calls have resolved, call cycles and local capacity have been checked, the compiler marks <code>main</code> and its transitive callees in the existing call graph. The validated function sizes lay out reachable functions in source order. The same parser then performs one final pass that writes only those functions. Final user-call branches and fixed local offsets therefore use resolved positions before output bytes are written. An unreachable function is still fully validated and can still reject the request, but consumes no output workspace. These two parser passes add no second parser, lowering, runtime dispatch, source form, or observable effect.
+
+Function declarations receive project-wide IDs in source order. The reference compiler grows their records in blocks of 64 within a platform-supplied build workspace. It records distinct call edges and keeps the original source span, module, caller ID and argument count for each unresolved call. The workspace budget bounds the number of records that fit in a build.
+
+An incremental request can restore a previously validated module's function information and call sites from an exact source match. It resolves those calls using the current project and recomputes reachability, local-slot allocation and code positions. A module can reuse its emitted bytes when the compiler, target, fixed-storage base for its declarations, reachable function set, required frame offsets and live call displacements agree. The entry branch and container are produced for each build. A successful incremental build must produce every byte of a full build of the same input.
+
+</div></details>
+<details id="s13"><summary>13. Conformance gate</summary><div class="prose">
+A compiler conforms only after all of these pass:
+
+1. one semantic vector per primitive, including boundary values;
+2. parser and arity rejection vectors with zero artifact bytes;
+3. an inventory proving one spelling and one lowering per primitive ID;
+4. repeated-build artifact equality;
+5. Gaut-native size and byte equality for self-host generations N and N+1;
+6. the same primitive vectors on every new platform;
+7. human review showing maintained source uses names rather than numbered slots    or exposed evaluation-stack bookkeeping.
+
+</div></details>
+<details id="s14"><summary>14. Current implementation boundary</summary><div class="prose">
+The source units in <code>gaut/compiler/</code> implement this grammar and directly emit static AArch64 Linux ELF, QEMU <code>virt</code> boot and child images, and Apple Silicon Mach-O selected by the external build profile. The resident compiler accepts consecutive returnable children with non-overlapping compiler and child arenas and can hand control to one retained compiler generation. That generation builds and judges its successor with ordinary Gaut byte operations. Draft 0.5 adds externally named source units without adding module or import syntax.
+
+<h4>AArch64 host programs</h4>
+External profile <code>4</code> builds a position-independent AArch64 macOS executable. The host adapter uses the existing word grammar. Profiles <code>1</code> and <code>4</code> bind <code>host.startup()</code> and <code>host.trap(number, arguments)</code>. An externally supplied module named <code>host</code> takes precedence for these two names in every unit order. The first three startup words hold argc, argv and envp. On macOS the fourth points to 15360 read-only application bytes in the Mach-O header page. The packager can fill those bytes before ad-hoc signing. The trap takes a buffer of six argument words, writes the secondary result to its second word, and returns the primary word or negated Darwin errno. On Linux the fourth startup word is zero, and the trap returns the kernel's signed result. The static Linux ELF obtains its arguments from the initial process stack. File and process policy lives in the OS adapter.
+
+On the reference board, input descriptor 0 retains the bounded binary frame contract. Descriptor 3 reads exactly the requested number of bytes from the same UART. Both wait for receive interrupts while the UART is idle. Gaut code in the board adapter selects the console or binary transport.</div></details>
+</div>
+    </div>
+  </section>
+  <section class="wrap reference" id="reference">
+    <h2>연산 목록</h2>
+    <p>입력과 출력 개수는 각각 <code>inputs</code>와 <code>outputs</code>에서 확인하세요.</p>
+    <h3>기본 연산 <small>PRIMITIVES.tsv</small></h3>
+    <div class="table" role="region" aria-label="기본 연산" tabindex="0"><table lang="en"><thead><tr><th scope="col">id</th><th scope="col">canonical_name</th><th scope="col">class</th><th scope="col">inputs</th><th scope="col">outputs</th><th scope="col">source_form</th></tr>
+</thead><tbody><tr><td>00</td><td>constant</td><td>value</td><td>0</td><td>1</td><td>decimal or lowercase 0x hexadecimal literal</td></tr>
+<tr><td>01</td><td>local.get</td><td>value</td><td>0</td><td>1</td><td>value name</td></tr>
+<tr><td>02</td><td>local.set</td><td>statement</td><td>1</td><td>0</td><td>let or assignment</td></tr>
+<tr><td>03</td><td>drop</td><td>statement</td><td>1</td><td>0</td><td>drop statement</td></tr>
+<tr><td>04</td><td>memory.base</td><td>value</td><td>0</td><td>1</td><td>memory name</td></tr>
+<tr><td>10</td><td>add</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>11</td><td>sub</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>12</td><td>mul</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>13</td><td>bitand</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>14</td><td>bitor</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>15</td><td>bitxor</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>16</td><td>shl</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>17</td><td>shr</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>18</td><td>eq</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>19</td><td>lt</td><td>value</td><td>2</td><td>1</td><td>call</td></tr>
+<tr><td>20</td><td>load8</td><td>memory</td><td>1</td><td>1</td><td>call</td></tr>
+<tr><td>21</td><td>load32</td><td>memory</td><td>1</td><td>1</td><td>call</td></tr>
+<tr><td>22</td><td>load64</td><td>memory</td><td>1</td><td>1</td><td>call</td></tr>
+<tr><td>23</td><td>store8</td><td>memory</td><td>2</td><td>0</td><td>call statement</td></tr>
+<tr><td>24</td><td>store32</td><td>memory</td><td>2</td><td>0</td><td>call statement</td></tr>
+<tr><td>25</td><td>store64</td><td>memory</td><td>2</td><td>0</td><td>call statement</td></tr>
+<tr><td>30</td><td>if</td><td>control</td><td>1</td><td>0</td><td>if statement</td></tr>
+<tr><td>31</td><td>while</td><td>control</td><td>1</td><td>0</td><td>while statement</td></tr>
+<tr><td>32</td><td>call</td><td>control</td><td>variable</td><td>1</td><td>user-function call</td></tr>
+<tr><td>33</td><td>return</td><td>control</td><td>1</td><td>0</td><td>final return</td></tr>
+</tbody></table>
+</div>
+    <h3>플랫폼 동작 <small>EFFECTS.tsv</small></h3>
+    <div class="table" role="region" aria-label="플랫폼 동작" tabindex="0"><table lang="en"><thead><tr><th scope="col">id</th><th scope="col">canonical_name</th><th scope="col">inputs</th><th scope="col">outputs</th><th scope="col">meaning</th></tr>
+</thead><tbody><tr><td>40</td><td>host.read</td><td>3</td><td>1</td><td>read bytes from the selected platform input descriptor</td></tr>
+<tr><td>41</td><td>host.write</td><td>3</td><td>1</td><td>write bytes to the selected platform output descriptor</td></tr>
+<tr><td>42</td><td>host.exit</td><td>1</td><td>0</td><td>terminate or halt the selected platform program</td></tr>
+<tr><td>45</td><td>call_image</td><td>1</td><td>1</td><td>call a generated image address and return its main word</td></tr>
+<tr><td>46</td><td>enter_image</td><td>2</td><td>1</td><td>enter an EL0 image using explicit translation tables and board policy, returning its word or all-ones on failure</td></tr>
+<tr><td>47</td><td>host.startup</td><td>0</td><td>1</td><td>read the selected host entry context (Linux or macOS)</td></tr>
+<tr><td>48</td><td>host.trap</td><td>2</td><td>1</td><td>enter the selected host kernel ABI with an explicit argument buffer (Linux or macOS)</td></tr>
+<tr><td>49</td><td>cpu.wait</td><td>0</td><td>0</td><td>complete prior accesses and wait for an interrupt at EL1 (Gaut OS)</td></tr>
+</tbody></table>
+</div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#logo"/></svg>Gaut</a>
+    <span>이 페이지는 Gaut로 생성했습니다.</span>
+    <a href="#top">맨 위로</a>
+  </div>
+</footer>
+</body>
+</html>
