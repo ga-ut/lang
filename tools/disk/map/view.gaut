@@ -1,0 +1,357 @@
+# The root and the list document use independent top-left point coordinates.
+# Both buttons for index i refer to the same immutable ranked row.
+fn tint(index) {
+  while lt(8, index) { index = sub(index, 9); }
+  let rgb = 0x68d6bd;
+  if eq(index, 1) { rgb = 0x87b5fb; }
+  if eq(index, 2) { rgb = 0xc7affe; }
+  if eq(index, 3) { rgb = 0xffbf7c; }
+  if eq(index, 4) { rgb = 0xf69fad; }
+  if eq(index, 5) { rgb = 0x94d4f6; }
+  if eq(index, 6) { rgb = 0xdae896; }
+  if eq(index, 7) { rgb = 0x99c8a1; }
+  if eq(index, 8) { rgb = 0xe0b8da; }
+  return rgb;
+}
+
+fn header(root, controls) {
+  drop ui.icon(root, text.logo(), 24, 21, 25, ui.mint());
+  drop ui.label(root, report.str(text.title()), 59, 20, 158, 20, 1, ui.white(), 0);
+  drop ui.panel(root, 218, 22, 69, 23, 0x172f33, 11);
+  drop ui.label(root, report.str(text.readonly()), 218, 25, 69, 11, 1, ui.mint(), 2);
+  drop ui.tool(root, controls, 1, text.open(), text.folder_open(), 951, 16, 105, 1, text.open_key());
+  return 0;
+}
+
+fn intro(root, controls) {
+  drop ui.icon(root, text.empty_icon(), 511, 221, 58, ui.mint());
+  drop ui.label(root, report.str(text.pick()), 140, 306, 800, 25, 1, ui.white(), 2);
+  drop ui.label(root, report.str(text.choose_help()), 140, 351, 800, 15, 0, ui.muted(), 2);
+  drop ui.tool(root, controls, 1, text.choose_short(), text.folder_open(), 469, 412, 142, 1, 0);
+  return 0;
+}
+
+# controls owns a fixed handle table. Bytes 0..287 hold the action target,
+# feedback, root, navigation, metrics, empty state, scroll view and range.
+# Eleven 64-byte list cells and 201 tile cells end at byte 13888.
+fn row_cell(controls, index) { return add(add(controls, 288), mul(layout.slot(index), 64)); }
+fn tile_cell(controls, index) { return add(add(controls, 1024), mul(index, 64)); }
+
+fn build_map(root, controls) {
+  memory group 16;
+  drop ui.hide(load64(add(controls, 32)), 1);
+  drop ui.tool(root, controls, 2, text.refresh(), text.refresh_icon(), 694, 16, 105, 0, text.refresh_key());
+  drop ui.tool(root, controls, 3, text.compare_title(), text.compare_icon(), 809, 16, 132, 0, 0);
+  drop ui.canvas(group, 101, 34);
+  drop ui.tool(group, controls, 4, text.back(), text.back_icon(), 0, 0, 101, 0, 0);
+  store64(ui.put(root, load64(group), 24, 67, 101, 34), add(controls, 40));
+  drop ui.canvas(group, 36, 34);
+  drop ui.panel(group, 0, 0, 36, 34, 0x242b35, 9);
+  drop ui.icon(group, text.root_icon(), 9, 8, 18, ui.white());
+  drop ui.button(group, controls, report.str(text.home()), 5, 0, 0, 36, 34, 0);
+  store64(ui.put(root, load64(group), 134, 67, 36, 34), add(controls, 48));
+  drop ui.panel(root, 24, 132, 1032, 80, 0x182230, 13);
+  drop ui.label(root, report.str(text.map_title()), 24, 229, 240, 14, 1, ui.white(), 0);
+  drop ui.label(root, report.str(text.list_title()), 756, 229, 200, 14, 1, ui.white(), 0);
+  return 0;
+}
+
+fn pathbar(root, controls, job, path, depth) {
+  let x = 24;
+  if depth { x = 138; }
+  if lt(1, depth) { x = 184; }
+  drop ui.hide(load64(add(controls, 40)), eq(depth, 0));
+  drop ui.hide(load64(add(controls, 48)), lt(depth, 2));
+  let name = report.filename(path);
+  let field = ui.update_label(root, add(controls, 56), name, x, 66, sub(804, x), 25, 1, ui.white(), 0);
+  let full = report.str(path);
+  drop appkit.set(field, text.tip(), full);
+  drop ui.update_label(root, add(controls, 64), full, x, 100, sub(804, x), 12, 0, ui.muted(), 0);
+  let jobs = report.prefix(text.auto(), report.count(worker.jobs(job)));
+  if worker.replayed(job) { jobs = report.suffix(jobs, text.retry()); }
+  drop ui.update_label(root, add(controls, 72), jobs, 804, 80, 252, 13, 1, ui.mint(), 1);
+  return 0;
+}
+
+fn metric(root, controls, title, value, index, stride) {
+  let slot = add(add(controls, 80), mul(index, 16));
+  let x = add(43, mul(index, stride));
+  drop ui.update_label(root, slot, report.str(title), x, 147, sub(stride, 24), 12, 0, ui.muted(), 0);
+  drop ui.update_label(root, add(slot, 8), value, x, 168, sub(stride, 22), 22, 1, ui.white(), 0);
+  return 0;
+}
+
+fn stats(root, controls, job) {
+  let data = worker.state(job);
+  let stride = 205;
+  let i = 4;
+  if worker.comparison(job) {
+    stride = 171;
+    i = 5;
+    drop metric(root, controls, text.single_title(), report.elapsed(worker.single(job)), 4, stride);
+  } else {
+    drop ui.hide(load64(add(controls, 160)), 1);
+    drop ui.hide(load64(add(controls, 168)), 1);
+  }
+  drop metric(root, controls, text.allocated_title(), report.size(load64(add(data, 24))), 0, stride);
+  drop metric(root, controls, text.logical_title(), report.size(load64(add(data, 16))), 1, stride);
+  drop metric(root, controls, text.files_title(), report.number(load64(data), 1), 2, stride);
+  drop metric(root, controls, text.dirs_title(), report.number(load64(add(data, 8)), 1), 3, stride);
+  drop metric(root, controls, text.auto_title(), report.elapsed(worker.elapsed(job)), i, stride);
+  return 0;
+}
+
+fn item_name(data, index) {
+  let name = 0;
+  if lt(index, report.items(data)) { name = report.filename(add(report.row(data, index), 24)); }
+  else { name = report.prefix(text.other(), report.count(sub(load64(add(data, 72)), index))); }
+  return name;
+}
+
+fn item_kind(data, index) {
+  let kind = 0;
+  if lt(index, report.items(data)) { kind = load64(add(report.row(data, index), 16)); }
+  return kind;
+}
+
+fn item_color(index, kind) {
+  let color = 0x97a4b5;
+  if kind { color = tint(index); }
+  return color;
+}
+
+fn tile_text(cell, kind, name, amount, total, color, w, h) {
+  let font = 13;
+  let pad = 7;
+  let title = add(cell, 16);
+  let unused = add(cell, 24);
+  if bitand(lt(158, w), lt(60, h)) {
+    font = 17;
+    pad = 13;
+    title = add(cell, 24);
+    unused = add(cell, 16);
+  }
+  drop ui.hide(load64(unused), 1);
+  let start = pad;
+  let width = sub(w, mul(2, pad));
+  let icon = load64(add(cell, 48));
+  if bitand(eq(kind, 2), lt(115, w)) {
+    if icon {
+      drop ui.move(cell, icon, pad, add(pad, 2), font, font);
+      drop ui.hide(icon, 0);
+    } else {
+      store64(ui.icon(cell, text.folder_icon(), pad, add(pad, 2), font, ui.ink()), add(cell, 48));
+    }
+    start = add(start, add(font, 6));
+    width = sub(width, add(font, 6));
+  } else { drop ui.hide(icon, 1); }
+  let field = ui.update_label(cell, title, name, start, pad, width, font, 1, ui.ink(), 0);
+  drop appkit.set(field, text.tip(), name);
+  if lt(62, h) {
+    drop ui.update_label(cell, add(cell, 32), report.size(amount), pad, add(pad, add(font, 6)),
+                  sub(w, mul(2, pad)), 13, 0, ui.ink(), 0);
+  } else { drop ui.hide(load64(add(cell, 32)), 1); }
+  if bitand(lt(108, h), lt(113, w)) {
+    let shade = sub(bitand(shr(color, 1), 0x7f7f7f), 0x151515);
+    let fraction = report.tenth(layout.share(amount, total), text.percent());
+    field = ui.update_label(cell, add(cell, 40), fraction, pad, sub(h, 40), sub(w, mul(2, pad)), 23, 1, shade, 1);
+    drop appkit.set(field, text.set_color(), ui.color(shade));
+  } else { drop ui.hide(load64(add(cell, 40)), 1); }
+  return 0;
+}
+
+# The transparent target is a sibling, always above the tile's labels.
+fn hide_tile(cell) {
+  drop ui.hide(load64(cell), 1);
+  return ui.hide(load64(add(cell, 56)), 1);
+}
+
+fn tile(root, controls, bounds, index, data, amount) {
+  let cell = tile_cell(controls, index);
+  let w = load64(add(bounds, 16));
+  let h = load64(add(bounds, 24));
+  if bitand(lt(1, w), lt(1, h)) {
+    let x = add(24, load64(bounds));
+    let y = add(258, load64(add(bounds, 8)));
+    let gap = 1;
+    if bitand(lt(24, w), lt(24, h)) { gap = 5; }
+    w = sub(w, gap);
+    h = sub(h, gap);
+    let radius = 9;
+    if bitor(lt(w, 42), lt(h, 42)) { radius = 3; }
+    let kind = item_kind(data, index);
+    let color = item_color(index, kind);
+    drop ui.paint(ui.group(root, cell, x, y, w, h), color, radius);
+    let name = item_name(data, index);
+    if bitand(lt(56, w), lt(29, h)) {
+      drop tile_text(cell, kind, name, amount, load64(add(data, 24)), color, w, h);
+    } else {
+      let offset = 16;
+      while lt(offset, 56) {
+        drop ui.hide(load64(add(cell, offset)), 1);
+        offset = add(offset, 8);
+      }
+    }
+    if kind {
+      drop ui.update_target(root, add(cell, 56), controls, name, add(100, index), x, y, w, h);
+    } else { drop ui.hide(load64(add(cell, 56)), 1); }
+  } else { drop hide_tile(cell); }
+  return 0;
+}
+
+fn line(controls, data, index) {
+  let doc = add(controls, 232);
+  let cell = row_cell(controls, index);
+  let create = eq(load64(cell), 0);
+  let kind = item_kind(data, index);
+  let name = item_name(data, index);
+  let color = item_color(index, kind);
+  let amount = load64(add(controls, 256));
+  if kind { amount = load64(report.row(data, index)); }
+  let view = ui.group(doc, cell, 0, mul(index, layout.pitch()), 287, 35);
+  if create {
+    drop ui.paint(view, 0x181f29, 7);
+    store64(ui.panel(cell, 11, 12, 11, 11, color, 3), add(cell, 16));
+    store64(ui.icon(cell, text.next_icon(), 267, 11, 12, ui.muted()), add(cell, 40));
+  } else { drop ui.paint(load64(add(cell, 16)), color, 3); }
+  drop ui.update_label(cell, add(cell, 24), name, 30, 9, 146, 13, 1, ui.white(), 0);
+  drop ui.update_label(cell, add(cell, 32), report.size(amount), 176, 9, 85, 13, 0, 0xd4dce7, 1);
+  drop ui.hide(load64(add(cell, 40)), eq(eq(kind, 2), 0));
+  if kind {
+    drop ui.update_target(cell, add(cell, 48), controls, name, add(100, index), 0, 0, 287, 35);
+  } else { drop ui.hide(load64(add(cell, 48)), 1); }
+  return 0;
+}
+
+# Consecutive indices map to different slots within one viewport.
+# Hide outgoing cells before assigning those slots to incoming rows.
+fn rows(controls, data, origin, reset) {
+  memory range 16;
+  let count = load64(add(controls, 248));
+  drop layout.visible_rows(range, count, origin);
+  let first = load64(range);
+  let end = load64(add(range, 8));
+  let previous = load64(add(controls, 264));
+  let limit = load64(add(controls, 272));
+  if bitor(reset, bitor(sub(first, previous), sub(end, limit))) {
+    let i = previous;
+    while lt(i, limit) {
+      if bitor(lt(i, first), eq(lt(i, end), 0)) { drop ui.hide(load64(row_cell(controls, i)), 1); }
+      i = add(i, 1);
+    }
+    i = first;
+    while lt(i, end) {
+      if bitor(reset, bitor(lt(i, previous), eq(lt(i, limit), 0))) { drop line(controls, data, i); }
+      i = add(i, 1);
+    }
+    # Physical cell slots wrap around. Keep the document's accessibility
+    # order top to bottom and retain hidden cells behind the visible set.
+    if sub(first, previous) {
+      let ordered = ui.object(text.array_class());
+      i = first;
+      while lt(i, add(first, layout.capacity())) {
+        let view = load64(row_cell(controls, i));
+        if view { drop appkit.set(ordered, text.append_item(), view); }
+        i = add(i, 1);
+      }
+      drop appkit.set(load64(add(controls, 232)), text.set_children(), ordered);
+    }
+    store64(first, add(controls, 264));
+    store64(end, add(controls, 272));
+  }
+  return 0;
+}
+
+fn scroll(controls, job) {
+  if lt(layout.viewport(), load64(add(controls, 240))) {
+    drop rows(controls, worker.state(job), ui.origin(load64(add(controls, 224))), 0);
+  }
+  return 0;
+}
+
+fn empty(root, controls, count) {
+  memory canvas 16;
+  let title = text.empty_title();
+  let hint = text.empty_hint();
+  if count { title = text.zero_title(); hint = text.zero_hint(); }
+  let view = load64(add(controls, 192));
+  if view {
+    store64(view, canvas);
+    store64(357, add(canvas, 8));
+    drop ui.hide(view, 0);
+  } else {
+    view = ui.canvas(canvas, 712, 357);
+    drop ui.paint(view, 0x161e29, 10);
+    drop ui.icon(canvas, text.empty_folder(), 336, 114, 40, ui.muted());
+    store64(ui.put(root, view, 24, 258, 712, 357), add(controls, 192));
+  }
+  drop ui.update_label(canvas, add(controls, 200), report.str(title), 16, 172, 680, 19, 1, ui.white(), 2);
+  drop ui.update_label(canvas, add(controls, 208), report.str(hint), 16, 208, 680, 13, 0, ui.muted(), 2);
+  return 0;
+}
+
+fn map(root, controls, data) {
+  memory weights 1608;
+  memory rects 6432;
+  let listed = report.items(data);
+  let total = load64(add(data, 24));
+  let actual = load64(add(data, 72));
+  let i = 0;
+  let left = total;
+  while lt(i, listed) {
+    let bytes = load64(report.row(data, i));
+    store64(bytes, add(weights, mul(i, 8)));
+    left = sub(left, bytes);
+    i = add(i, 1);
+  }
+  let count = listed;
+  if lt(listed, actual) {
+    store64(left, add(weights, mul(listed, 8)));
+    count = add(count, 1);
+  }
+  drop ui.update_label(root, add(controls, 184), report.count(actual), 938, 230, 105, 12, 0, ui.muted(), 1);
+  if eq(total, 0) { drop empty(root, controls, count); }
+  else { drop ui.hide(load64(add(controls, 192)), 1); }
+  if layout.build(weights, count, rects, 717, 362) { host.exit(2); }
+  i = 0;
+  while lt(i, count) {
+    drop tile(root, controls, add(rects, mul(i, 32)), i, data, load64(add(weights, mul(i, 8))));
+    i = add(i, 1);
+  }
+  while lt(i, load64(add(controls, 248))) {
+    drop hide_tile(tile_cell(controls, i));
+    i = add(i, 1);
+  }
+  store64(count, add(controls, 248));
+  store64(left, add(controls, 256));
+  drop ui.list(root, add(controls, 224), add(controls, 232), count);
+  let top = sub(layout.document_height(count), layout.viewport());
+  return rows(controls, data, appkit.points(top), 1);
+}
+
+fn render(win, controls, job, path, depth) {
+  memory intro_view 16;
+  let root = add(controls, 16);
+  if job {
+    if eq(load64(add(controls, 40)), 0) { drop build_map(root, controls); }
+    drop pathbar(root, controls, job, path, depth);
+    drop stats(root, controls, job);
+    drop map(root, controls, worker.state(job));
+    let rgb = ui.mint();
+    if bitor(load64(add(worker.state(job), 64)), eq(worker.comparison(job), 2)) { rgb = ui.orange(); }
+    let summary = ui.update_label(root, add(controls, 176), report.summary(job), 523, 636, 533, 12, 0, rgb, 1);
+    drop appkit.set(summary, text.set_color(), ui.color(rgb));
+    drop ui.note(controls, report.str(text.guide()), ui.muted());
+  } else {
+    let surface = ui.canvas(root, ui.window_width(), ui.window_height());
+    drop ui.paint(surface, ui.ink(), 0);
+    let splash = ui.canvas(intro_view, ui.window_width(), ui.window_height());
+    drop intro(intro_view, controls);
+    store64(ui.put(root, splash, 0, 0, ui.window_width(), ui.window_height()), add(controls, 32));
+    drop header(root, controls);
+    let feedback = ui.label(root, report.str(text.title()), 24, 636, 496, 12, 0, ui.muted(), 0);
+    store64(feedback, add(controls, 8));
+    drop appkit.set(win, text.set_content(), surface);
+  }
+  return 0;
+}

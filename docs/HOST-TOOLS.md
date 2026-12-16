@@ -100,6 +100,90 @@ explicitly requests a different output profile. Edit the referenced project
 to change its modules. Projects and forwarding paths require a native compiler
 from the project-manifest release or later.
 
+## macOS function imports
+
+The native `build` and `run` commands accept one optional import file
+under `[targets.macos]`. Here is a complete program that calls the system
+clock and returns success when it reads a nonzero value.
+
+`gaut.project`
+
+```text
+[targets.macos]
+@imports = imports.tsv
+app = main.gaut
+```
+
+`imports.tsv` (literal tabs)
+
+```text
+module	api
+ticks	mach_absolute_time	w:
+```
+
+`main.gaut`
+
+```gaut
+fn main() {
+  return eq(api.ticks(), 0);
+}
+```
+
+The first row names a module supplied by this project. Each subsequent
+declaration gives a local function name, a native symbol without the
+Mach-O prefix underscore, and a fixed signature. The initial library is
+libSystem. A two-column `library` row gives an absolute dylib or framework
+binary path for subsequent declarations. See the
+[AppKit example](../gaut/examples/window/imports.tsv).
+
+The letter before the colon specifies the result. Each letter after it
+consumes one Gaut word in source order. For example, `w:wwd` takes two
+integer or address words and one binary64 bit pattern and returns a word.
+
+| Letter | Apple arm64 convention | Input | Result |
+| --- | --- | --- | --- |
+| `w` | Integer or pointer | All 64 bits | All 64 bits |
+| `i` | 32-bit integer | Low 32 bits | Low 32 bits, zero extended |
+| `b` | Boolean | Low bit | Low bit |
+| `d` | Double | Raw binary64 bits | Raw binary64 bits |
+| `r` | Four consecutive doubles by value | Address of four aligned words | Unsupported |
+| `v` | Void | Unsupported | Gaut result is zero |
+
+The compiler accepts up to eight integer and eight floating-point argument
+registers independently. A rectangle uses four floating-point registers.
+Calls use the ordinary Gaut name and arity checks. With known block extents
+the compiler also checks the first and last eight-byte reads of a rectangle.
+The author must supply the exact native signature, valid pointers, storage
+lifetimes and object ownership rules. An opaque `w` argument provides no
+information about the bytes accessed or retained by a foreign function.
+Native callbacks into Gaut, variadic calls, stack arguments, aggregate
+results and imports of data symbols are unsupported.
+
+The manifest is limited to 16 KiB, 128 declarations, eight additional
+libraries and one of the 64 module slots. Use simple identifiers, one
+declaration per line. Blank lines and lines starting with `#` are ignored.
+The additional library load commands together have 352 bytes of header
+space, including each 24-byte command header, NUL-terminated path and
+alignment to eight bytes. With any reachable import the compiler loads
+every declared library, allowing a framework to register Objective-C
+classes. Only reachable functions get code and bindings. Multiple signatures
+of one library symbol share its pointer. Missing symbols are diagnosed by
+the system loader at launch. If no import is reachable, the executable has
+the ordinary layout.
+
+The native compiler emits a Mach-O data page and chained fixups for
+Apple Silicon macOS 12 or later. It writes the code signature itself.
+No Swift or C compilation, assembly or external linking step is needed.
+The selected native library or framework remains a runtime dependency.
+An import project always receives a full build, including when
+`--incremental` is supplied. The compiler neither reads nor updates its
+module cache for that build. An inactive macOS section never opens the
+import file. Host import metadata is unavailable to resident workspace
+requests and cannot be forwarded to another output format.
+
+[Headless checks](../tests/cases/macos-imports.case) ·
+[Window and event loop](../gaut/examples/window/README.md)
+
 ## Incremental builds
 
 Keep the same output path across edits. On macOS and Linux the native

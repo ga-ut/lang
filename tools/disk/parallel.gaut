@@ -105,16 +105,50 @@ fn work(context, first, end, slot) {
   let i = 0;
   while lt(i, end) {
     if eq(i, first) { store64(cursor, add(frame, 24)); }
-    cursor = scan.next_name(cursor, load64(cursor));
+    cursor = scan.next_name(cursor, load32(cursor));
     i = add(i, 1);
   }
   store64(0, frame);
   store64(cursor, add(frame, 32));
   store64(sub(end, first), add(frame, 56));
   while frame {
-    frame = scan.step(slot, frame, path, buffer, stack);
+    frame = scan.step(slot, frame, path, buffer, stack, 0);
   }
   return 0;
+}
+
+# A single subtree can strand all but one range worker. Only move the
+# split when that folder reports more than twice the remaining work.
+# Charge one visit per sibling and keep the original split on missing
+# hints. The bounded name arena holds fewer than 2^22 such 32-bit counts.
+fn dominant(frame) {
+  let cursor = load64(add(frame, 24));
+  let end = load64(add(frame, 32));
+  let total = load64(add(frame, 56));
+  let largest = 0;
+  let candidate = 0;
+  while lt(cursor, end) {
+    let weight = load32(add(cursor, 4));
+    if eq(weight, 0xffffffff) { candidate = 0; cursor = end; }
+    else {
+      total = add(total, weight);
+      if lt(largest, weight) { largest = weight; candidate = cursor; }
+      cursor = scan.next_name(cursor, load32(cursor));
+    }
+  }
+  if eq(lt(mul(2, sub(total, largest)), largest), 0) { candidate = 0; }
+  return candidate;
+}
+
+# Confirm both a useful width and enough siblings for the worker budget.
+fn split_target(frame, dev, minimum, budget, buffer) {
+  let target = dominant(frame);
+  if target {
+    if lt(minimum, budget) { minimum = budget; }
+    let parent = load64(add(frame, 8));
+    if eq(disk.can_split(parent, add(target, 8), dev, minimum, buffer), 0) { target = 0; }
+  }
+  return target;
 }
 
 fn split(state, frame, path, buffer, stack, jobs) {

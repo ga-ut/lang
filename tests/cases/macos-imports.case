@@ -1,0 +1,47 @@
+# Stage both hosts. Neither the native call test nor the build needs a display.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/macos-imports/gaut.project	-	gaut.project
+stage	tests/fixtures/macos-imports/imports.tsv	-	imports.tsv
+stage	tests/fixtures/macos-imports/main.gaut	-	main.gaut
+stage	tests/fixtures/macos-imports/fallback.gaut	-	fallback.gaut
+stage	tests/fixtures/macos-imports/arity.gaut	-	arity.gaut
+stage	tests/fixtures/macos-imports/short.gaut	-	short.gaut
+stage	tests/fixtures/macos-imports/bad.tsv	-	bad.tsv
+stage	tests/fixtures/macos-imports/macos.units	-	macos.units
+enter-release
+
+# Both hosts emit Mach-O. Only the native profile runs on this host.
+compile	macos	gaut.project	imported
+incremental	macos	gaut.project	rebuilt
+same	imported	rebuilt
+compile	-	gaut.project	app
+execute	./app
+run-source	gaut.project
+project	linux	macos.units	-
+
+# Imported functions participate in ordinary call and fixed-block checks.
+stage	arity.gaut	-	main.gaut
+expect	main.gaut:2:10: module app: wrong argument count for api.pid (expected 0, got 1)\n
+compile	macos	gaut.project	imported
+same	imported	rebuilt
+stage	short.gaut	-	main.gaut
+expect	main.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	gaut.project	imported
+same	imported	rebuilt
+
+# A malformed signature must fail even when no symbols are referenced.
+# The Linux target must not read that file.
+stage	fallback.gaut	-	main.gaut
+compile	macos	gaut.project	unused
+compile	macos	fallback.gaut	plain
+same	unused	plain
+stage	bad.tsv	-	imports.tsv
+project	macos	gaut.project	-
+compile	linux	gaut.project	fallback
+compile	linux	fallback.gaut	plain
+same	fallback	plain

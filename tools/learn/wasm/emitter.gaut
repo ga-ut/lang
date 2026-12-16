@@ -1,0 +1,161 @@
+# The code index is a function ordinal. Byte positions use a separate cursor.
+fn writing(state) { return eq(compiler.state_get(state, 216), 3); }
+fn trusted(state) { return compiler.state_get(state, 480); }
+fn constant(state, value) {
+  drop binary.byte(state, 0x42);
+  return binary.signed(state, value);
+}
+
+fn indexed(state, opcode, index) {
+  drop binary.byte(state, opcode);
+  return binary.unsigned(state, index);
+}
+
+# The only import accepts three operands, operation and source offset.
+fn adapter(state, operation, count, location, outputs) {
+  while lt(count, 3) {
+    drop constant(state, 0);
+    count = add(count, 1);
+  }
+  drop constant(state, operation);
+  drop constant(state, location);
+  drop indexed(state, 0x10, 0);
+  if eq(outputs, 0) { drop binary.byte(state, 0x1a); }
+  return 0;
+}
+
+fn position(state) {
+  let frame = add(add(state, 32768), mul(sub(compiler.state_get(state, 120), 1), 64));
+  let unit = request.entry(compiler.state_get(state, 240), compiler.state_get(state, 176));
+  return sub(load64(frame), load64(add(unit, 16)));
+}
+
+fn emit_effect(state, id) {
+  if lt(66, id) { drop compiler.fail(state); }
+  if writing(state) {
+    if eq(id, 66) {
+      drop adapter(state, id, 1, position(state), 0);
+      drop binary.byte(state, 0);
+    } else { drop adapter(state, id, 3, position(state), 1); }
+  }
+  return 0;
+}
+
+fn emit_function_entry(state) {
+  if writing(state) {
+    let index = compiler.state_get(state, 184);
+    let entry = compiler.function_at(state, index);
+    let parameters = load64(add(entry, 16));
+    let slots = load32(add(entry, 36));
+    drop compiler.state_set(state, 488, binary.reserve(state));
+    drop compiler.state_set(state, 496, parameters);
+    drop compiler.state_set(state, 504, slots);
+    drop compiler.state_set(state, 512, 0);
+    drop compiler.state_set(state, 520, 0);
+    drop compiler.state_set(state, 528, 0);
+    # Two extra locals preserve store operands in the compiler module.
+    drop binary.byte(state, 1);
+    drop binary.unsigned(state, add(sub(slots, parameters), mul(trusted(state), 2)));
+    drop binary.byte(state, 0x7e);
+    if eq(trusted(state), 0) {
+      drop constant(state, index);
+      drop adapter(state, 0, 1, 0, 0);
+    }
+  }
+  return 0;
+}
+
+fn emit_return(state) {
+  if writing(state) {
+    if eq(trusted(state), 0) {
+      drop constant(state, compiler.state_get(state, 184));
+      drop adapter(state, 1, 1, 0, 0);
+    }
+    drop binary.byte(state, 0x0b);
+    drop binary.finish(state, compiler.state_get(state, 488));
+  }
+  return compiler.state_set(state, 136, add(compiler.state_get(state, 136), 1));
+}
+
+fn emit_local_set(state, slot) {
+  if writing(state) {
+    let pending = compiler.state_get(state, 496);
+    # Wasm parameters already occupy the initial slots.
+    if pending { drop compiler.state_set(state, 496, sub(pending, 1)); }
+    else { drop indexed(state, 0x21, slot); }
+  }
+  return 0;
+}
+
+# The parser increments loop depth before the predicate. Emit the block
+# and loop before its first value, including a call without arguments.
+fn before_value(state) {
+  let loops = compiler.state_get(state, 256);
+  if lt(compiler.state_get(state, 512), loops) {
+    drop compiler.state_set(state, 512, loops);
+    drop compiler.state_set(state, 520, 1);
+    drop binary.byte(state, 0x02);
+    drop binary.byte(state, 0x40);
+    drop binary.byte(state, 0x03);
+    drop binary.byte(state, 0x40);
+  }
+  return 0;
+}
+
+fn remember(state, kind, value) {
+  if writing(state) {
+    drop before_value(state);
+    if eq(kind, 1) { drop constant(state, value); }
+    else { drop indexed(state, 0x20, value); }
+  }
+  return 0;
+}
+
+fn emit_call(state) {
+  if writing(state) { drop before_value(state); }
+  return 0;
+}
+
+# A jump precedes else or closes a loop. Only the latter drops a level.
+fn emit_jump(state) {
+  let loop_end = 0;
+  if writing(state) {
+    let loops = compiler.state_get(state, 256);
+    loop_end = lt(loops, compiler.state_get(state, 512));
+    if loop_end {
+      drop compiler.state_set(state, 512, loops);
+      drop indexed(state, 0x0c, 0);
+      drop binary.byte(state, 0x0b);
+      drop binary.byte(state, 0x0b);
+    } else {
+      drop binary.byte(state, 0x05);
+      drop compiler.state_set(state, 528, 1);
+    }
+  }
+  return loop_end;
+}
+
+fn patch_branch(state, index, destination, link) {
+  if writing(state) {
+    if link { drop indexed(state, 0x10, add(destination, 1)); }
+    else { if eq(index, 0) { drop binary.byte(state, 0x0b); } }
+  }
+  return 0;
+}
+
+fn patch_condition(state, site, destination) {
+  if writing(state) {
+    if eq(bitor(site, compiler.state_get(state, 528)), 0) { drop binary.byte(state, 0x0b); }
+    drop compiler.state_set(state, 528, 0);
+  }
+  return 0;
+}
+
+# Wasm manages its own temporary values and locals. Only explicit drop
+# reaches take_operand through this parser.
+fn take_operand(state, fallback, flexible) {
+  if writing(state) { drop binary.byte(state, 0x1a); }
+  return 0;
+}
+fn exchange_locals(state, plan) { return 0; }
+fn spill_operands(state) { return 0; }

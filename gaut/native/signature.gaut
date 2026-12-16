@@ -1,19 +1,25 @@
 # Ad-hoc SHA-256 CodeDirectory for the compiler's arm64 Mach-O layout.
 # Append a single SuperBlob in __LINKEDIT after its existing string table.
 fn seal(image, size) {
+  return append(image, size, sub(size, 4096), sub(size, 4096), add(image, 256));
+}
+
+# Both layouts end with __LINKEDIT. Only the code pages are executable.
+fn append(image, size, text_size, link_offset, segment) {
+  let command = add(image, add(32, load32(add(image, 20))));
   let pages = shr(add(size, 16383), 14);
   let hash_offset = 93;
   let directory_size = add(hash_offset, mul(pages, 32));
   let blob_size = add(20, directory_size);
-  let link_size = add(4096, blob_size);
-  store32(9, add(image, 16));
-  store32(472, add(image, 20));
-  store64(bitand(add(link_size, 16383), 0xffffffffffffc000), add(image, 288));
-  store64(link_size, add(image, 304));
-  store32(0x1d, add(image, 488));
-  store32(16, add(image, 492));
-  store32(size, add(image, 496));
-  store32(blob_size, add(image, 500));
+  let link_size = add(sub(size, link_offset), blob_size);
+  store32(add(load32(add(image, 16)), 1), add(image, 16));
+  store32(add(load32(add(image, 20)), 16), add(image, 20));
+  store64(bitand(add(link_size, 16383), 0xffffffffffffc000), add(segment, 32));
+  store64(link_size, add(segment, 48));
+  store32(0x1d, command);
+  store32(16, add(command, 4));
+  store32(size, add(command, 8));
+  store32(blob_size, add(command, 12));
 
   let blob = add(image, size);
   let i = 0;
@@ -32,7 +38,7 @@ fn seal(image, size) {
   drop sha256.put32(add(cd, 28), pages);
   drop sha256.put32(add(cd, 32), size);
   drop sha256.put32(add(cd, 36), 0x2002000e);
-  drop sha256.put32(add(cd, 76), sub(size, 4096));
+  drop sha256.put32(add(cd, 76), text_size);
   drop sha256.put32(add(cd, 84), 1);
   store32(0x74756167, add(cd, 88));
   i = 0;

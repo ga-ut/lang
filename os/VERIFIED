@@ -1,5 +1,48 @@
 Gaut verification
-2026-12-13
+2026-12-16
+
+Hosted macOS function imports (2026-12-16)
+
+The native builder can add a module of fixed-signature imports between
+the two ordinary compiler passes. The resident compiler uses the same
+passes without imports. The source language, primitive and effect lists,
+four profiles and resident request format are unchanged.
+
+In networkless AArch64 QEMU the c834664 resident compiler built each
+transition image. The following two resident generations and the native
+freestanding build matched each transition byte for byte. These checks
+exercise the resident compilers, not the NVDLA accelerator.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   fc16a4e2516cfdc24fdb9111613270646d2ee29faabc31e1715a3c72ad348e73
+virt-net               147456   37d9e274b295b6441e1be6708d7f87a80f8ff8508a64f80d55b2d40e7eb44935
+nvdla-vp/resident      147456   52289ac3495ec867f8c96e8175c8b5b0989a919a675914c8c56be153f367c4c4
+
+The c834664 native compiler reproduced both new hosted compilers. The
+new macOS compiler reproduced the signed window program with PATH set
+to an empty directory throughout all three builds.
+
+Five single-file programs across all four profiles, the macOS and Linux
+copy projects, Gaut Disk and range-sum gave 24 reference images from
+c834664. Each full, cold incremental and warm incremental build reproduced
+the matching reference. The Disk and range-sum checks passed on macOS.
+
+On Apple M4, macOS 27.2.1, the window example called AppKit through
+three Objective-C runtime symbols. The source runner, native executable
+and local application bundle each showed a window and closed it through
+the button action. Two separate launches also closed on a button click
+and another closed on Command-W. No Swift or C shim was involved.
+
+One qualification run stopped after 13 cases at the Ethernet receive
+timing check. The 500 ms idle sample used zero CPU centiseconds. The
+diagnostic did not distinguish early output from excess CPU in the first
+100 ms. No timing bounds were changed.
+
+The full retry with the same compiler and test cases passed all 56 cases
+in one run, reproduced all four retained files, checked their SHA-256
+values and qualified all four profiles. The 500 ms Ethernet sample and
+two-second serial sample each used zero CPU centiseconds. Guests requested
+shutdown, QEMU exited successfully and no AArch64 emulator remained.
 
 Transfer starts with runtime counts (2026-12-13)
 

@@ -1,0 +1,4 @@
+fn main() {
+  memory rect 24;
+  return api.width(rect);
+}

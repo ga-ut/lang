@@ -1,0 +1,18 @@
+module	api
+library	/System/Library/Frameworks/AppKit.framework/AppKit
+library	/usr/lib/libobjc.A.dylib
+class_named	objc_getClass	w:w
+selector	sel_registerName	w:w
+get	objc_msgSend	w:ww
+get_with	objc_msgSend	w:www
+get_pair	objc_msgSend	w:wwww
+get_button	objc_msgSend	w:wwwww
+get_scalar	objc_msgSend	w:wwd
+init_window	objc_msgSend	w:wwrwwb
+check	objc_msgSend	b:ww
+accept	objc_msgSend	b:www
+send	objc_msgSend	v:ww
+set	objc_msgSend	v:www
+set_flag	objc_msgSend	v:wwb
+set_frame	objc_msgSend	v:wwr
+next_event	objc_msgSend	w:wwwwwb

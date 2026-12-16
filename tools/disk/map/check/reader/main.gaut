@@ -1,0 +1,49 @@
+# Compare an isolated reader's published rows with a direct serial scan.
+# Pass a stable, readable fixture. A second argument must be a regular file.
+fn wait(job) {
+  let status = worker.wait(job);
+  while eq(status, 0) { status = worker.wait(job); }
+  if eq(eq(status, worker.poll(job)), 0) { status = 3; }
+  if job { if worker.queue(job) { status = 4; } }
+  return status;
+}
+
+fn read(path, expected, both) {
+  let job = worker.start(path, both);
+  # Also exercise the fallback for a missing notification descriptor.
+  if both { if job { drop worker.unwatch(job); } }
+  let ok = eq(wait(job), 1);
+  if ok {
+    ok = eq(worker.comparison(job), both);
+    ok = bitand(ok, lt(0, worker.jobs(job)));
+    ok = bitand(ok, eq(worker.compare(expected, worker.state(job)), 1));
+  }
+  drop worker.release(job);
+  return ok;
+}
+
+fn main() {
+  memory expected 144;
+  memory plan 48;
+  memory status 8;
+  if eq(eq(load64(host.startup()), 3), 0) { host.exit(2); }
+  let path = sys.arg(1);
+  drop task.detect(plan, 1);
+  if scan.run(expected, path, 1, 0, rank.max_rows(), plan) { host.exit(3); }
+  let ok = read(path, expected, 0);
+  ok = bitand(ok, read(path, expected, 1));
+  drop scan.finish(expected);
+  let invalid = worker.start(sys.arg(2), 0);
+  ok = bitand(ok, lt(0, invalid));
+  ok = bitand(ok, eq(wait(invalid), 2));
+  drop worker.release(invalid);
+  let pending = worker.start(path, 0);
+  ok = bitand(ok, lt(0, pending));
+  if pending {
+    let pid = load64(pending);
+    drop worker.release(pending);
+    # wait4 must now return ECHILD, even if the scan beat cancellation.
+    ok = bitand(ok, eq(sys.call(7, pid, status, 1, 0, 0, 0), sub(0, 10)));
+  }
+  return eq(ok, 0);
+}

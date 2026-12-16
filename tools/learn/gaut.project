@@ -1,0 +1,24 @@
+[modules]
+@text = strings.tsv
+app = main.gaut
+render = render.gaut
+diagram = word.gaut
+bootstrap = bootstrap.gaut
+compiler = ../../gaut/compiler/compiler.gaut
+lexer = ../../gaut/compiler/lexer.gaut
+parser = ../../gaut/compiler/parser.gaut
+span = ../../gaut/compiler/span.gaut
+symbols = ../../gaut/compiler/symbols.gaut
+binary = wasm/binary.gaut
+emitter = wasm/emitter.gaut
+operands = wasm/operands.gaut
+request = wasm/request.gaut
+incremental = wasm/incremental.gaut
+sys = ../../gaut/native/sys.gaut
+files = ../../gaut/native/files.gaut
+
+[targets.macos]
+platform = ../../gaut/adapters/macos/native.gaut
+
+[targets.linux]
+platform = ../../gaut/adapters/linux/native.gaut

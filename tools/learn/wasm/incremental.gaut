@@ -1,0 +1,2 @@
+# Each Playground run parses fresh source. There is no cache to update.
+fn note_call(state, address, length, arguments) { return 0; }

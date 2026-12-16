@@ -1,0 +1,60 @@
+fn content(win) {
+  let icon = appkit.symbol(text.symbol());
+  let title = appkit.label(text.greeting(), 30, 1, 0);
+  let detail = appkit.label(text.detail(), 16, 0, 0);
+  let platform = appkit.label(text.platform(), 13, 0, 1);
+  let button = appkit.close_button(win, text.button(), text.shortcut());
+  let ready = bitand(lt(0, icon), lt(0, button));
+  ready = bitand(ready, bitand(lt(0, title), bitand(lt(0, detail), lt(0, platform))));
+  if ready {
+    drop appkit.place(win, icon, 218, 218, 64, 64);
+    drop appkit.place(win, title, 20, 160, 460, 42);
+    drop appkit.place(win, detail, 20, 126, 460, 24);
+    drop appkit.place(win, platform, 20, 99, 460, 21);
+    drop appkit.place(win, button, 190, 28, 120, 36);
+  } else { button = 0; }
+  return button;
+}
+
+fn print(value) {
+  return sys.write(1, value, sys.length(value));
+}
+
+fn main() {
+  let argc = load64(host.startup());
+  let smoke = 0;
+  if eq(argc, 2) {
+    # --smoke
+    smoke = sys.word(sys.arg(1), 7, 0x656b6f6d732d2d);
+  }
+  if eq(bitor(eq(argc, 1), smoke), 0) {
+    drop sys.write(2, text.usage(), sys.length(text.usage()));
+    host.exit(2);
+  }
+
+  let pool = appkit.begin_pool();
+  let app = appkit.launch();
+  let status = 1;
+  if app {
+    let win = appkit.window(text.title(), 500, 320);
+    if win {
+      let button = content(win);
+      if button {
+        let id = appkit.show(app, win);
+        if id {
+          if smoke {
+            drop print(text.visible());
+            drop print(appkit.number_string(id));
+            drop print(text.newline());
+          }
+          status = appkit.run(app, win, button, mul(smoke, 3));
+        }
+      }
+      drop appkit.release_window(win);
+    }
+  }
+  drop appkit.end_pool(pool);
+  if status { drop sys.write(2, text.failed(), sys.length(text.failed())); }
+  else { if smoke { drop print(text.closed()); } }
+  return status;
+}

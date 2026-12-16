@@ -1,0 +1,174 @@
+# After the guest module has been read, reuse the compiler workspace.
+# Pages 20..33 hold the fixed arena, 34..47 its per-byte write flags.
+# No old byte is readable until the new invocation has written it.
+fn start() {
+  store64(3145728, 0);  # Next frame, pages 48..49
+  store64(0, 8);        # Live block count, records start at page 50
+  store64(1, 16);       # Next tag, never reused
+  store64(0, 24);       # Consumed stdin
+  store64(0, 4104);     # stdout length
+  store64(0, 4112);     # stderr length
+  return 0;
+}
+
+# Each frame remembers its first block. Acyclic calls and 16 KiB of
+# source bound the depth well below the 16384 available frame records.
+fn frame(function, leave, pos) {
+  let top = load64(0);
+  if leave {
+    if eq(top, 3145728) { drop report.fail(27, pos); }
+    top = sub(top, 8);
+    if eq(eq(load32(top), function), 0) { drop report.fail(27, pos); }
+    store64(load32(add(top, 4)), 8);
+  } else {
+    if eq(top, 3276800) { drop report.fail(20, pos); }
+    store32(function, top);
+    store32(load64(8), add(top, 4));
+    top = add(top, 8);
+  }
+  store64(top, 0);
+  return 0;
+}
+
+fn record(index) { return add(3276800, mul(index, 16)); }
+
+# One fixed declaration per aligned offset. Repeated references in this
+# invocation keep their tag and contents, even inside a loop.
+fn base(offset, size, pos) {
+  if bitor(eq(size, 0), eq(span.contains(917504, offset, size), 0)) { drop report.fail(20, pos); }
+  let count = load64(8);
+  # Pages 78..84 have a 32-bit index for each 8-byte aligned offset.
+  # Check both frame membership and offset before trusting a reused slot.
+  let slot = add(5111808, shr(offset, 1));
+  let index = load32(slot);
+  let tag = 0;
+  if bitand(lt(index, count), eq(lt(index, load32(sub(load64(0), 4))), 0)) {
+    let item = record(index);
+    if eq(load32(item), offset) { tag = load64(add(item, 8)); }
+  }
+  if eq(tag, 0) {
+    tag = load64(16);
+    if bitor(lt(0xffffffff, tag), eq(count, 114688)) { drop report.fail(20, pos); }
+    store32(count, slot);
+    let block = record(count);
+    store32(offset, block);
+    store32(size, add(block, 4));
+    store64(tag, add(block, 8));
+    store64(add(tag, 1), 16);
+    store64(add(count, 1), 8);
+    let flags = add(2228224, offset);
+    let end = add(flags, size);
+    while lt(7, sub(end, flags)) { store64(0, flags); flags = add(flags, 8); }
+    while lt(flags, end) { store8(0, flags); flags = add(flags, 1); }
+  }
+  return add(shl(tag, 32), add(offset, 8));
+}
+
+# Live records remain ordered by tag when a return pops a whole suffix.
+# The guest supplies only a virtual address, never a linear memory index.
+fn checked(address, size, alignment, pos) {
+  let tag = shr(address, 32);
+  let first = 0;
+  let count = load64(8);
+  let end = count;
+  while lt(first, end) {
+    let mid = shr(add(first, end), 1);
+    if lt(load64(add(record(mid), 8)), tag) { first = add(mid, 1); }
+    else { end = mid; }
+  }
+  if bitor(eq(tag, 0), eq(lt(tag, load64(16)), 0)) { drop report.fail(22, pos); }
+  if eq(first, count) { drop report.fail(21, pos); }
+  let block = record(first);
+  if eq(eq(load64(add(block, 8)), tag), 0) { drop report.fail(21, pos); }
+  let at = sub(bitand(address, 0xffffffff), 8);
+  if eq(span.contains(load32(add(block, 4)), sub(at, load32(block)), size), 0) {
+    drop report.fail(23, pos);
+  }
+  if bitand(at, sub(alignment, 1)) { drop report.fail(add(24, eq(alignment, 8)), pos); }
+  return at;
+}
+
+fn access(a, b, id, pos) {
+  let writing = lt(34, id);
+  let address = a;
+  if writing { address = b; id = sub(id, 3); }
+  let width = 1;
+  if eq(id, 33) { width = 4; }
+  if eq(id, 34) { width = 8; }
+  let at = checked(address, width, width, pos);
+  let data = add(1310720, at);
+  let flags = add(2228224, at);
+  let result = 0;
+  if writing {
+    if eq(width, 1) { store8(a, data); store8(255, flags); }
+    if eq(width, 4) { store32(a, data); store32(0xffffffff, flags); }
+    if eq(width, 8) { store64(a, data); store64(0xffffffffffffffff, flags); }
+  } else {
+    if eq(width, 1) {
+      if eq(load8(flags), 0) { drop report.fail(26, pos); }
+      result = load8(data);
+    }
+    if eq(width, 4) {
+      if lt(load32(flags), 0xffffffff) { drop report.fail(26, pos); }
+      result = load32(data);
+    }
+    if eq(width, 8) {
+      if lt(load64(flags), 0xffffffffffffffff) { drop report.fail(26, pos); }
+      result = load64(data);
+    }
+  }
+  return result;
+}
+
+fn read(fd, address, size, pos) {
+  if fd { drop report.fail(28, pos); }
+  let at = checked(address, size, 1, pos);
+  let consumed = load64(24);
+  let remaining = sub(load64(4096), consumed);
+  if lt(remaining, size) { size = remaining; }
+  let input = add(1245184, consumed);
+  let end = add(input, size);
+  while lt(input, end) {
+    store8(load8(input), add(1310720, at));
+    store8(255, add(2228224, at));
+    input = add(input, 1);
+    at = add(at, 1);
+  }
+  store64(add(consumed, size), 24);
+  return size;
+}
+
+fn write(fd, address, size, pos) {
+  if lt(1, sub(fd, 1)) { drop report.fail(29, pos); }
+  if lt(sub(65536, add(load64(4104), load64(4112))), size) { drop report.fail(30, pos); }
+  let at = checked(address, size, 1, pos);
+  let length = add(4096, mul(fd, 8));
+  let out = add(mul(add(15, fd), 65536), load64(length));
+  let end = add(at, size);
+  while lt(at, end) {
+    if eq(load8(add(2228224, at)), 0) { drop report.fail(26, pos); }
+    store8(load8(add(1310720, at)), out);
+    out = add(out, 1);
+    at = add(at, 1);
+  }
+  store64(add(load64(length), size), length);
+  return size;
+}
+
+# Direct Wasm import of the guest. IDs and positions come from the emitter.
+fn op(a, b, c, id, pos) {
+  let result = 0;
+  if lt(sub(id, 32), 6) { result = access(a, b, id, pos); }
+  else {
+    if lt(id, 3) {
+      if eq(id, 2) { result = base(a, b, pos); }
+      else { drop frame(a, id, pos); }
+    } else {
+      if eq(id, 64) { result = read(a, b, c, pos); }
+      if eq(id, 65) { result = write(a, b, c, pos); }
+      if eq(id, 66) { drop report.exit(a); }
+      if lt(2, sub(id, 64)) { drop report.fail(31, pos); }
+    }
+  }
+  return result;
+}

@@ -1,0 +1,3 @@
+fn main() {
+  return api.pid(1);
+}

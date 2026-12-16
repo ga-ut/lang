@@ -1,0 +1,224 @@
+# One shared mapping per request. The UI owns the PID, status and kqueue.
+# Only the child writes the timings, comparison and scan snapshot. It
+# calls raw Gaut modules exclusively, including in the parallel scan.
+fn jobs(job) { return load64(add(job, 16)); }
+fn elapsed(job) { return load64(add(job, 24)); }
+fn single(job) { return load64(add(job, 32)); }
+fn comparison(job) { return load64(add(job, 40)); }
+fn replayed(job) { return load64(add(job, 48)); }
+fn queue(job) { return load64(add(job, 56)); }
+fn state(job) { return add(job, 64); }
+fn capacity() { return add(208, rank.list_size(rank.max_rows())); }
+
+# Darwin gettimeofday also returns the corresponding Mach absolute time.
+# Use the tick delta so a clock adjustment cannot change the scan time.
+fn ticks() {
+  memory wall 16;
+  memory stamp 8;
+  let value = 0;
+  if eq(sys.call(116, wall, 0, stamp, 0, 0, 0), 0) { value = load64(stamp); }
+  return value;
+}
+
+fn sample(result, path, plan) {
+  memory rate 8;
+  let begin = ticks();
+  drop scan.run(result, path, 1, 0, rank.max_rows(), plan);
+  let stop = ticks();
+  let micros = 0;
+  if bitand(lt(0, begin), lt(begin, stop)) {
+    if eq(sys.call(sub(0, 89), rate, 0, 0, 0, 0, 0), 0) {
+      let divisor = mul(1000, load32(add(rate, 4)));
+      if divisor { micros = layout.divide(mul(sub(stop, begin), load32(rate)), divisor); }
+    }
+  }
+  return micros;
+}
+
+fn same(a, b, size) {
+  let offset = 0;
+  let equal = 1;
+  while bitand(equal, lt(offset, size)) {
+    equal = eq(load8(add(a, offset)), load8(add(b, offset)));
+    offset = add(offset, 1);
+  }
+  return equal;
+}
+
+# Compare all ten counters, the device and the actual ordered rows.
+# A partial read cannot confirm a match, even when the counts agree.
+fn compare(left, right) {
+  let equal = bitand(eq(load64(add(left, 64)), 0), same(left, right, 88));
+  let a = load64(add(left, 120));
+  let b = load64(add(right, 120));
+  equal = bitand(equal, same(a, b, 16));
+  let i = 0;
+  while bitand(equal, lt(i, load64(add(a, 8)))) {
+    let row = load64(rank.row(a, i));
+    equal = same(row, load64(rank.row(b, i)), add(25, sys.length(add(row, 24))));
+    i = add(i, 1);
+  }
+  return sub(2, equal);
+}
+
+# scan.run allocates a private list. Rebuild its pointers in the shared
+# mapping and copy only the used bytes of each row, including the NUL.
+fn publish(job, result) {
+  let from = load64(add(result, 120));
+  let list = add(state(job), 144);
+  drop sys.copy(state(job), result, 144);
+  store64(list, add(state(job), 120));
+  drop sys.copy(list, from, 16);
+  let next = rank.row(list, load64(list));
+  let i = 0;
+  while lt(i, load64(add(list, 8))) {
+    let row = load64(rank.row(from, i));
+    drop sys.copy(next, row, add(25, sys.length(add(row, 24))));
+    store64(next, rank.row(list, i));
+    next = add(next, rank.row_size());
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+fn read(job, path, both) {
+  memory plan 48;
+  memory serial 144;
+  memory result 144;
+  if both {
+    drop task.detect(plan, 1);
+    store64(sample(serial, path, plan), add(job, 32));
+  }
+  drop task.detect(plan, 0);
+  store64(sample(result, path, plan), add(job, 24));
+  store64(load64(add(plan, 32)), add(job, 16));
+  store64(load64(add(plan, 40)), add(job, 48));
+  if both {
+    store64(compare(serial, result), add(job, 40));
+    drop scan.finish(serial);
+  }
+  drop publish(job, result);
+  return scan.finish(result);
+}
+
+# Register only in the parent, after fork. An exit before registration
+# can make kevent fail. poll still reaps that reader. Encode fd + 1 so
+# even a queue assigned descriptor zero can be closed.
+fn watch(job, pid) {
+  memory change 32;
+  let fd = sys.call(362, 0, 0, 0, 0, 0, 0);
+  if eq(sys.error(fd), 0) {
+    store64(pid, change);
+    # Darwin struct kevent packs EVFILT_PROC (-5) and EV_ADD in one word.
+    store32(0x0001fffb, add(change, 8));
+    store32(0x80000000, add(change, 12));
+    store64(0, add(change, 16));
+    store64(0, add(change, 24));
+    if sys.call(363, fd, change, 1, 0, 0, 0) { drop platform.close(fd); }
+    else { store64(add(fd, 1), add(job, 56)); }
+  }
+  return 0;
+}
+
+fn unwatch(job) {
+  let encoded = queue(job);
+  if encoded {
+    store64(0, add(job, 56));
+    drop platform.close(sub(encoded, 1));
+  }
+  return 0;
+}
+
+fn start(path, both) {
+  let job = process.shared(capacity());
+  if sys.error(job) { job = 0; }
+  if job {
+    let pid = process.fork();
+    if eq(pid, 0) {
+      # Own a separate process group before creating any range children.
+      if sys.call(82, 0, 0, 0, 0, 0, 0) { host.exit(1); }
+      host.exit(read(job, path, both));
+    }
+    if sys.error(pid) {
+      drop process.release(job, capacity());
+      job = 0;
+    } else {
+      store64(pid, job);
+      drop watch(job, pid);
+    }
+  }
+  return job;
+}
+
+# WNOHANG. Return 0 while pending, 1 for a published snapshot (including
+# partial scans) and 2 on failure. Only expose the result after reaping.
+fn poll(job) {
+  memory status 8;
+  let ready = 2;
+  if job {
+    ready = load64(add(job, 8));
+    if eq(ready, 0) {
+      let pid = load64(job);
+      let child = sys.call(7, pid, status, 1, 0, 0, 0);
+      if bitand(lt(0, child), eq(eq(child, sub(0, 4)), 0)) {
+        ready = 2;
+        if eq(child, pid) { if eq(load32(status), 0) { ready = 1; } }
+        drop unwatch(job);
+        store64(ready, add(job, 8));
+      }
+    }
+  }
+  return ready;
+}
+
+# Wait only between AppKit events. NOTE_EXIT wakes the UI as soon as the
+# reader exits. The timeout bounds input latency during a long scan.
+fn wait(job) {
+  memory timeout 16;
+  memory event 32;
+  let ready = poll(job);
+  if eq(ready, 0) {
+    store64(0, timeout);
+    let encoded = queue(job);
+    if encoded {
+      store64(8000000, add(timeout, 8));
+      let count = sys.call(363, sub(encoded, 1), 0, 0, event, 1, timeout);
+      if eq(count, 1) {
+        drop unwatch(job);
+        let error = bitand(load32(add(event, 8)), 0x40000000);
+        let exited = shr(load32(add(event, 12)), 31);
+        if bitand(eq(error, 0), exited) {
+          # Wait for the reported exit to become reapable before publishing.
+          ready = sub(2, process.completed(load64(job)));
+          store64(ready, add(job, 8));
+        }
+      } else {
+        if sys.error(count) { if eq(eq(count, sub(0, 4)), 0) { drop unwatch(job); } }
+      }
+    } else {
+      # No queue available. select takes microseconds, kevent nanoseconds.
+      store64(8000, add(timeout, 8));
+      drop sys.call(93, 0, 0, 0, 0, timeout, 0);
+    }
+    if eq(ready, 0) { ready = poll(job); }
+  }
+  return ready;
+}
+
+fn release(job) {
+  if job {
+    if eq(poll(job), 0) {
+      drop unwatch(job);
+      let pid = load64(job);
+      # The window can close even before the child starts. Establish the
+      # group from this side as well, then cancel only this request.
+      drop sys.call(82, pid, pid, 0, 0, 0, 0);
+      if sys.call(37, sub(0, pid), 9, 0, 0, 0, 0) {
+        drop sys.call(37, pid, 9, 0, 0, 0, 0);
+      }
+      drop process.completed(pid);
+    }
+    drop process.release(job, capacity());
+  }
+  return 0;
+}

@@ -30,6 +30,50 @@ fn check_budget() {
   return 0;
 }
 
+# Several name lengths exercise the packed queue. The dominant folder
+# can appear anywhere. Unknown or nearly balanced counts keep the split.
+fn enqueue(frame, end, name, count) {
+  memory item 56;
+  let at = load64(add(frame, 32));
+  store64(name, item);
+  store64(sys.length(name), add(item, 8));
+  store64(count, add(item, 32));
+  drop scan.queue(frame, item, end);
+  return at;
+}
+
+fn check_balance() {
+  memory frame 256;
+  memory state 144;
+  memory buffer 262144;
+  let end = add(frame, 256);
+  store64(0, add(state, 16));
+  store64(0, add(state, 24));
+  drop scan.push(frame, 0, 0, 0, state);
+  let a = enqueue(frame, end, text.du(), 2);
+  let b = enqueue(frame, end, text.allocated(), 2);
+  let c = enqueue(frame, end, text.summary(), 2);
+  drop require(eq(task.dominant(frame), 0), 80);
+  store32(14, add(b, 4));
+  drop require(eq(task.dominant(frame), 0), 81);
+  store32(99, add(b, 4));
+  drop require(eq(task.dominant(frame), b), 82);
+  store32(0xffffffff, add(c, 4));
+  drop require(eq(task.dominant(frame), 0), 83);
+  store32(2, add(b, 4));
+  store32(99, add(c, 4));
+  drop require(eq(task.dominant(frame), c), 84);
+  store32(2, add(c, 4));
+  store32(99, add(a, 4));
+  drop require(eq(task.dominant(frame), a), 85);
+  let fd = disk.root(sys.arg(1));
+  let dev = disk.device(fd);
+  drop require(disk.can_split(fd, text.dot(), dev, 1, buffer), 86);
+  drop require(eq(disk.can_split(fd, text.dot(), dev, 2, buffer), 0), 87);
+  drop platform.close(fd);
+  return 0;
+}
+
 # The matching name in the second range cannot claim the first one's
 # allocation. Every multiply linked file participates, even a non-match.
 fn check_links() {
@@ -101,6 +145,7 @@ fn main() {
   let argc = load64(host.startup());
   drop require(bitor(eq(argc, 2), eq(argc, 3)), 2);
   drop check_budget();
+  drop check_balance();
   drop check_links();
   if eq(argc, 3) {
     let mode = 0;

@@ -1,0 +1,108 @@
+# Scan failures terminate the isolated reader. The GUI keeps its last map.
+fn fatal(message) {
+  drop sys.write(2, message, sys.length(message));
+  host.exit(1);
+  return 0;
+}
+
+# scan.problem counts each occurrence. The window displays the aggregate.
+fn warning(path) { return 0; }
+
+# Formatting starts only after the reader has exited. Return autoreleased
+# NSStrings, never addresses into temporary digit or path buffers.
+fn str(value) { return appkit.string(value); }
+
+fn join(a, b) {
+  return api.get_with(a, api.selector(text.append()), b);
+}
+
+fn suffix(value, tail) { return join(value, str(tail)); }
+fn prefix(head, value) { return join(str(head), value); }
+
+fn number(value, grouped) {
+  memory digits 32;
+  let end = add(digits, 31);
+  store8(0, end);
+  let places = 0;
+  let more = 1;
+  while more {
+    let part = layout.divide(value, 10);
+    end = sub(end, 1);
+    store8(add(48, sub(value, mul(part, 10))), end);
+    value = part;
+    more = lt(0, value);
+    places = add(places, 1);
+    if bitand(grouped, bitand(more, eq(places, 3))) {
+      end = sub(end, 1);
+      store8(44, end);
+      places = 0;
+    }
+  }
+  return str(end);
+}
+
+fn count(value) { return suffix(number(value, 1), text.count()); }
+
+fn tenth(value, unit) {
+  let whole = layout.divide(value, 10);
+  let head = suffix(number(whole, 0), text.dot());
+  return suffix(join(head, number(sub(value, mul(whole, 10)), 0)), unit);
+}
+
+fn elapsed(micros) {
+  return tenth(layout.divide(add(micros, 50), 100), text.ms());
+}
+
+fn size(value) {
+  let unit = text.b();
+  let level = 0;
+  let rest = 0;
+  while lt(999, value) {
+    let next = layout.divide(value, 1000);
+    rest = sub(value, mul(next, 1000));
+    value = next;
+    level = add(level, 1);
+  }
+  if eq(level, 1) { unit = text.kb(); }
+  if eq(level, 2) { unit = text.mb(); }
+  if eq(level, 3) { unit = text.gb(); }
+  if eq(level, 4) { unit = text.tb(); }
+  if eq(level, 5) { unit = text.pb(); }
+  if eq(level, 6) { unit = text.eb(); }
+  let result = 0;
+  if bitand(lt(0, level), lt(value, 100)) {
+    result = tenth(add(mul(value, 10), layout.divide(add(rest, 50), 100)), unit);
+  } else {
+    result = suffix(number(add(value, lt(499, rest)), 0), unit);
+  }
+  return result;
+}
+
+fn filename(path) {
+  let name = str(path);
+  if name { name = appkit.get(name, text.basename()); }
+  else { name = str(text.unknown()); }
+  return name;
+}
+
+fn items(data) {
+  return load64(add(load64(add(data, 120)), 8));
+}
+
+fn row(data, index) {
+  return load64(rank.row(load64(add(data, 120)), index));
+}
+
+fn summary(job) {
+  let data = worker.state(job);
+  let errors = load64(add(data, 64));
+  let info = prefix(text.links(), number(load64(add(data, 40)), 1));
+  info = join(suffix(info, text.skips()), number(load64(add(data, 32)), 1));
+  info = suffix(info, text.excluded());
+  let match = worker.comparison(job);
+  if eq(match, 0) { info = suffix(info, text.fresh()); }
+  if eq(match, 1) { info = str(text.match()); }
+  if eq(match, 2) { info = str(text.changed()); }
+  if errors { info = join(suffix(prefix(text.errors(), count(errors)), text.bar()), info); }
+  return info;
+}

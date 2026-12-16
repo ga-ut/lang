@@ -1,0 +1,74 @@
+# A browser build operates on immutable source units. Match the request
+# layout used by the shared parser, symbol resolver and diagnostics.
+fn entry(project, index) { return add(add(project, 32), mul(index, 48)); }
+
+fn append(project, name, length, source, size, path, path_size) {
+  let count = load64(add(project, 24));
+  let unit = entry(project, count);
+  store64(name, unit);
+  store64(length, add(unit, 8));
+  store64(source, add(unit, 16));
+  store64(size, add(unit, 24));
+  store64(path, add(unit, 32));
+  store64(path_size, add(unit, 40));
+  store64(add(count, 1), add(project, 24));
+  return 0;
+}
+
+fn checksum(bytes, size) {
+  let end = add(bytes, size);
+  let value = 0xcbf29ce484222325;
+  while lt(bytes, end) {
+    value = mul(bitxor(value, load8(bytes)), 0x100000001b3);
+    bytes = add(bytes, 1);
+  }
+  return value;
+}
+
+fn parse(state, project, pass) {
+  drop compiler.state_set(state, 216, pass);
+  drop compiler.state_set(state, 88, 0);
+  drop compiler.state_set(state, 104, 0);
+  drop compiler.state_set(state, 136, 0);
+  let index = 0;
+  while lt(index, load64(add(project, 24))) {
+    let unit = entry(project, index);
+    if eq(pass, 1) { drop symbols.module_add(state, load64(unit), load64(add(unit, 8))); }
+    drop compiler.state_set(state, 176, index);
+    let source = load64(add(unit, 16));
+    drop compiler.state_set(state, 0, source);
+    drop compiler.state_set(state, 8, add(source, load64(add(unit, 24))));
+    drop lexer.next_token(state);
+    if eq(compiler.state_get(state, 32), 0) { drop compiler.fail(state); }
+    while compiler.state_get(state, 32) {
+      drop lexer.require_kind(state, 1);
+      let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
+      if eq(eq(bitand(info, 255), 1), 0) { drop compiler.fail(state); }
+      drop parser.parse_function(state);
+    }
+    index = add(index, 1);
+  }
+  if eq(compiler.state_get(state, 104), 0) { drop compiler.fail(state); }
+  return 0;
+}
+
+# The native generator builds a compiler from source. Its browser instance
+# builds only guests. Neither choice comes from the submitted program.
+fn build(state, project, tables, output, pages) {
+  store64(pages, project);
+  drop compiler.state_set(state, 480, lt(0, pages));
+  drop compiler.state_set(state, 240, project);
+  drop compiler.state_set(state, 16, output);
+  drop compiler.state_set(state, 128, add(output, 786432));
+  drop compiler.open_tables(state, tables, 4194304);
+  drop symbols.init_canonical(state);
+  drop parse(state, project, 1);
+  drop symbols.resolve_calls(state);
+  let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
+  drop symbols.allocate_local_slots(state, queue);
+  drop symbols.check_arguments(state, queue);
+  let code = binary.begin(state);
+  drop parse(state, project, 3);
+  drop binary.finish(state, code);
+  return sub(compiler.state_get(state, 16), output);
+}

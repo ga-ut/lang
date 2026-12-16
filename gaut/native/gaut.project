@@ -22,4 +22,6 @@ resources = resources.gaut
 inputs = inputs.gaut
 sha256 = sha256.gaut
 signature = signature.gaut
+macho = macho.gaut
+imports = imports.gaut
 main = main.gaut

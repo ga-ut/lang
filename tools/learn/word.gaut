@@ -1,0 +1,23 @@
+# Each row is a byte, most significant first. Project the 64 cells in
+# back-to-front order so raised bits can occlude the tiles behind them.
+fn draw(out, value) {
+  let diagonal = 0;
+  while lt(diagonal, 15) {
+    let row = 0;
+    while lt(row, 8) {
+      let column = sub(diagonal, row);
+      if lt(column, 8) {
+        let bit = sub(63, add(mul(row, 8), column));
+        if bitand(shr(value, bit), 1) { drop render.emit(out, text.on()); }
+        else { drop render.emit(out, text.bit()); }
+        drop render.number(out, sub(add(330, mul(column, 29)), mul(row, 29)));
+        drop render.emit(out, text.y());
+        drop render.number(out, add(63, mul(diagonal, 15)));
+        drop render.emit(out, text.close_use());
+      }
+      row = add(row, 1);
+    }
+    diagonal = add(diagonal, 1);
+  }
+  return 0;
+}

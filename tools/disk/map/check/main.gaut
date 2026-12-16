@@ -1,0 +1,139 @@
+fn geometry(rect, x, y, width, height) {
+  let ok = bitand(eq(load64(rect), x), eq(load64(add(rect, 8)), y));
+  ok = bitand(ok, eq(load64(add(rect, 16)), width));
+  return bitand(ok, eq(load64(add(rect, 24)), height));
+}
+
+fn arithmetic() {
+  let max = 0xffffffffffffffff;
+  let ok = eq(layout.divide(max, 1), max);
+  ok = bitand(ok, eq(layout.divide(max, 3), 0x5555555555555555));
+  ok = bitand(ok, eq(layout.divide(max, 0x8000000000000000), 1));
+  ok = bitand(ok, eq(layout.share(0, 0), 0));
+  ok = bitand(ok, eq(layout.share(1, 16), 63));
+  ok = bitand(ok, eq(layout.share(1, 3), 333));
+  ok = bitand(ok, eq(layout.share(0x8000000000000000, max), 500));
+  return bitand(ok, eq(layout.share(max, max), 1000));
+}
+
+fn examples() {
+  memory weights 40;
+  memory boxes 160;
+  store64(0, weights);
+  store64(6, add(weights, 8));
+  store64(0, add(weights, 16));
+  store64(3, add(weights, 24));
+  store64(3, add(weights, 32));
+  let ok = eq(layout.build(weights, 5, boxes, 12, 6), 0);
+  ok = bitand(ok, geometry(boxes, 0, 0, 0, 0));
+  ok = bitand(ok, geometry(add(boxes, 32), 0, 0, 6, 6));
+  ok = bitand(ok, geometry(add(boxes, 64), 0, 0, 0, 0));
+  ok = bitand(ok, geometry(add(boxes, 96), 6, 0, 3, 6));
+  ok = bitand(ok, geometry(add(boxes, 128), 9, 0, 3, 6));
+
+  # Both partitions balance equally. Take the earlier cut, on the long side.
+  store64(2, weights);
+  store64(2, add(weights, 16));
+  ok = bitand(ok, eq(layout.build(weights, 3, boxes, 4, 10), 0));
+  ok = bitand(ok, geometry(boxes, 0, 0, 4, 2));
+  ok = bitand(ok, geometry(add(boxes, 32), 0, 2, 4, 6));
+  ok = bitand(ok, geometry(add(boxes, 64), 0, 8, 4, 2));
+  ok = bitand(ok, eq(layout.build(weights, 3, boxes, 1, 1), 0));
+  ok = bitand(ok, geometry(add(boxes, 32), 0, 0, 1, 1));
+
+  store64(0xfffffffffffffffe, weights);
+  store64(1, add(weights, 8));
+  ok = bitand(ok, eq(layout.build(weights, 2, boxes, 99, 9), 0));
+  ok = bitand(ok, geometry(boxes, 0, 0, 98, 9));
+  ok = bitand(ok, geometry(add(boxes, 32), 98, 0, 1, 9));
+  store64(2, add(weights, 8));
+  ok = bitand(ok, eq(layout.build(weights, 2, boxes, 99, 9), 1));
+  ok = bitand(ok, eq(layout.build(weights, 0, boxes, 99, 9), 0));
+  ok = bitand(ok, eq(layout.build(weights, 202, boxes, 99, 9), 1));
+  return bitand(ok, eq(layout.build(weights, 1, boxes, 0, 9), 1));
+}
+
+# Mark each pixel exactly once in a small reference surface. Reuse the
+# same rectangle array across builds to catch stale coordinates.
+fn coverage(weights, boxes, width, height) {
+  memory pixels 4096;
+  let size = mul(width, height);
+  let ok = bitand(lt(size, 4097), eq(layout.build(weights, 201, boxes, width, height), 0));
+  let i = 0;
+  while bitand(ok, lt(i, size)) { store8(0, add(pixels, i)); i = add(i, 1); }
+  i = 0;
+  let covered = 0;
+  let expected = 0;
+  while bitand(ok, lt(i, 201)) {
+    let box = add(boxes, mul(i, 32));
+    let x = load64(box);
+    let y = load64(add(box, 8));
+    let w = load64(add(box, 16));
+    let h = load64(add(box, 24));
+    if load64(add(weights, mul(i, 8))) { expected = size; }
+    else { ok = geometry(box, 0, 0, 0, 0); }
+    if bitor(lt(width, x), lt(height, y)) { ok = 0; }
+    if bitor(lt(sub(width, x), w), lt(sub(height, y), h)) { ok = 0; }
+    let bottom = add(y, h);
+    while bitand(ok, lt(y, bottom)) {
+      let column = x;
+      while lt(column, add(x, w)) {
+        let address = add(pixels, add(mul(y, width), column));
+        if load8(address) { ok = 0; }
+        store8(1, address);
+        covered = add(covered, 1);
+        column = add(column, 1);
+      }
+      y = add(y, 1);
+    }
+    i = add(i, 1);
+  }
+  return bitand(ok, eq(covered, expected));
+}
+
+fn main() {
+  memory weights 1608;
+  memory boxes 6432;
+  let failed = 0;
+  if eq(arithmetic(), 0) { failed = 1; }
+  if eq(examples(), 0) { failed = 2; }
+  let i = 0;
+  while lt(i, 201) {
+    store64(sub(201, i), add(weights, mul(i, 8)));
+    i = add(i, 1);
+  }
+  if eq(coverage(weights, boxes, 61, 47), 0) { failed = 3; }
+  store64(0xffffffffffff0000, add(weights, 1600));
+  if eq(coverage(weights, boxes, 47, 61), 0) { failed = 4; }
+  if eq(coverage(weights, boxes, 1, 7), 0) { failed = 5; }
+  i = 0;
+  while lt(i, 201) {
+    store64(0, add(weights, mul(i, 8)));
+    i = add(i, 1);
+  }
+  if eq(coverage(weights, boxes, 64, 64), 0) { failed = 6; }
+  if eq(scrolling(), 0) { failed = 7; }
+  return failed;
+}
+
+fn window_at(count, origin, first, end) {
+  memory range 16;
+  let n = layout.visible_rows(range, count, origin);
+  let ok = bitand(eq(first, load64(range)), eq(end, load64(add(range, 8))));
+  return bitand(ok, bitand(eq(n, sub(end, first)), lt(n, add(layout.capacity(), 1))));
+}
+
+fn scrolling() {
+  let ok = window_at(0, 0, 0, 0);
+  ok = bitand(ok, window_at(1, 0, 0, 1));
+  ok = bitand(ok, window_at(9, 0, 0, 9));
+  ok = bitand(ok, window_at(10, 0, 0, 10));
+  ok = bitand(ok, window_at(201, 0, 191, 201));
+  ok = bitand(ok, window_at(201, 0xbff0000000000000, 191, 201));
+  ok = bitand(ok, window_at(201, 0x40c0000000000000, 0, 10));
+  # 11 rows, bottom offset 38 and 37.5 points. One half point reveals row 11.
+  ok = bitand(ok, window_at(11, 0x4043000000000000, 0, 10));
+  ok = bitand(ok, window_at(11, 0x4042c00000000000, 0, 11));
+  ok = bitand(ok, eq(layout.slot(10), 10));
+  return bitand(ok, eq(layout.slot(200), 2));
+}

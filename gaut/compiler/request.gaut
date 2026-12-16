@@ -251,14 +251,12 @@ fn write_macho(output, text_size) {
   return 0;
 }
 
-fn build(project, output, state, retain_output, fixed_prefix, session) {
+# The native builder can append ABI adapters to the ordinary call graph
+# between the two source passes. The wire request format stays unchanged.
+fn analyze(project, output, state, fixed_prefix, session) {
   store64(session, add(state, 248));
-  let entry_call = 0;
-  let file_size = 0;
-  let cursor = 0;
   let profile = load64(project);
   let count = load64(add(project, 24));
-  let result = 0;
   if bitor(lt(917504, fixed_prefix), bitor(eq(count, 0), lt(64, count))) { drop compiler.fail(state); }
   if bitor(eq(profile, 0), lt(4, profile)) { drop compiler.fail(state); }
   store64(project, add(state, 240));
@@ -296,6 +294,10 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
     drop compiler.fail(state);
   }
 
+  return 0;
+}
+
+fn generate(project, state, fixed_prefix) {
   drop symbols.resolve_calls(state);
   let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
   drop symbols.allocate_local_slots(state, queue);
@@ -317,11 +319,17 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   drop compiler.state_set(state, 216, 3);
   drop compiler.state_set(state, 224, 0);
   drop compiler.state_set(state, 200, 0);
-  entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
+  let entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
   drop parse_units(project, state);
   if eq(compiler.state_get(state, 104), 0) {
     drop compiler.fail(state);
   }
+  return entry_call;
+}
+
+fn finish(output, state, retain_output, entry_call) {
+  let session = load64(add(state, 248));
+  let result = 0;
   if eq(eq(compiler.state_get(state, 136), compiler.state_get(state, 232)), 0) {
     drop compiler.fail(state);
   }
@@ -330,7 +338,7 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
 
   if session { drop incremental.finish(state); }
   drop platform.release_tables(load64(add(state, 2048)));
-  file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
+  let file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
   if eq(compiler.state_get(state, 160), 3) {
     file_size = add(bitand(add(file_size, 16383), 0xffffffffffffc000), 4096);
   }
@@ -341,7 +349,7 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   if eq(compiler.state_get(state, 160), 0) {
     drop write_elf(output, file_size);
   }
-  cursor = compiler.state_get(state, 16);
+  let cursor = compiler.state_get(state, 16);
   while lt(cursor, add(output, file_size)) {
     store8(0, cursor);
     cursor = add(cursor, 1);
@@ -369,6 +377,12 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   }
 
   return result;
+}
+
+fn build(project, output, state, retain_output, fixed_prefix, session) {
+  drop analyze(project, output, state, fixed_prefix, session);
+  let entry_call = generate(project, state, fixed_prefix);
+  return finish(output, state, retain_output, entry_call);
 }
 
 fn compile_project(project, output, state, retain_output, fixed_prefix) {

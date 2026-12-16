@@ -35,6 +35,7 @@ local-destinations.case
 local-slot-reuse.case
 loop-constants.case
 loop-registers.case
+macos-imports.case
 native-test.case
 persistent-self-host-workspace-qemu.case
 persistent-workspace-qemu.case

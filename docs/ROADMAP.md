@@ -8,11 +8,10 @@ new value committed by its successor.
 
 ## Application trial with draft 0.5
 
-Hold the [language](GAUT-SPEC.md), [primitives](PRIMITIVES.tsv),
-[effects](EFFECTS.tsv), build profiles and compiler at `858b8fd` for
-this trial. Use existing Gaut modules for application and platform work.
-Record concrete limitations encountered by the application before reopening
-language changes.
+The trial started at `858b8fd`. Hold the [language](GAUT-SPEC.md),
+[primitives](PRIMITIVES.tsv), [effects](EFFECTS.tsv) and four build
+profiles fixed. Record concrete limitations encountered by applications
+before reopening language changes.
 
 The first trial is [Gaut Disk](../tools/disk/README.md) on Apple Silicon.
 Directory traversal, file-name search, hard-link accounting and ranked
@@ -27,6 +26,14 @@ Disk and a numeric sum share an [explicit range runner](../gaut/native/RANGES.md
 Each project binds its own work and merge functions. This keeps the
 decision to split in application code and the process lifecycle in one
 module. Both applications fit draft 0.5.
+
+The [window trial](../gaut/examples/window/README.md) required an Apple
+framework call. Darwin kernel requests alone cannot call an AppKit method.
+The native compiler now accepts an optional [macOS import table](HOST-TOOLS.md#macos-function-imports)
+and emits fixed-signature arm64 calls. A Gaut adapter opens one AppKit window
+and dispatches events on the main thread. AppKit handles controls and text.
+The next GUI test is presenting a Gaut pixel buffer in a view and mapping a
+click back to an item. Native callbacks into Gaut remain outside this trial.
 
 Next, measure repeated queries on one
 unchanged tree and check freshness after file changes before making a

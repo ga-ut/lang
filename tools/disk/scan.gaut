@@ -54,7 +54,8 @@ fn append(path, prefix, name, length) {
 
 # A frame stores the previous frame, open descriptor, path length, next
 # child, end of children, starting totals and pending child count.
-# Each pending directory needs just a length and a padded basename.
+# Each pending directory has two 32-bit fields (name length and child
+# count hint) followed by a padded basename.
 fn push(at, parent, fd, length, state) {
   store64(parent, at);
   store64(fd, add(at, 8));
@@ -74,7 +75,8 @@ fn queue(frame, item, end) {
   let length = load64(add(item, 8));
   let next = next_name(at, length);
   if lt(end, add(next, 64)) { drop report.fatal(text.workspace()); }
-  store64(length, at);
+  store32(length, at);
+  store32(load64(add(item, 32)), add(at, 4));
   drop sys.copy(add(at, 8), load64(item), add(length, 1));
   store64(next, add(frame, 32));
   drop increment(add(frame, 56), 1);
@@ -121,21 +123,18 @@ fn file(state, frame, path, item) {
   return 0;
 }
 
-fn visit(state, frame, path, buffer, end) {
+fn visit(state, frame, path, buffer, end, planning) {
   memory item 56;
   let fd = load64(add(frame, 8));
-  let count = disk.batch(fd, buffer);
+  let count = disk.batch(fd, buffer, planning);
   while count {
     if sys.error(count) { drop problem(state, path); count = 0; }
     else {
       let pos = 0;
       while count {
-        if lt(disk.buffer_size(), add(pos, 24)) { drop report.fatal(text.record()); }
         let record = add(buffer, pos);
-        let size = load32(record);
-        if bitor(lt(size, 24), bitor(bitand(size, 3), lt(disk.buffer_size(), add(pos, size)))) {
-          drop report.fatal(text.record());
-        }
+        let size = disk.record_size(buffer, pos);
+        if eq(size, 0) { drop report.fatal(text.record()); }
         let kind = disk.decode(record, size, item);
         if eq(kind, 0) { drop problem(state, path); }
         else {
@@ -155,7 +154,7 @@ fn visit(state, frame, path, buffer, end) {
         pos = add(pos, size);
         count = sub(count, 1);
       }
-      count = disk.batch(fd, buffer);
+      count = disk.batch(fd, buffer, planning);
     }
   }
   return 0;
@@ -163,15 +162,15 @@ fn visit(state, frame, path, buffer, end) {
 
 fn stack_bytes() { return 33554432; }
 
-fn step(state, frame, path, batch, stack) {
+fn step(state, frame, path, batch, stack, planning) {
   let next = load64(add(frame, 24));
   let top = load64(add(frame, 32));
   let prefix = load64(add(frame, 16));
   if lt(next, top) {
     let name = add(next, 8);
-    store64(next_name(next, load64(next)), add(frame, 24));
+    store64(next_name(next, load32(next)), add(frame, 24));
     store64(sub(load64(add(frame, 56)), 1), add(frame, 56));
-    let length = append(path, prefix, name, load64(next));
+    let length = append(path, prefix, name, load32(next));
     let fd = disk.directory(load64(add(frame, 8)), name);
     if sys.error(fd) { drop problem(state, path); store8(0, add(path, prefix)); }
     else {
@@ -179,7 +178,7 @@ fn step(state, frame, path, batch, stack) {
       if eq(child_dev, load64(add(state, 80))) {
         drop increment(add(state, 8), 1);
         frame = push(top, frame, fd, length, state);
-        drop visit(state, frame, path, batch, add(stack, stack_bytes()));
+        drop visit(state, frame, path, batch, add(stack, stack_bytes()), planning);
       } else {
         if sys.error(child_dev) { drop problem(state, path); }
         else { drop increment(add(state, 56), 1); }
@@ -244,21 +243,30 @@ fn run(state, root, mode, query, limit, plan) {
   if sys.error(stack) { drop report.fatal(text.workspace()); }
   let end = add(stack, stack_bytes());
   let frame = push(stack, 0, fd, length, state);
-  drop visit(state, frame, path, batch, end);
-  # Split once at the first wide directory, including below a narrow root.
   let budget = load64(add(plan, 16));
+  let minimum = load64(add(plan, 24));
+  drop visit(state, frame, path, batch, end, lt(1, budget));
   while frame {
     if lt(1, budget) {
       let count = load64(add(frame, 56));
-      if eq(lt(count, load64(add(plan, 24))), 0) {
-        if lt(count, budget) { budget = count; }
-        if task.split(state, frame, path, batch, stack, budget) {
-          store64(budget, add(plan, 32));
-        } else { store64(1, add(plan, 40)); }
-        budget = 1;
+      if eq(lt(count, minimum), 0) {
+        let target = task.split_target(frame, dev, minimum, budget, batch);
+        if target {
+          # Keep the order of first hard-link owners. Walk the prefix
+          # before spending the one split inside its dominant sibling.
+          while eq(eq(load64(add(frame, 24)), target), 0) {
+            frame = step(state, frame, path, batch, stack, 0);
+          }
+        } else {
+          if lt(count, budget) { budget = count; }
+          if task.split(state, frame, path, batch, stack, budget) {
+            store64(budget, add(plan, 32));
+          } else { store64(1, add(plan, 40)); }
+          budget = 1;
+        }
       }
     }
-    frame = step(state, frame, path, batch, stack);
+    frame = step(state, frame, path, batch, stack, lt(1, budget));
   }
   drop process.release(stack, stack_bytes());
   let table = load64(add(state, 88));

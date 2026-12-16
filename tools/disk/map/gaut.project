@@ -1,0 +1,18 @@
+[targets.macos]
+@imports = imports.tsv
+@text = strings.tsv
+sys = ../../../gaut/native/sys.gaut
+platform = ../../../gaut/adapters/macos/native.gaut
+process = ../../../gaut/adapters/macos/process.gaut
+appkit = ../../../gaut/adapters/macos/appkit.gaut
+ranges = ../../../gaut/native/ranges.gaut
+disk = ../darwin.gaut
+task = ../parallel.gaut
+scan = ../scan.gaut
+rank = ../rank.gaut
+report = format.gaut
+worker = worker.gaut
+layout = layout.gaut
+ui = ui.gaut
+view = view.gaut
+app = main.gaut

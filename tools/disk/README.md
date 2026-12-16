@@ -4,6 +4,10 @@ Gaut Disk scans a directory on Apple Silicon macOS. It reads directory
 metadata, including hidden entries, without opening regular files or
 writing an index. Each invocation starts a fresh scan.
 
+The [Gaut Disk Map](map/README.md) application displays these rankings in
+an interactive macOS treemap. Click a folder in the map or list to open
+it. The application requires the macOS import support in `de7d1d1`.
+
 ## Try it
 
 From the repository root, use the retained compiler to run the project
@@ -44,8 +48,9 @@ budget is capped at the online count and 16. If the performance count is
 unavailable, the initial budget is four. If the online count is unknown,
 the scan stays serial.
 
-- Automatic mode splits the first directory with at least eight immediate
-  subdirectories. A narrow root can lead to a split deeper in the tree.
+- Automatic mode considers the first directory with at least eight immediate
+  subdirectories. A narrow root or a single dominant subtree can lead
+  to a split deeper in the tree.
   A flat directory runs in one process regardless of its file count.
 - `--jobs N` sets an upper limit of N workers (1–16), subject to the online count.
   One forces serial traversal. Larger values allow a split from two
@@ -109,6 +114,15 @@ opening DIR. Workspace exhaustion, size overflow and malformed record
 lengths terminate the scan.
 
 The [parallel scan](parallel.gaut) selects one split per invocation.
+With the `agree/disk-rebalance` changes, the parent requests optional
+directory entry counts while looking for that split. It considers moving
+the split inside one folder when its count exceeds twice the sum of the
+other counts and one visit per queued directory. An independent first
+batch must confirm enough same-device subdirectories to satisfy the
+minimum width and worker budget. Missing hints or a flat candidate leave
+the original split in place. Counts guide scheduling only. The parent
+visits earlier siblings in order so hard-link attribution remains stable.
+
 The [shared runner](../../gaut/native/RANGES.md) assigns consecutive
 ranges of sibling directories to child processes. The project binds
 `task.work` and `task.merge` to Disk's own traversal and accounting.

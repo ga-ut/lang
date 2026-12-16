@@ -1,0 +1,179 @@
+# The cursor and limit are absolute byte addresses in the caller's output.
+fn byte(state, value) {
+  let cursor = compiler.state_get(state, 16);
+  if eq(lt(cursor, compiler.state_get(state, 128)), 0) { drop compiler.fail(state); }
+  store8(value, cursor);
+  return compiler.state_set(state, 16, add(cursor, 1));
+}
+
+fn unsigned(state, value) {
+  while lt(127, value) {
+    drop byte(state, bitor(128, bitand(value, 127)));
+    value = shr(value, 7);
+  }
+  return byte(state, value);
+}
+
+# i64.const reads signed LEB128. Stop when the remaining bits fit in
+# [-64, 63], testing that interval by wrapping the word through zero.
+fn signed(state, value) {
+  let extension = shl(sub(0, shr(value, 63)), 57);
+  while lt(127, add(value, 64)) {
+    drop byte(state, bitor(128, bitand(value, 127)));
+    value = bitor(shr(value, 7), extension);
+  }
+  return byte(state, bitand(value, 127));
+}
+
+# Reserve a fixed-width unsigned LEB32 for a section or function body.
+# The patch never moves bytes already emitted into nested sections.
+fn reserve(state) {
+  let site = compiler.state_get(state, 16);
+  let i = 0;
+  while lt(i, 5) {
+    drop byte(state, 0);
+    i = add(i, 1);
+  }
+  return site;
+}
+
+fn finish(state, site) {
+  let size = sub(compiler.state_get(state, 16), add(site, 5));
+  if lt(0xffffffff, size) { drop compiler.fail(state); }
+  let i = 0;
+  while lt(i, 4) {
+    store8(bitor(128, bitand(size, 127)), add(site, i));
+    size = shr(size, 7);
+    i = add(i, 1);
+  }
+  store8(size, add(site, 4));
+  return 0;
+}
+
+fn section(state, kind) {
+  drop byte(state, kind);
+  return reserve(state);
+}
+
+fn signature(state, arity) {
+  drop byte(state, 0x60);
+  drop unsigned(state, arity);
+  while arity {
+    drop byte(state, 0x7e);
+    arity = sub(arity, 1);
+  }
+  drop byte(state, 1);
+  return byte(state, 0x7e);
+}
+
+# The single import owns type and function index zero. All source
+# functions use their compiler ID plus one for both indices.
+fn declarations(state, count) {
+  let types = section(state, 1);
+  drop unsigned(state, add(count, 1));
+  drop signature(state, 5);
+  let id = 0;
+  while lt(id, count) {
+    let record = compiler.function_at(state, id);
+    drop signature(state, load64(add(record, 16)));
+    id = add(id, 1);
+  }
+  drop finish(state, types);
+
+  let imports = section(state, 2);
+  drop byte(state, 1);
+  # g.op
+  drop byte(state, 1);
+  drop byte(state, 103);
+  drop byte(state, 2);
+  drop byte(state, 111);
+  drop byte(state, 112);
+  drop byte(state, 0);
+  drop byte(state, 0);
+  drop finish(state, imports);
+
+  let functions = section(state, 3);
+  drop unsigned(state, count);
+  id = 0;
+  while lt(id, count) {
+    drop unsigned(state, add(id, 1));
+    id = add(id, 1);
+  }
+  return finish(state, functions);
+}
+
+fn export_function(state, id) {
+  let record = compiler.function_at(state, id);
+  let name = load64(record);
+  let size = load32(add(record, 8));
+  drop unsigned(state, size);
+  let i = 0;
+  while lt(i, size) {
+    drop byte(state, load8(add(name, i)));
+    i = add(i, 1);
+  }
+  drop byte(state, 0);
+  return unsigned(state, add(id, 1));
+}
+
+# The generator lists the trusted entry module last. Export its functions
+# by name and one fixed-size memory. A guest exports only its main function.
+fn interface(state, count) {
+  let project = compiler.state_get(state, 240);
+  let pages = load64(project);
+  let first = compiler.state_get(state, 2088);
+  if pages {
+    let memories = section(state, 5);
+    drop byte(state, 1);
+    drop byte(state, 1);
+    drop unsigned(state, pages);
+    drop unsigned(state, pages);
+    drop finish(state, memories);
+    first = 0;
+    let entry = sub(load64(add(project, 24)), 1);
+    while lt(load32(add(compiler.function_at(state, first), 12)), entry) {
+      first = add(first, 1);
+    }
+  }
+
+  let exports = section(state, 7);
+  if pages {
+    drop unsigned(state, add(sub(count, first), 1));
+    while lt(first, count) {
+      drop export_function(state, first);
+      first = add(first, 1);
+    }
+    # memory
+    drop byte(state, 6);
+    drop byte(state, 109);
+    drop byte(state, 101);
+    drop byte(state, 109);
+    drop byte(state, 111);
+    drop byte(state, 114);
+    drop byte(state, 121);
+    drop byte(state, 2);
+    drop byte(state, 0);
+  } else {
+    drop byte(state, 1);
+    drop export_function(state, first);
+  }
+  return finish(state, exports);
+}
+
+fn begin(state) {
+  # WebAssembly magic and binary format version 1.
+  drop byte(state, 0);
+  drop byte(state, 97);
+  drop byte(state, 115);
+  drop byte(state, 109);
+  drop byte(state, 1);
+  drop byte(state, 0);
+  drop byte(state, 0);
+  drop byte(state, 0);
+  let count = compiler.state_get(state, 64);
+  drop declarations(state, count);
+  drop interface(state, count);
+  let code = section(state, 10);
+  drop unsigned(state, count);
+  return code;
+}

@@ -1,0 +1,6 @@
+[targets.macos]
+@imports = imports.tsv
+app = main.gaut
+
+[targets.linux]
+app = fallback.gaut

@@ -39,6 +39,21 @@ can run the same directory. The program copies up to 64 KiB.
 
 [Copy project](gaut/examples/copy/gaut.project) · [File-copy program](gaut/examples/copy/copy.gaut)
 
+## Open a macOS window
+
+On an Apple Silicon Mac running macOS 12 or later, run the following
+command from a graphical login session. Click the button to close the window.
+
+```sh
+./dist/gaut run gaut/examples/window
+```
+
+The [window example](gaut/examples/window/README.md) calls AppKit from
+Gaut. Its [macOS import table](docs/HOST-TOOLS.md#macos-function-imports)
+describes the native calls. The compiler writes the arm64 call adapters,
+dynamic bindings and executable signature directly. This example uses
+Apple's system frameworks and requires no Swift source or external linker.
+
 ## Inspect a directory on Apple Silicon
 
 [Gaut Disk](tools/disk/README.md) reports disk usage, ranks large files and
