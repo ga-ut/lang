@@ -1,5 +1,68 @@
 # Gaut performance and capacity baseline
 
+## Named state offsets and incremental reuse in Gaut 0.6
+
+On 2026-12-27 an Apple M4 running macOS 27.2.1 compared `a85f8f4` with
+the revised compiler. Each pair alternated launch order across 80 measured
+pairs per build and 50 per application after six warmup pairs. The table
+shows medians. CPU adds user and system time. Elapsed time includes process
+launch, file I/O and exit. RSS is the individual process peak from `wait4`.
+
+The first two rows build each compiler from its own sources. The other
+build rows use identical inputs with both compilers and check byte equality.
+Warm builds have separate populated caches. The edit alternates one comment
+in the revised `compiler.gaut`. The original compiler reanalyzes all 19
+units. The revised compiler reanalyzes the edited unit and can reuse the
+other 18. The disk application uses each revision's own CLI with one worker
+and the same fixture tree (`--jobs 1 du tests/fixtures 50`).
+
+| Input | CPU ms | Elapsed ms | Peak RSS KiB |
+|---|---:|---:|---:|
+| Each compiler builds itself · full | 18.446 → 13.756 (-25.4%) | 18.913 → 14.211 (-24.9%) | 3,072 → 3,040 |
+| Each compiler builds itself · warm | 7.896 → 7.607 (-3.7%) | 8.481 → 8.175 (-3.6%) | 4,528 → 4,464 |
+| Revised compiler · full | 18.633 → 13.747 (-26.2%) | 19.102 → 14.220 (-25.6%) | 3,040 → 3,040 |
+| Revised compiler · warm | 7.640 → 7.516 (-1.6%) | 8.189 → 8.070 (-1.5%) | 4,464 → 4,464 |
+| Original compiler · full | 18.275 → 13.444 (-26.4%) | 18.749 → 13.925 (-25.7%) | 3,072 → 3,072 |
+| Original compiler · warm | 7.725 → 7.624 (-1.3%) | 8.212 → 8.098 (-1.4%) | 4,528 → 4,560 |
+| Gaut OS · full | 15.079 → 10.288 (-31.8%) | 15.514 → 10.729 (-30.8%) | 2,976 → 2,976 |
+| Gaut OS · warm | 4.312 → 4.230 (-1.9%) | 4.731 → 4.647 (-1.8%) | 4,400 → 4,400 |
+| Disk Map · full | 8.872 → 6.964 (-21.5%) | 9.282 → 7.379 (-20.5%) | 2,752 → 2,752 |
+| Guide generator · full | 12.008 → 9.105 (-24.2%) | 12.412 → 9.522 (-23.3%) | 2,944 → 2,944 |
+| Guide generator · warm | 5.982 → 5.906 (-1.3%) | 6.399 → 6.333 (-1.0%) | 4,048 → 4,080 |
+| Host tools · full | 10.667 → 8.232 (-22.8%) | 11.088 → 8.642 (-22.1%) | 2,800 → 2,800 |
+| Host tools · warm | 5.777 → 5.737 (-0.7%) | 6.192 → 6.151 (-0.7%) | 3,840 → 3,872 |
+| Constants fixture · full | 1.620 → 1.587 (-2.0%) | 1.986 → 1.952 (-1.7%) | 2,016 → 2,016 |
+| Constants fixture · warm | 2.497 → 2.489 (-0.3%) | 2.919 → 2.895 (-0.8%) | 2,592 → 2,592 |
+| Comment edit · incremental | 21.127 → 8.323 (-60.6%) | 21.865 → 8.917 (-59.2%) | 4,464 → 4,464 |
+| Integer · run | 76.463 → 76.607 (+0.2%) | 77.076 → 77.143 (+0.1%) | 1,648 → 1,648 |
+| Hash · run | 35.422 → 35.617 (+0.5%) | 35.890 → 36.096 (+0.6%) | 1,712 → 1,712 |
+| Mixed · run | 40.344 → 40.474 (+0.3%) | 40.869 → 41.018 (+0.4%) | 1,648 → 1,648 |
+| Disk CLI · run | 2.796 → 2.834 (+1.4%) | 3.198 → 3.249 (+1.6%) | 2,448 → 2,448 |
+
+The three arithmetic executables matched byte for byte, and all paired runs
+produced identical output. Timing differences between identical executables
+are measurement variation. The disk executables differ and their reports
+matched. A separate 200-pair repeat of the disk command measured 3.111 →
+3.124 ms elapsed (+0.4%), 2.690 → 2.717 ms CPU (+1.0%) and 2,448 KiB RSS
+for both. These runs show a small cost for this workload. They do not
+measure GUI responsiveness or performance on other directory trees.
+
+The native project still has 19 source units. Excluding blanks and full-line
+comments, it grew from 5,476 to 5,577 lines (222,982 to 233,011 source
+bytes including comments). Functions fell from 324 to 321. The resident
+project grew from 5,861 to 5,957 such lines. The largest compiler source
+shrank from 31,498 to 29,985 bytes against a 32,680-byte storage limit.
+The macOS executable stayed at 168,401 bytes. The hosted Linux executable
+fell from 143,360 to 135,168 bytes, the ELF from 126,976 to 114,688 bytes
+and the OS image from 147,456 to 139,264 bytes.
+
+The native self-build cache shrank from 735,040 to 716,664 bytes. With
+identical revised input the cache grew from 710,920 to 716,664 bytes for
+exact declaration comparison. On that same input both compilers reached
+251,704 bytes at the table cursor and used 6,048 bytes for constant records.
+Table cursor, cache file size and process RSS measure different resources.
+The single-word language, primitive inventory and platform effects are unchanged.
+
 ## Shared name resolution and static literals in Gaut 0.6
 
 On 2026-12-27 the baseline was the first 0.6 compiler at `4be7f43`.

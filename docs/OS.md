@@ -405,7 +405,7 @@ commit word last. The source catalog and durable settings occupy independent
 sectors. A missing commit, a damaged cache or an older format causes a cold
 build from the stored sources. A flash backing file retains this cache
 across boots. The resident compiler uses the same
-[GAUTIN13 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
+[GAUTIN14 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
 It checks cached callers against the current callees' block lifetimes
 before publishing an image. Rejection preserves the last successful cache.
 

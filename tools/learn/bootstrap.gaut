@@ -85,5 +85,5 @@ fn embed(out, editor) {
   } else { drop sources(project, add(state, 131072), code); }
   drop request.build(state, project, add(state, 2097152), code, pages);
   if eq(editor, 0) { drop static_data(state); }
-  return base64(out, code, sub(compiler.state_get(state, 16), code));
+  return base64(out, code, sub(load64(add(state, compiler.at_output)), code));
 }

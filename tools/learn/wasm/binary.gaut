@@ -1,9 +1,10 @@
 # The cursor and limit are absolute byte addresses in the caller's output.
 fn byte(state, value) {
-  let cursor = compiler.state_get(state, 16);
-  if eq(lt(cursor, compiler.state_get(state, 128)), 0) { drop compiler.fail(state); }
+  let cursor = load64(add(state, compiler.at_output));
+  if eq(lt(cursor, load64(add(state, compiler.at_output_end))), 0) { drop compiler.fail(state); }
   store8(value, cursor);
-  return compiler.state_set(state, 16, add(cursor, 1));
+  store64(add(cursor, 1), add(state, compiler.at_output));
+  return 0;
 }
 
 fn unsigned(state, value) {
@@ -28,7 +29,7 @@ fn signed(state, value) {
 # Reserve a fixed-width unsigned LEB32 for a section or function body.
 # The patch never moves bytes already emitted into nested sections.
 fn reserve(state) {
-  let site = compiler.state_get(state, 16);
+  let site = load64(add(state, compiler.at_output));
   let i = 0;
   while lt(i, 5) {
     drop byte(state, 0);
@@ -38,7 +39,7 @@ fn reserve(state) {
 }
 
 fn finish(state, site) {
-  let size = sub(compiler.state_get(state, 16), add(site, 5));
+  let size = sub(load64(add(state, compiler.at_output)), add(site, 5));
   if lt(0xffffffff, size) { drop compiler.fail(state); }
   let i = 0;
   while lt(i, 4) {
@@ -119,9 +120,9 @@ fn export_function(state, id) {
 # The generator lists the trusted entry module last. Export its functions
 # by name and one fixed-size memory. A guest exports only its main function.
 fn interface(state, count) {
-  let project = compiler.state_get(state, 240);
+  let project = load64(add(state, compiler.at_project));
   let pages = load64(project);
-  let first = compiler.state_get(state, 2088);
+  let first = load64(add(state, compiler.at_main_id));
   if pages {
     let memories = section(state, 5);
     drop byte(state, 1);
@@ -170,7 +171,7 @@ fn begin(state) {
   drop byte(state, 0);
   drop byte(state, 0);
   drop byte(state, 0);
-  let count = compiler.state_get(state, 64);
+  let count = load64(add(state, compiler.at_functions));
   drop declarations(state, count);
   drop interface(state, count);
   let code = section(state, 10);

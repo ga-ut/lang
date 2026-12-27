@@ -125,8 +125,8 @@ fn diagnostic(out) {
     drop locate(add(sub(source, 1179648), sub(number(column, stop), 1)));
     reason = add(until(add(stop, 1), end, 58), 2);
   } else {
-    let cursor = compiler.state_get(1048576, 0);
-    if compiler.state_get(1048576, 32) { cursor = compiler.state_get(1048576, 40); }
+    let cursor = load64(add(1048576, compiler.at_source));
+    if load64(add(1048576, compiler.at_token_kind)) { cursor = load64(add(1048576, compiler.at_token_start)); }
     if lt(sub(cursor, 1179648), load64(4136)) {
       if lt(127, load8(cursor)) { hint = messages.ascii; }
     }

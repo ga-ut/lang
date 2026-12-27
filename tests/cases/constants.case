@@ -119,6 +119,16 @@ line	const empty = "";
 line	const escapes = "\\t\\r\\"\\\\";
 end-source
 save-source	updated.gaut
+begin	test
+source	fixture
+line	# The values are unchanged.
+line	const capacity = 8;
+line	const greeting = "안녕#\\n";
+line	const empty = "";
+line	const escapes = "\\t\\r\\"\\\\";
+line	fn unused() { return 1; }
+end-source
+save-source	commented.gaut
 enter-release
 expect	compile app\ncompile labels\n
 incremental	-	gaut.project	app
@@ -126,6 +136,11 @@ expect	reuse app\nreuse labels\n
 incremental	-	gaut.project	app
 expect	안녕#\n
 execute	./app
+stage	commented.gaut	-	values.gaut
+compile	-	gaut.project	clean
+expect	reuse app\ncompile labels\n
+incremental	-	gaut.project	app
+same	app	clean
 stage	updated.gaut	-	values.gaut
 compile	-	gaut.project	clean
 expect	compile app\ncompile labels\n

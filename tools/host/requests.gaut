@@ -9,15 +9,6 @@ const shell_input = 2;
 const name_input = 3;
 const project_input = 4;
 
-fn number(cursor) {
-  let value = 0;
-  while bitand(lt(47, load8(cursor)), lt(load8(cursor), 58)) {
-    value = add(mul(value, 10), sub(load8(cursor), 48));
-    cursor = add(cursor, 1);
-  }
-  return value;
-}
-
 # Profile and command are wire values. Input and adapter are host choices.
 fn configure(info, profile, command, kind, adapter) {
   store64(profile, info);

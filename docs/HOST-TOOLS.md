@@ -26,9 +26,13 @@ write `gaut run . ARG ...`.
 
 The [copy project](../gaut/examples/copy/gaut.project) shares its program,
 file operations and syscall interface between both native targets.
+Projects that list `native/sys.gaut` must also list `compiler/span.gaut`
+as `span` for decimal diagnostics. This is a source dependency in the
+manifest. The source language and target ABI are unchanged.
 
 ```text
 [modules]
+span = ../../compiler/span.gaut
 app = copy.gaut
 files = ../../native/files.gaut
 sys = ../../native/sys.gaut
@@ -211,19 +215,29 @@ resolves the current graph, checks arities and lays out all reachable
 functions. It copies the old machine code when the module's fixed addresses,
 frame slots, reachable functions and call displacements still match. A
 longer function can therefore cause another module to emit a new branch.
-Changing a module that declares constants triggers fresh analysis of the
-whole project so callers see current values. In a project with string
-constants the compiler also emits fresh code for any module whose starting
-address moves, because references to string data are PC-relative.
+A changed module is reanalyzed. If its constants are unchanged, other
+modules remain eligible for reuse. For example, changing a function body,
+editing a comment or spelling 8 as 0x08 leaves the same constant records.
+A change to the ordered declarations or their owning module names or positions
+forces fresh analysis across the project, including earlier callers. With
+static byte data, modules whose starting addresses move also emit fresh code
+because references to those bytes are PC-relative.
 
-The version 13 cache stores each module's function records at a file-relative
+The version 14 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source. Version 13 uses the eight-byte tag `GAUTIN13`.
+compiles from source. Version 14 uses the eight-byte tag `GAUTIN14`.
 A 64-bit mask at file offset 72 marks modules that declare constants in
-manifest order, starting with bit zero. Changing the mask also invalidates
-all cached modules.
+manifest order, starting with bit zero. Offset 80 holds the byte length of
+the ordered declaration records starting at file offset 270336. Each record
+contains three words (name length in the low 32 bits and module index in
+the high 32, value or static offset, byte count), the name, the decoded bytes
+including their zero terminator if present, then zero padding to eight bytes.
+Numeric constants have a byte count of zero. The compiler bounds-checks the
+span and compares its bytes directly. The records contain no process pointers.
+A project that exceeds the cache budget still builds without publishing a
+partial cache.
 
 Each 120-byte module header includes an offset and count for 32-byte access
 records. The tag at offset 20 distinguishes calls and aligned accesses
@@ -292,7 +306,8 @@ version 8 predates direct local destinations. Version 9 lacks the
 loop literal records needed to reconstruct the current code layout.
 Version 10 omits return expressions. Version 11 (`GAUTIN11`) lacks the
 ownership and runtime-displacement information needed for lifetime checks.
-Version 12 (`GAUTIN12`) predates module constants.
+Version 12 (`GAUTIN12`) predates module constants. Version 13 (`GAUTIN13`)
+compared the entire source of each declaring module.
 
 At offsets 112 and 116 each module header stores a 32-bit file offset
 and count for the loop literal list. Each 16-byte entry holds the

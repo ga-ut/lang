@@ -24,10 +24,10 @@ fn emit_false_branch(state, comparison) {
   let loop_test = 0;
   if emitter.writing(state) {
     if comparison { drop emit_arithmetic(state, comparison); }
-    loop_test = compiler.state_get(state, 520);
+    loop_test = load64(add(state, emitter.at_loop_test));
     drop binary.byte(state, 0x50);
     if loop_test {
-      drop compiler.state_set(state, 520, 0);
+      store64(0, add(state, emitter.at_loop_test));
       drop emitter.indexed(state, 0x0d, 1);
     } else {
       drop binary.byte(state, 0x45);
@@ -46,10 +46,10 @@ fn emit_memory_base(state, offset) {
     } else {
       # Preserve the exact extent for the browser's checked block adapter.
       let size = 0;
-      let i = compiler.state_get(state, 72);
+      let i = load64(add(state, compiler.at_locals));
       while bitand(lt(0, i), eq(size, 0)) {
         i = sub(i, 1);
-        let item = add(add(state, 16384), mul(i, 32));
+        let item = add(add(state, compiler.at_local_names), mul(i, 32));
         if bitand(eq(load64(add(item, 16)), 2), eq(load32(add(item, 24)), offset)) {
           size = load32(add(item, 28));
         }
@@ -75,7 +75,7 @@ fn compiler_access(state, id) {
   if eq(id, 36) { opcode = 0x3e; }
   if eq(id, 37) { opcode = 0x37; }
   if eq(opcode, 0) { drop compiler.fail(state); }
-  let temp = compiler.state_get(state, 504);
+  let temp = load64(add(state, emitter.at_slots));
   if lt(34, id) {
     drop emitter.indexed(state, 0x21, temp);
     drop emitter.indexed(state, 0x21, add(temp, 1));

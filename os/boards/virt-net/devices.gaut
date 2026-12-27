@@ -1,10 +1,10 @@
 # A failed TX or invalid descriptor leaves DMA ownership uncertain.
 # Reinitialize before reuse. An idle RX stays posted across a timeout.
 fn online() {
-  if eq(load64(board.ready()), 0) {
-    if net.initialize(0) { store64(net.initialize(1), board.ready()); }
+  if eq(load64(board.ready), 0) {
+    if net.initialize(0) { store64(net.initialize(1), board.ready); }
   }
-  return load64(board.ready());
+  return load64(board.ready);
 }
 
 fn receive(port, action, destination, capacity, result) {
@@ -67,7 +67,7 @@ fn transfer(sender, value, result) {
         status = receive(port, action, add(sender, offset), count, result);
       }
     }
-    if eq(status, protocol.unavailable()) { store64(0, board.ready()); }
+    if eq(status, protocol.unavailable()) { store64(0, board.ready); }
   }
   return status;
 }

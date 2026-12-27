@@ -1,6 +1,28 @@
 Gaut verification
 2026-12-27
 
+Named offsets, shared decimal operations and GAUTIN14 (2026-12-27)
+
+The preserved a85f8f4 compiler built the revised macOS compiler, which
+rebuilt itself byte for byte. The four distribution hashes matched.
+The release verifier passed 57 cases and four profiles. Extra comparisons
+matched 110 outputs and 59 rejections across the two compilers. Across
+four profiles, 56 full and incremental pairs matched for equivalent
+declarations, changed values, invalid edits, owner names and cache resets.
+The Playground suite passed 27 results, 20 rejections, nine runtime checks
+and 47 comparisons with native compilation.
+
+For each project the a85f8f4 resident compiler built the first generation
+in networkless AArch64 QEMU. The next two generations and the first
+matched the native freestanding image. All nine sessions completed with
+guest shutdown and zero exit status. No AArch64 QEMU remained. These
+builds check the NVDLA resident image, not accelerator execution.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   57d7659d43d0d5526e58f2aedd22a7b58a1cef81e130bbbd3028773e2ac75b5b
+virt-net               143360   3b309e96d45f16368be130d8895a1613b6f6b40319b9879c4c159222dc2835ee
+nvdla-vp/resident      143360   711562b6bd0306d23760bc53300f01c4caf4bcb1410090ee8072577dc148eee1
+
 Shared name resolution and compact constant tables (2026-12-27)
 
 The preserved 4be7f43 macOS compiler built the revised macOS compiler,

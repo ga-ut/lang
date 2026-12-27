@@ -4,44 +4,7 @@ const function_link = 72;
 const constant_link = 32;
 const main_spelling = "main";
 
-# Canonical spellings are static Gaut bytes. The packed information word
-# contains category, output count, argument count and ID, high byte first.
-const name_host_startup = "host.startup";
-const name_host_trap = "host.trap";
-const name_cpu_wait = "cpu.wait";
-const name_fn = "fn";
-const name_let = "let";
-const name_memory = "memory";
-const name_drop = "drop";
-const name_if = "if";
-const name_else = "else";
-const name_while = "while";
-const name_return = "return";
-const name_add = "add";
-const name_sub = "sub";
-const name_mul = "mul";
-const name_bitand = "bitand";
-const name_bitor = "bitor";
-const name_bitxor = "bitxor";
-const name_shl = "shl";
-const name_shr = "shr";
-const name_eq = "eq";
-const name_lt = "lt";
-const name_load8 = "load8";
-const name_load32 = "load32";
-const name_load64 = "load64";
-const name_store8 = "store8";
-const name_store32 = "store32";
-const name_store64 = "store64";
-const name_host_read = "host.read";
-const name_host_write = "host.write";
-const name_host_exit = "host.exit";
-const name_call_image = "call_image";
-const name_enter_image = "enter_image";
-
 const canonical_table = 4096;
-const local_table = 16384;
-const module_table = 49152;
 
 fn span_equal(left, left_length, right, right_length) {
   let index = 0;
@@ -135,36 +98,37 @@ fn lookup(table, count, address, length) {
 }
 
 fn module_find(state, address, length) {
-  return lookup(add(state, module_table), load64(add(state, 168)), address, length);
+  return lookup(add(state, compiler.at_unit_names), load64(add(state, compiler.at_units)), address, length);
 }
 
-fn module_at(state, index) { return add(add(state, module_table), mul(index, 32)); }
+fn module_at(state, index) { return add(add(state, compiler.at_unit_names), mul(index, 32)); }
 
 fn module_add(state, address, length) {
-  let index = compiler.state_get(state, 168);
+  let index = load64(add(state, compiler.at_units));
   if eq(module_name_valid(address, length), 0) { drop compiler.fail(state); }
   if module_find(state, address, length) { drop compiler.fail(state); }
   if eq(lt(index, 64), 0) { drop compiler.fail(state); }
   drop append(module_at(state, index), address, length, add(index, 1), 0);
-  drop compiler.state_set(state, 168, add(index, 1));
+  store64(add(index, 1), add(state, compiler.at_units));
   return index;
 }
 
 fn canonical_add(state, address, length, info) {
-  let index = load64(add(state, 96));
+  let index = load64(add(state, compiler.at_builtins));
   drop append(add(add(state, canonical_table), mul(index, 32)), address, length, info, 0);
-  return compiler.state_set(state, 96, add(index, 1));
+  store64(add(index, 1), add(state, compiler.at_builtins));
+  return 0;
 }
 
 fn canonical_find(state, address, length) {
-  return lookup(add(state, canonical_table), load64(add(state, 96)), address, length);
+  return lookup(add(state, canonical_table), load64(add(state, compiler.at_builtins)), address, length);
 }
 
 fn name_bucket(state, address, length, module_index, link) {
   let hash = bitxor(request.checksum(address, length), module_index);
-  let base = add(state, 8192);
+  let base = add(state, compiler.at_function_index);
   let mask = 1023;
-  if eq(link, constant_link) { base = add(state, 45056); mask = 511; }
+  if eq(link, constant_link) { base = add(state, compiler.at_const_index); mask = 511; }
   return add(base, mul(bitand(hash, mask), 8));
 }
 
@@ -178,12 +142,12 @@ fn bind(state, entry, address, length, module_index, link) {
 }
 
 fn function_add(state, address, length, arity, code_index, module_index) {
-  let index = compiler.state_get(state, 64);
+  let index = load64(add(state, compiler.at_functions));
   let entry = compiler.new_function(state, index);
   drop bind(state, entry, address, length, module_index, function_link);
   store64(arity, add(entry, 16));
   store64(code_index, add(entry, 24));
-  drop compiler.state_set(state, 64, add(index, 1));
+  store64(add(index, 1), add(state, compiler.at_functions));
   return index;
 }
 
@@ -206,7 +170,7 @@ fn function_locals_set(state, function_index, local_count) {
 }
 
 fn function_find(state, address, length) {
-  return find(state, address, length, compiler.state_get(state, 176), function_link);
+  return find(state, address, length, load64(add(state, compiler.at_unit)), function_link);
 }
 
 fn function_resolve(state, address, length, current_module) {
@@ -231,31 +195,31 @@ fn resolve(state, address, length, current_module, link) {
 }
 
 fn local_add(state, address, length, kind, value) {
-  let index = load64(add(state, 72));
+  let index = load64(add(state, compiler.at_locals));
   if eq(lt(index, 256), 0) { drop compiler.fail(state); }
-  store64(add(index, 1), add(state, 72));
-  return append(add(add(state, local_table), mul(index, 32)), address, length, kind, value);
+  store64(add(index, 1), add(state, compiler.at_locals));
+  return append(add(add(state, compiler.at_local_names), mul(index, 32)), address, length, kind, value);
 }
 
 fn add_scalar(state, address, length) {
-  let slot = compiler.state_get(state, 80);
+  let slot = load64(add(state, compiler.at_slots));
   drop local_add(state, address, length, 1, slot);
-  drop compiler.state_set(state, 80, add(slot, 1));
+  store64(add(slot, 1), add(state, compiler.at_slots));
   return slot;
 }
 
 fn begin_locals(state, index) {
   let offset = 0;
   while lt(offset, 2048) {
-    store64(0, add(add(state, 36864), offset));
+    store64(0, add(add(state, compiler.at_weights), offset));
     offset = add(offset, 8);
   }
-  drop compiler.state_set(state, 256, 0);
-  drop compiler.state_set(state, 264, 0);
-  if eq(compiler.state_get(state, 216), 3) {
+  store64(0, add(state, compiler.at_loop_depth));
+  store64(0, add(state, compiler.at_slot_base));
+  if eq(load64(add(state, compiler.at_pass)), 3) {
     let record = compiler.function_at(state, index);
     let depth = load32(add(record, 60));
-    drop compiler.state_set(state, 264, load32(add(compiler.function_at(state, depth), 64)));
+    store64(load32(add(compiler.function_at(state, depth), 64)), add(state, compiler.at_slot_base));
     drop emitter.exchange_locals(state, load64(add(record, 40)));
   }
   return 0;
@@ -263,8 +227,8 @@ fn begin_locals(state, index) {
 
 fn end_locals(state, index) {
   let record = add(compiler.function_at(state, index), 40);
-  if eq(compiler.state_get(state, 216), 1) {
-    let count = compiler.state_get(state, 80);
+  if eq(load64(add(state, compiler.at_pass)), 1) {
+    let count = load64(add(state, compiler.at_slots));
     let shift = 0;
     let plan = 0;
     let savings = 0;
@@ -273,21 +237,21 @@ fn end_locals(state, index) {
       let best = 0;
       let score = 0;
       while lt(slot, count) {
-        let weight = load32(add(add(state, 36864), mul(slot, 8)));
+        let weight = load32(add(add(state, compiler.at_weights), mul(slot, 8)));
         if lt(score, weight) { best = slot; score = weight; }
         slot = add(slot, 1);
       }
       if score {
         plan = bitor(plan, shl(add(best, 1), shift));
-        let entry = add(add(state, 36864), mul(best, 8));
+        let entry = add(add(state, compiler.at_weights), mul(best, 8));
         savings = add(savings, load32(add(entry, 4)));
         store32(0, entry);
         shift = add(shift, 16);
       } else { shift = 64; }
     }
     # Each flexible read or direct write removes one frame instruction.
-    drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), savings));
-    drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(savings, 4)));
+    store64(sub(load64(add(state, compiler.at_code_index)), savings), add(state, compiler.at_code_index));
+    store64(sub(load64(add(state, compiler.at_output)), mul(savings, 4)), add(state, compiler.at_output));
     store64(plan, record);
     # Analysis learns the prologue size here, before the next function starts.
     drop emitter.exchange_locals(state, plan);
@@ -297,53 +261,7 @@ fn end_locals(state, index) {
 }
 
 fn local_find(state, address, length) {
-  return scan(add(state, local_table), load64(add(state, 72)), address, length);
-}
-
-fn bind_host_entry(state) {
-  drop canonical_add(state, name_host_startup, name_host_startup.size, 0x02010047);
-  drop canonical_add(state, name_host_trap, name_host_trap.size, 0x02010248);
-  return 0;
-}
-
-fn bind_cpu_wait(state) {
-  return canonical_add(state, name_cpu_wait, name_cpu_wait.size, 0x02000049);
-}
-
-fn init_canonical(state) {
-  drop compiler.state_set(state, 96, 0);
-
-  drop canonical_add(state, name_fn, name_fn.size, 0x01000001);
-  drop canonical_add(state, name_let, name_let.size, 0x01000002);
-  drop canonical_add(state, name_memory, name_memory.size, 0x01000003);
-  drop canonical_add(state, name_drop, name_drop.size, 0x01000004);
-  drop canonical_add(state, name_if, name_if.size, 0x01000005);
-  drop canonical_add(state, name_else, name_else.size, 0x01000006);
-  drop canonical_add(state, name_while, name_while.size, 0x01000007);
-  drop canonical_add(state, name_return, name_return.size, 0x01000008);
-
-  drop canonical_add(state, name_add, name_add.size, 0x02010210);
-  drop canonical_add(state, name_sub, name_sub.size, 0x02010211);
-  drop canonical_add(state, name_mul, name_mul.size, 0x02010212);
-  drop canonical_add(state, name_bitand, name_bitand.size, 0x02010213);
-  drop canonical_add(state, name_bitor, name_bitor.size, 0x02010214);
-  drop canonical_add(state, name_bitxor, name_bitxor.size, 0x02010215);
-  drop canonical_add(state, name_shl, name_shl.size, 0x02010216);
-  drop canonical_add(state, name_shr, name_shr.size, 0x02010217);
-  drop canonical_add(state, name_eq, name_eq.size, 0x02010218);
-  drop canonical_add(state, name_lt, name_lt.size, 0x02010219);
-  drop canonical_add(state, name_load8, name_load8.size, 0x02010120);
-  drop canonical_add(state, name_load32, name_load32.size, 0x02010121);
-  drop canonical_add(state, name_load64, name_load64.size, 0x02010122);
-  drop canonical_add(state, name_store8, name_store8.size, 0x02000223);
-  drop canonical_add(state, name_store32, name_store32.size, 0x02000224);
-  drop canonical_add(state, name_store64, name_store64.size, 0x02000225);
-  drop canonical_add(state, name_host_read, name_host_read.size, 0x02010340);
-  drop canonical_add(state, name_host_write, name_host_write.size, 0x02010341);
-  drop canonical_add(state, name_host_exit, name_host_exit.size, 0x02000142);
-  drop canonical_add(state, name_call_image, name_call_image.size, 0x02010145);
-  drop canonical_add(state, name_enter_image, name_enter_image.size, 0x02010246);
-  return 0;
+  return scan(add(state, compiler.at_local_names), load64(add(state, compiler.at_locals)), address, length);
 }
 
 fn call_edge(state, caller, callee) {
@@ -367,7 +285,7 @@ fn call_edge(state, caller, callee) {
 
 fn call_add(state, address, length, module_index, arguments, callee) {
   drop incremental.note_call(state, address, length, arguments);
-  let caller = compiler.state_get(state, 184);
+  let caller = load64(add(state, compiler.at_function));
   if callee {
     drop call_edge(state, caller, load32(add(callee, 32)));
   } else {
@@ -379,16 +297,16 @@ fn call_add(state, address, length, module_index, arguments, callee) {
     store32(caller, add(entry, 16));
     store32(arguments, add(entry, 20));
     store64(0, add(entry, 24));
-    let tail = load64(add(state, 2080));
+    let tail = load64(add(state, compiler.at_last_call));
     if tail { store64(entry, add(tail, 24)); }
-    else { store64(entry, add(state, 2072)); }
-    store64(entry, add(state, 2080));
+    else { store64(entry, add(state, compiler.at_calls)); }
+    store64(entry, add(state, compiler.at_last_call));
   }
   return 0;
 }
 
 fn resolve_calls(state) {
-  let entry = load64(add(state, 2072));
+  let entry = load64(add(state, compiler.at_calls));
   while entry {
     let name = load64(entry);
     let length = load32(add(entry, 8));
@@ -461,9 +379,9 @@ fn require_span(state, head, origin, start, size, mask) {
 
 # Apply a concrete width to a block, or pass it back to a caller.
 fn check_span(state, current, name, origin, start, size, mask) {
-  if eq(origin, compiler.expired()) { drop compiler.fail_access(state, name, 2); }
+  if eq(origin, compiler.expired) { drop compiler.fail_access(state, name, 2); }
   if bitand(mask, 256) {
-    if eq(compiler.block_owner(state, origin), compiler.static_only()) {
+    if eq(compiler.block_owner(state, origin), compiler.static_only) {
       drop compiler.fail_readonly(state, name);
     }
   }
@@ -621,7 +539,7 @@ fn apply_pair(state, current, name, args, item, displacement) {
 fn check_call(state, functions, current, event, unit, args) {
   let position = load32(add(event, 12));
   let name = add(load64(add(unit, 16)), position);
-  let target = function_resolve(state, name, load32(add(event, 16)), load64(add(state, 176)));
+  let target = function_resolve(state, name, load32(add(event, 16)), load64(add(state, compiler.at_unit)));
   if eq(target, 0) { drop compiler.fail(state); }
   let callee = add(functions, mul(load32(add(target, 32)), 24));
   let first = event;
@@ -715,13 +633,13 @@ fn check_use(state, functions, current, event, unit, args) {
 }
 
 fn check_arguments(state, queue) {
-  let event = load64(add(state, 2096));
+  let event = load64(add(state, compiler.at_facts));
   if event {
     # The parser's local table is idle until the emission pass.
-    let args = add(state, 16384);
+    let args = add(state, compiler.at_local_names);
     let offset = 0;
     while lt(offset, 2048) { store64(0, add(args, offset)); offset = add(offset, 8); }
-    let count = load64(add(state, 64));
+    let count = load64(add(state, compiler.at_functions));
     let functions = compiler.table_space(state, mul(count, 24));
     let index = 0;
     while lt(index, count) {
@@ -749,11 +667,11 @@ fn check_arguments(state, queue) {
       if event {
         # Reuse the list head for this function's resolved return.
         store64(0, current);
-        let limit = load64(add(state, 2064));
-        store64(limit, add(state, 456));
+        let limit = load64(add(state, compiler.at_table_end));
+        store64(limit, add(state, compiler.at_results));
         let module = load32(add(compiler.function_at(state, id), 12));
-        store64(module, add(state, 176));
-        let unit = request.entry(load64(add(state, 240)), module);
+        store64(module, add(state, compiler.at_unit));
+        let unit = request.entry(load64(add(state, compiler.at_project)), module);
         while event {
           let tag = load32(add(event, 28));
           if eq(tag, 2) {
@@ -762,7 +680,7 @@ fn check_arguments(state, queue) {
               # Expire the callee's blocks before substituting a caller's
               # arguments. A forwarded parameter still belongs to its owner.
               if compiler.own_block(state, origin) {
-                store32(compiler.expired(), add(event, 20));
+                store32(compiler.expired, add(event, 20));
                 store64(0, add(event, 32));
               }
               store64(event, current);
@@ -773,11 +691,11 @@ fn check_arguments(state, queue) {
             else { event = check_use(state, functions, current, event, unit, args); }
           }
         }
-        store64(limit, add(state, 2064));
+        store64(limit, add(state, compiler.at_table_end));
       }
     }
-    store64(0, add(state, 2096));
-    store64(functions, add(state, 2056));
+    store64(0, add(state, compiler.at_facts));
+    store64(functions, add(state, compiler.at_table_next));
   }
   return 0;
 }
@@ -785,7 +703,7 @@ fn check_arguments(state, queue) {
 fn mark_reachable_functions(state, queue) {
   let head = 0;
   let tail = 1;
-  let main_id = load64(add(state, 2088));
+  let main_id = load64(add(state, compiler.at_main_id));
   store32(1, add(compiler.function_at(state, main_id), 68));
   store32(main_id, queue);
   while lt(head, tail) {
@@ -807,8 +725,8 @@ fn mark_reachable_functions(state, queue) {
 }
 
 fn layout_reachable_functions(state) {
-  let count = compiler.state_get(state, 64);
-  let analysis_end = compiler.state_get(state, 136);
+  let count = load64(add(state, compiler.at_functions));
+  let analysis_end = load64(add(state, compiler.at_code_index));
   let end = load64(add(compiler.function_at(state, 0), 24));
   let id = 0;
   while lt(id, count) {
@@ -822,12 +740,12 @@ fn layout_reachable_functions(state) {
     if load32(add(record, 68)) { end = add(end, sub(old_end, old_start)); }
     id = add(id, 1);
   }
-  drop compiler.state_set(state, 232, end);
+  store64(end, add(state, compiler.at_layout_end));
   return 0;
 }
 
 fn allocate_local_slots(state, queue) {
-  let count = compiler.state_get(state, 64);
+  let count = load64(add(state, compiler.at_functions));
   let head = 0;
   let tail = 0;
   let id = 0;

@@ -83,7 +83,7 @@ fn main() {
     if lt(984, length) { drop sys.message(out); }
     let suffix = sys.copy(cache_path, out, length);
     drop sys.copy(suffix, cache_suffix, add(cache_suffix.size, 1));
-    let capacity = incremental.capacity();
+    let capacity = incremental.capacity;
     let previous = platform.source_memory(add(capacity, 1));
     let next = platform.source_memory(capacity);
     if bitor(sys.error(previous), sys.error(next)) { drop sys.message(cache_path); }

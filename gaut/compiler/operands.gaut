@@ -1,47 +1,141 @@
+fn frame_access(state, slot, register, reading) {
+  let opcode = 0xf9000260;
+  if reading { opcode = 0xf9400260; }
+  let physical = add(load64(add(state, compiler.at_slot_base)), slot);
+  if eq(lt(physical, 512), 0) { drop compiler.fail(state); }
+  return emitter.emit_word(state, bitor(opcode, bitor(shl(physical, 10), register)));
+}
+
+# Count loop uses and removable frame accesses separately. Final emission
+# reads the selected register, or zero for a frame slot.
+fn scalar_register(state, slot, flexible) {
+  let entry = add(add(state, compiler.at_weights), mul(slot, 8));
+  let assigned = 0;
+  if eq(load64(add(state, compiler.at_pass)), 1) {
+    store64(add(load64(entry), add(load64(add(state, compiler.at_loop_depth)), shl(flexible, 32))), entry);
+  } else { assigned = load32(entry); }
+  return assigned;
+}
+
+fn copy_register(state, target, source) {
+  if eq(eq(target, source), 0) {
+    drop emitter.emit_word(state, bitor(0xaa0003e0, bitor(shl(source, 16), target)));
+  }
+  return 0;
+}
+
+# Only count literals that survived immediate and shifted-operand selection.
+# Analysis keeps the ordinary moves in case a later call cancels the plan.
+# Measure their exact length, including any skipped zero chunks.
+fn loop_literal(state, fallback, value) {
+  let count = load64(add(state, compiler.at_loop_count));
+  let index = 0;
+  let words = add(state, compiler.at_loop_values);
+  let result = fallback;
+  let found = 0;
+  while bitand(lt(index, count), eq(found, 0)) {
+    if eq(load64(add(words, mul(index, 8))), value) { found = add(3, index); }
+    index = add(index, 1);
+  }
+  if eq(load64(add(state, compiler.at_pass)), 1) {
+    let start = load64(add(state, compiler.at_code_index));
+    drop emitter.emit_move(state, fallback, value);
+    if found {
+      let saved = sub(load64(add(state, compiler.at_code_index)), start);
+      store64(add(load64(add(state, compiler.at_loop_saved)), saved), add(state, compiler.at_loop_saved));
+    } else {
+      if lt(count, 5) {
+        store64(value, add(words, mul(count, 8)));
+        store64(add(count, 1), add(state, compiler.at_loop_count));
+      }
+    }
+  } else {
+    if found { result = found; }
+    else { drop emitter.emit_move(state, fallback, value); }
+  }
+  return result;
+}
+
+# Six descriptors hold a literal, a scalar slot or a computed word in
+# x10..x15. The high half of the kind word holds a pending register shift.
+# Explicit loads still execute as soon as they are parsed.
+fn operand_register(state, index, fallback, flexible) {
+  let entry = add(add(state, compiler.at_operands), mul(index, 16));
+  let kind = load32(entry);
+  let shift = load32(add(entry, 4));
+  let value = load64(add(entry, 8));
+  let result = fallback;
+  if eq(kind, 1) {
+    if bitand(flexible, bitand(lt(65535, value), lt(0, load64(add(state, compiler.at_loop_site))))) {
+      result = loop_literal(state, fallback, value);
+    } else { drop emitter.emit_move(state, fallback, value); }
+  } else {
+    if eq(kind, 2) {
+      result = scalar_register(state, value, bitor(flexible, lt(0, shift)));
+      if eq(result, 0) {
+        drop frame_access(state, value, fallback, 1);
+        result = fallback;
+      }
+    } else { result = add(10, index); }
+  }
+  if shift {
+    # Only a final assignment may shift the source local in place.
+    drop emitter.emit_word(state, bitor(bitor(0xaa0003e0, shift), bitor(shl(result, 16), fallback)));
+    result = fallback;
+  } else {
+    if eq(flexible, 0) {
+      drop copy_register(state, fallback, result);
+      result = fallback;
+    }
+  }
+  return result;
+}
+
 # x3..x7 are unused by ordinary word operations and fixed-block accesses.
 # Plan once for a whole loop nest. A call or effect anywhere in the nest
 # cancels it, including a call in the condition or a later branch.
 fn begin_loop(state) {
-  let loop_at = compiler.state_get(state, 40);
-  drop compiler.state_set(state, 392, loop_at);
-  drop compiler.state_set(state, 400, 0);
-  drop compiler.state_set(state, 408, 0);
-  if eq(compiler.state_get(state, 216), 3) {
-    let cursor = compiler.state_get(state, 384);
+  let loop_at = load64(add(state, compiler.at_token_start));
+  store64(loop_at, add(state, compiler.at_loop_site));
+  store64(0, add(state, compiler.at_loop_count));
+  store64(0, add(state, compiler.at_loop_saved));
+  if eq(load64(add(state, compiler.at_pass)), 3) {
+    let cursor = load64(add(state, compiler.at_loop_tail));
     let next = load64(cursor);
     let count = 0;
     while next {
       if eq(load64(add(next, 8)), loop_at) {
         if eq(count, 5) { drop compiler.fail(state); }
         let value = load64(add(next, 16));
-        store64(value, add(add(state, 416), mul(count, 8)));
+        store64(value, add(add(state, compiler.at_loop_values), mul(count, 8)));
         drop emitter.emit_move(state, add(3, count), value);
         count = add(count, 1);
         cursor = next;
         next = load64(cursor);
       } else { next = 0; }
     }
-    drop compiler.state_set(state, 400, count);
-    drop compiler.state_set(state, 384, cursor);
+    store64(count, add(state, compiler.at_loop_count));
+    store64(cursor, add(state, compiler.at_loop_tail));
   }
   return 0;
 }
 
 fn end_loop(state) {
-  let loop_at = compiler.state_get(state, 392);
-  if bitand(lt(0, loop_at), eq(compiler.state_get(state, 216), 1)) {
+  let loop_at = load64(add(state, compiler.at_loop_site));
+  if bitand(lt(0, loop_at), eq(load64(add(state, compiler.at_pass)), 1)) {
     let index = 0;
-    while lt(index, compiler.state_get(state, 400)) {
-      drop compiler.note_loop_word(state, loop_at, load64(add(add(state, 416), mul(index, 8))));
+    while lt(index, load64(add(state, compiler.at_loop_count))) {
+      drop compiler.note_loop_word(state, loop_at, load64(add(add(state, compiler.at_loop_values), mul(index, 8))));
       index = add(index, 1);
     }
     # The first materialization moves before the condition at equal cost.
     # Only subsequent uses reduce the function size.
-    let saved = compiler.state_get(state, 408);
-    drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), saved));
-    drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(saved, 4)));
+    let saved = load64(add(state, compiler.at_loop_saved));
+    store64(sub(load64(add(state, compiler.at_code_index)), saved), add(state, compiler.at_code_index));
+    store64(sub(load64(add(state, compiler.at_output)), mul(saved, 4)), add(state, compiler.at_output));
   }
-  return compiler.state_set(state, 392, 0);
+  store64(0, add(state, compiler.at_loop_site));
+  return 0;
 }
 
 fn emit_memory_base(state, offset) {
@@ -88,11 +182,11 @@ fn emit_binary(state, id) {
   if eq(opcode, 0) { drop compiler.fail(state); }
   let shifting = bitor(eq(id, 22), eq(id, 23));
   let instruction = opcode;
-  let count = compiler.state_get(state, 200);
+  let count = load64(add(state, compiler.at_operand_count));
   let direct = 0;
   let deferred = 0;
   if count {
-    let top = add(add(state, 288), mul(sub(count, 1), 16));
+    let top = add(add(state, compiler.at_operands), mul(sub(count, 1), 16));
     if eq(load64(top), 1) {
       let value = load64(add(top, 8));
       if eq(id, 16) { direct = immediate(0x91000000, value); }
@@ -119,7 +213,7 @@ fn emit_binary(state, id) {
       }
     }
     if bitor(lt(0, direct), deferred) {
-      drop compiler.state_set(state, 200, sub(count, 1));
+      store64(sub(count, 1), add(state, compiler.at_operand_count));
     } else {
       # Multiply and variable shifts do not accept a shifted operand.
       if eq(bitor(shifting, eq(id, 18)), 0) {
@@ -158,11 +252,11 @@ fn literal_zero(entry) {
 fn emit_false_branch(state, comparison) {
   let instruction = 0;
   if comparison {
-    let count = compiler.state_get(state, 200);
-    let top = sub(add(add(state, 288), mul(count, 16)), 16);
+    let count = load64(add(state, compiler.at_operand_count));
+    let top = sub(add(add(state, compiler.at_operands), mul(count, 16)), 16);
     if bitand(eq(comparison, 24), lt(0, count)) {
       if literal_zero(top) {
-        drop compiler.state_set(state, 200, sub(count, 1));
+        store64(sub(count, 1), add(state, compiler.at_operand_count));
         instruction = bitor(0xb5000000, emitter.take_operand(state, 0, 1));
       }
     }
@@ -170,7 +264,7 @@ fn emit_false_branch(state, comparison) {
       if literal_zero(sub(top, 16)) {
         instruction = bitor(0xb4000000, emitter.take_operand(state, 0, 1));
         if eq(comparison, 24) { instruction = bitor(instruction, 0x01000000); }
-        drop compiler.state_set(state, 200, sub(count, 2));
+        store64(sub(count, 2), add(state, compiler.at_operand_count));
       }
     }
     if eq(instruction, 0) { instruction = bitor(0x54000000, emit_binary(state, comparison)); }
@@ -227,8 +321,8 @@ fn register_address(state, opcode, top, count) {
 
 # Consume both terms or leave them intact for ordinary arithmetic.
 fn offset_address(state, opcode, operation) {
-  let count = compiler.state_get(state, 200);
-  let top = sub(add(add(state, 288), mul(count, 16)), 16);
+  let count = load64(add(state, compiler.at_operand_count));
+  let top = sub(add(add(state, compiler.at_operands), mul(count, 16)), 16);
   let instruction = 0;
   let indexed = eq(operation, 16);
   if count {
@@ -237,7 +331,7 @@ fn offset_address(state, opcode, operation) {
       if eq(operation, 17) { offset = sub(0, offset); }
       instruction = displacement(opcode, offset);
       if instruction {
-        drop compiler.state_set(state, 200, sub(count, 1));
+        store64(sub(count, 1), add(state, compiler.at_operand_count));
         instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 5));
       } else {
         # A page offset may fit ADD while materializing it for a
@@ -253,7 +347,7 @@ fn offset_address(state, opcode, operation) {
         instruction = displacement(opcode, load64(add(left, 8)));
         if instruction {
           instruction = bitor(instruction, shl(emitter.take_operand(state, 1, 1), 5));
-          drop compiler.state_set(state, 200, sub(count, 2));
+          store64(sub(count, 2), add(state, compiler.at_operand_count));
         }
       }
     }

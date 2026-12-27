@@ -70,8 +70,8 @@ fn ethernet_wait(kernel, stream, output) {
 fn service(dir, kernel, flash, stream, output, scratch, arguments) {
   memory path 1024;
   memory pending 1;
-  let cut = requests.number(load64(add(arguments, 8)));
-  let overlap = requests.number(load64(add(arguments, 16)));
+  let cut = span.number(load64(add(arguments, 8)));
+  let overlap = span.number(load64(add(arguments, 16)));
   let started = load64(add(arguments, 24));
   if bitor(eq(load8(started), 0), eq(lt(cut, overlap), 0)) { drop io.fatal(text.case_error, kernel); }
   drop cases.in_dir(path, dir, text.serial);
@@ -172,8 +172,8 @@ fn nibble(byte) {
 }
 
 fn raw(stream, profile, length, hex, data) {
-  store64(requests.number(profile), data);
-  store64(requests.number(length), add(data, 8));
+  store64(span.number(profile), data);
+  store64(span.number(length), add(data, 8));
   let i = 0;
   let dest = 16;
   if io.equal(hex, text.dash) { hex = text.empty; }

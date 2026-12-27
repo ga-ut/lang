@@ -47,37 +47,9 @@ fn warning(path) {
   return emit(2, text.nl);
 }
 
-fn tenth(value) {
-  let result = 0;
-  let remainder = 0;
-  let bits = 64;
-  while bits {
-    bits = sub(bits, 1);
-    remainder = add(shl(remainder, 1), bitand(shr(value, bits), 1));
-    if lt(9, remainder) {
-      remainder = sub(remainder, 10);
-      result = bitor(result, shl(1, bits));
-    }
-  }
-  return result;
-}
-
-fn decimal(end, value) {
-  store8(0, end);
-  let more = 1;
-  while more {
-    let part = tenth(value);
-    end = sub(end, 1);
-    store8(add(48, sub(value, mul(part, 10))), end);
-    value = part;
-    more = lt(0, value);
-  }
-  return end;
-}
-
 fn number(value) {
   memory digits 24;
-  return put(decimal(add(digits, 23), value));
+  return put(span.decimal(add(digits, 23), value));
 }
 
 fn column(value) {
@@ -96,7 +68,7 @@ fn column(value) {
   if eq(power, 4) { unit = text.tib; }
   if eq(power, 5) { unit = text.pib; }
   if eq(power, 6) { unit = text.eib; }
-  let integer = decimal(add(digits, 23), value);
+  let integer = span.decimal(add(digits, 23), value);
   let width = add(sys.length(integer), sys.length(unit));
   if power { width = add(width, 2); }
   if lt(width, 12) {

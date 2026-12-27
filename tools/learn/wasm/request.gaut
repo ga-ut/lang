@@ -26,17 +26,17 @@ fn checksum(bytes, size) {
 }
 
 fn parse(state, project, pass) {
-  drop compiler.state_set(state, 216, pass);
-  drop compiler.state_set(state, 88, 0);
-  drop compiler.state_set(state, 104, 0);
-  drop compiler.state_set(state, 136, 0);
+  store64(pass, add(state, compiler.at_pass));
+  store64(0, add(state, compiler.at_fixed_bytes));
+  store64(0, add(state, compiler.at_has_main));
+  store64(0, add(state, compiler.at_code_index));
   let index = 0;
   while lt(index, load64(add(project, 24))) {
-    drop compiler.state_set(state, 176, index);
+    store64(index, add(state, compiler.at_unit));
     drop parser.parse_unit(state, entry(project, index), index);
     index = add(index, 1);
   }
-  if eq(compiler.state_get(state, 104), 0) { drop compiler.fail(state); }
+  if eq(load64(add(state, compiler.at_has_main)), 0) { drop compiler.fail(state); }
   return 0;
 }
 
@@ -44,20 +44,20 @@ fn parse(state, project, pass) {
 # builds only guests. Neither choice comes from the submitted program.
 fn build(state, project, tables, output, pages) {
   store64(pages, project);
-  drop compiler.state_set(state, 480, lt(0, pages));
-  drop compiler.state_set(state, 240, project);
-  drop compiler.state_set(state, 16, output);
-  drop compiler.state_set(state, 128, add(output, 786432));
+  store64(lt(0, pages), add(state, emitter.at_trusted));
+  store64(project, add(state, compiler.at_project));
+  store64(output, add(state, compiler.at_output));
+  store64(add(output, 786432), add(state, compiler.at_output_end));
   drop compiler.open_tables(state, tables, 4194304);
-  drop symbols.init_canonical(state);
+  drop lexer.init_canonical(state);
   drop constants.collect(state, project);
   drop parse(state, project, 1);
   drop symbols.resolve_calls(state);
-  let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
+  let queue = compiler.table_space(state, mul(load64(add(state, compiler.at_functions)), 4));
   drop symbols.allocate_local_slots(state, queue);
   drop symbols.check_arguments(state, queue);
   let code = binary.begin(state);
   drop parse(state, project, 3);
   drop binary.finish(state, code);
-  return sub(compiler.state_get(state, 16), output);
+  return sub(load64(add(state, compiler.at_output)), output);
 }

@@ -78,7 +78,7 @@ fn cpu(child) {
     while bitand(lt(0, load64(aux)), eq(eq(load64(aux), 17), 0)) { aux = add(aux, 16); }
     if bitand(eq(field, 16), eq(load64(aux), 17)) {
       let hz = load64(add(aux, 8));
-      if hz { result = io.quotient(mul(ticks, 100), hz); }
+      if hz { result = span.quotient(mul(ticks, 100), hz); }
     }
   }
   return result;

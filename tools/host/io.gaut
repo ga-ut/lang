@@ -65,23 +65,10 @@ fn join(out, capacity, left, right) {
 }
 
 fn decimal(out, number) {
-  # Divide by ten using long division to cover the full unsigned word.
-  memory reverse 24;
-  let digits = 0;
-  let more = 1;
-  while more {
-    let part = quotient(number, 10);
-    store8(add(48, sub(number, mul(part, 10))), add(reverse, digits));
-    digits = add(digits, 1);
-    number = part;
-    more = lt(0, number);
-  }
-  let i = 0;
-  while lt(i, digits) {
-    store8(load8(add(reverse, sub(sub(digits, 1), i))), add(out, i));
-    i = add(i, 1);
-  }
-  store8(0, add(out, digits));
+  memory digits 24;
+  let end = add(digits, 23);
+  let first = span.decimal(end, number);
+  drop copy(out, first, add(sub(end, first), 1));
   return out;
 }
 
@@ -132,18 +119,6 @@ fn mode(path, follow) {
   return kind;
 }
 fn file_size(path) { return checked(os.info(path, 1, 1), path); }
-
-fn quotient(value, divisor) {
-  let bit = 64;
-  let q = 0;
-  let remainder = 0;
-  while bit {
-    bit = sub(bit, 1);
-    remainder = bitor(shl(remainder, 1), bitand(shr(value, bit), 1));
-    if eq(lt(remainder, divisor), 0) { remainder = sub(remainder, divisor); q = bitor(q, shl(1, bit)); }
-  }
-  return q;
-}
 
 fn arg(index) {
   let value = text.empty;

@@ -3,6 +3,7 @@ text = ../../../strings.gaut
 app = main.gaut
 layout = ../../layout.gaut
 worker = ../../worker.gaut
+span = ../../../../../gaut/compiler/span.gaut
 sys = ../../../../../gaut/native/sys.gaut
 platform = ../../../../../gaut/adapters/macos/native.gaut
 process = ../../../../../gaut/adapters/macos/process.gaut

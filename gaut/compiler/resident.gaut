@@ -1,14 +1,11 @@
 # Resident compiler supervisor and serial request dispatch.
-fn report_test(state, result) {
-  store64(4211832317539606887, add(state, 64912));
-  if result {
-    store64(7018332753827820576, add(state, 64920));
-    store64(44634041449, add(state, 64928));
-  } else {
-    store64(7021147503594927136, add(state, 64920));
-    store64(44634043251, add(state, 64928));
-  }
-  drop host.write(1, add(state, 64912), 21);
+const failed = "gaut-os: test failed\n";
+const passed = "gaut-os: test passed\n";
+const receipt = "gaut-os: received ";
+
+fn report_test(result) {
+  if result { drop host.write(1, failed, failed.size); }
+  else { drop host.write(1, passed, passed.size); }
   return 0;
 }
 
@@ -71,7 +68,7 @@ fn main() {
     let sender_buffer = 0;
     let reuse = 0;
     if eq(command, 10) {
-      if span.contains(incremental.capacity(), 0, input_size) {
+      if span.contains(incremental.capacity, 0, input_size) {
         sender_buffer = platform.cache_memory();
         if sender_buffer {
           reuse = symbols.span_equal(source, input_size, sender_buffer, sender_size);
@@ -134,13 +131,11 @@ fn main() {
       }
 
       if bitand(eq(load64(source), 3), eq(bitor(exporting, bitor(named_run, cell_command)), 0)) {
-        store64(4211832317539606887, add(state, 64944));
-        store64(7311146929262785056, add(state, 64952));
-        store8(100, add(state, 64960));
-        store8(32, add(state, 64961));
-        store8(received, add(state, 64962));
-        store8(10, add(state, 64963));
-        drop host.write(1, add(state, 64944), 20);
+        memory suffix 2;
+        store8(received, suffix);
+        store8(10, add(suffix, 1));
+        drop host.write(1, receipt, receipt.size);
+        drop host.write(1, suffix, 2);
         received = add(received, 1);
       }
 
@@ -152,7 +147,7 @@ fn main() {
         if eq(banks, 0) { drop compiler.fail(state); }
         session = session_storage;
         old_size = platform.cache_read(banks);
-        drop incremental.open(session, banks, old_size, add(banks, incremental.capacity()), platform.compiler_id());
+        drop incremental.open(session, banks, old_size, add(banks, incremental.capacity), platform.compiler_id());
       }
       if eq(reuse, 0) {
         result = request.build(project, output, state,
@@ -195,11 +190,11 @@ fn main() {
         }
       }
       if test_mode {
-        drop report_test(state, result);
+        drop report_test(result);
       }
       if fixed_point_mode {
         result = platform.fixed_point(output, result);
-        drop report_test(state, result);
+        drop report_test(result);
       }
     }
     input_size = next_request(source, 131072, catalog_memory, state, transport);

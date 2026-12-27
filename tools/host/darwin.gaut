@@ -58,7 +58,7 @@ fn cpu(child) {
   if eq(bytes, 96) {
     if eq(io.syscall(sub(0, 89), timebase, 0, 0, 0, 0, 0), 0) {
       let den = load32(add(timebase, 4));
-      if den { result = io.quotient(mul(add(load64(add(sample, 16)), load64(add(sample, 24))), load32(timebase)), mul(den, 10000000)); }
+      if den { result = span.quotient(mul(add(load64(add(sample, 16)), load64(add(sample, 24))), load32(timebase)), mul(den, 10000000)); }
     }
   }
   return result;

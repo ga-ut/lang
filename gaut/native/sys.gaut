@@ -38,18 +38,9 @@ fn write(fd, data, size) {
 # The numbers written by source and manifest diagnostics are bounded by the input size.
 fn decimal(value) {
   memory digits 24;
-  let end = add(digits, 24);
-  let cursor = end;
-  let more = 1;
-  while more {
-    let quotient = 0;
-    while lt(9, value) { value = sub(value, 10); quotient = add(quotient, 1); }
-    cursor = sub(cursor, 1);
-    store8(add(48, value), cursor);
-    value = quotient;
-    more = lt(0, value);
-  }
-  return write(2, cursor, sub(end, cursor));
+  let end = add(digits, 23);
+  let first = span.decimal(end, value);
+  return write(2, first, sub(end, first));
 }
 
 fn message_line(path, line) {

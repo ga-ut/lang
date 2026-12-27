@@ -1,3 +1,8 @@
+const catalog_capacity = 64;
+const catalog_entry_size = 112;
+const source_record_size = 32768;
+const stored = "gaut-os: stored ";
+
 fn copy_bytes(source, destination, length) {
   let index = 0;
 
@@ -20,29 +25,17 @@ fn write_u64(address, value) {
   return 0;
 }
 
-fn catalog_capacity() {
-  return 64;
-}
-
-fn catalog_entry_size() {
-  return 112;
-}
-
-fn source_record_size() {
-  return 32768;
-}
-
 fn record_checksum(record) {
-  return request.checksum(record, source_record_size());
+  return request.checksum(record, source_record_size);
 }
 
 fn catalog_entry(catalog, index) {
-  return add(catalog, mul(index, catalog_entry_size()));
+  return add(catalog, mul(index, catalog_entry_size));
 }
 
 fn clear(catalog) {
   let offset = 0;
-  let size = mul(catalog_capacity(), catalog_entry_size());
+  let size = mul(catalog_capacity, catalog_entry_size);
 
   while lt(offset, size) {
     store64(0, add(catalog, offset));
@@ -55,7 +48,7 @@ fn clear(catalog) {
 fn clear_record(record) {
   let offset = 0;
 
-  while lt(offset, source_record_size()) {
+  while lt(offset, source_record_size) {
     store64(0, add(record, offset));
     offset = add(offset, 8);
   }
@@ -76,7 +69,7 @@ fn record_valid(record) {
   } else {
     valid = 0;
   }
-  if lt(source_record_size(), add(88, source_length)) {
+  if lt(source_record_size, add(88, source_length)) {
     valid = 0;
   }
   if valid {
@@ -91,7 +84,7 @@ fn catalog_find(catalog, name, name_length) {
   let entry = 0;
   let result = 0;
 
-  while bitand(eq(result, 0), lt(index, catalog_capacity())) {
+  while bitand(eq(result, 0), lt(index, catalog_capacity)) {
     entry = catalog_entry(catalog, index);
     if bitand(load64(entry), eq(load64(add(entry, 8)), name_length)) {
       if symbols.span_equal(add(entry, 48), name_length, name, name_length) {
@@ -109,7 +102,7 @@ fn catalog_empty(catalog) {
   let entry = 0;
   let result = 0;
 
-  while bitand(eq(result, 0), lt(index, catalog_capacity())) {
+  while bitand(eq(result, 0), lt(index, catalog_capacity)) {
     entry = catalog_entry(catalog, index);
     if eq(load64(entry), 0) {
       store64(index, add(entry, 24));
@@ -168,7 +161,7 @@ fn record_matches_entry(record, entry) {
 
 fn load_catalog(catalog) {
   let index = 0;
-  while lt(index, catalog_capacity()) {
+  while lt(index, catalog_capacity) {
     let record = platform.workspace_record(index);
     if record {
       if record_valid(record) {
@@ -247,16 +240,13 @@ fn store_request(source, input_size, scratch, catalog, state) {
   store64(source_length, add(scratch, 16));
   drop copy_bytes(name, add(scratch, 24), name_length);
   drop copy_bytes(source_bytes, add(scratch, 88), source_length);
-  store64(index, add(scratch, source_record_size()));
+  store64(index, add(scratch, source_record_size));
   drop platform.workspace_save(scratch);
   drop catalog_set(catalog, index, scratch);
 
-  store64(4211832317539606887, add(state, 64912));
-  store64(2334102049055339296, add(state, 64920));
-  store8(10, add(state, 64928));
-  drop host.write(1, add(state, 64912), 16);
+  drop host.write(1, stored, stored.size);
   drop host.write(1, name, name_length);
-  drop host.write(1, add(state, 64928), 1);
+  drop host.write(1, compiler.newline, compiler.newline.size);
   return 0;
 }
 
@@ -276,7 +266,7 @@ fn named(project, frame, size, catalog, state) {
 
 fn workspace(project, frame, size, catalog, state) {
   let selected = lt(24, size);
-  let count = catalog_capacity();
+  let count = catalog_capacity;
   store64(load64(frame), project);
   store64(0, add(project, 24));
   if selected {

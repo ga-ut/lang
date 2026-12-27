@@ -1,4 +1,5 @@
 [modules]
+span = gaut/compiler/span.gaut
 text = tools/host/strings.gaut
 
 [targets.macos]

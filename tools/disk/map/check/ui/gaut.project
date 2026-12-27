@@ -1,6 +1,7 @@
 [targets.macos]
 @imports = ../../imports.gaut
 text = ../../strings.gaut
+span = ../../../../../gaut/compiler/span.gaut
 sys = ../../../../../gaut/native/sys.gaut
 platform = ../../../../../gaut/adapters/macos/native.gaut
 process = ../../../../../gaut/adapters/macos/process.gaut

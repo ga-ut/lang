@@ -99,15 +99,15 @@ fn parse_manifest(plan, table, data, state, path) {
   store64(0, add(plan, 8));
   store64(0, add(plan, 16));
   store64(0, add(plan, 24));
-  drop compiler.state_set(state, 0, table);
-  drop compiler.state_set(state, 8, add(table, size));
+  store64(table, add(state, compiler.at_source));
+  store64(add(table, size), add(state, compiler.at_source_end));
   drop lexer.next_token(state);
   let line = 1;
   let cursor = table;
   let pending = 0;
   let external = 0;
-  while compiler.state_get(state, 32) {
-    while lt(cursor, compiler.state_get(state, 40)) {
+  while load64(add(state, compiler.at_token_kind)) {
+    while lt(cursor, load64(add(state, compiler.at_token_start))) {
       line = add(line, eq(load8(cursor), 10));
       cursor = add(cursor, 1);
     }
@@ -189,8 +189,8 @@ fn arguments(state, entry, id, analysis) {
         if analysis {
           # Model the first and last word reads in the fixed-block checker.
           let origin = add(0x100000, index);
-          drop compiler.note_access(state, add(state, 2096), id, 0, 0, origin, 8, 0, 0);
-          drop compiler.note_access(state, add(state, 2096), id, 0, 0, origin, 8, 0, 24);
+          drop compiler.note_access(state, add(state, compiler.at_facts), id, 0, 0, origin, 8, 0, 0);
+          drop compiler.note_access(state, add(state, compiler.at_facts), id, 0, 0, origin, 8, 0, 24);
         }
         floating = sub(floating, 4);
         let field = 0;
@@ -214,9 +214,9 @@ fn adapter(state, entry, id, analysis, pointer_index) {
   let displacement = 0;
   if eq(analysis, 0) {
     # Code indices count four-byte words from the first instruction.
-    let page = bitand(add(load64(add(state, 232)), 4095), 0xfffffffffffff000);
+    let page = bitand(add(load64(add(state, compiler.at_layout_end)), 4095), 0xfffffffffffff000);
     let pointer = add(page, mul(2, pointer_index));
-    displacement = sub(pointer, load64(add(state, 136)));
+    displacement = sub(pointer, load64(add(state, compiler.at_code_index)));
     if lt(262143, displacement) { drop compiler.fail(state); }
   }
   # PC-relative load from the bound pointer table, followed by BLR.
@@ -240,15 +240,15 @@ fn bind(plan, state, analysis) {
   let unit = 0;
   if analysis { unit = symbols.module_add(state, module, sys.length(module)); }
   else { unit = sub(symbols.module_find(state, module, sys.length(module)), 1); }
-  drop compiler.state_set(state, 176, unit);
-  drop compiler.state_set(state, 200, 0);
-  drop compiler.state_set(state, 224, 0);
+  store64(unit, add(state, compiler.at_unit));
+  store64(0, add(state, compiler.at_operand_count));
+  store64(0, add(state, compiler.at_skip));
   let i = 0;
   while lt(i, load64(add(plan, 24))) {
     let entry = binding(plan, i);
     let name = load64(entry);
     let length = sys.length(name);
-    let start = load64(add(state, 136));
+    let start = load64(add(state, compiler.at_code_index));
     if analysis {
       if bitor(symbols.main_name(name, length), symbols.canonical_find(state, name, length)) { drop compiler.fail(state); }
       # Check the qualified spelling as well, so a declaration cannot

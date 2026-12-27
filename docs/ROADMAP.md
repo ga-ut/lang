@@ -14,9 +14,13 @@ without generated address functions or hand-packed diagnostic words.
 runtime word and the existing primitive and effect sets. The same frontend
 serves native, resident and Playground builds. The repository now keeps
 inventories, application strings, import declarations, regression baselines
-and the accelerator session in Gaut source. Future work can measure the
-cost of invalidating all users after a declaring module changes before
-considering finer-grained cache dependencies.
+and the accelerator session in Gaut source. State offsets and virtio register
+offsets have names in Gaut. Native and browser frontends use the same
+state layout. Decimal conversion is ordinary Gaut in `span.gaut`, with
+caller-owned buffers. The [incremental cache](HOST-TOOLS.md#incremental-builds)
+now keeps other modules eligible for reuse when a declaring module changes
+but its constants stay identical. Measure real value edits before considering
+per-user dependency tracking.
 
 ## Application trial with draft 0.5
 

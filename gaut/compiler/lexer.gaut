@@ -1,3 +1,38 @@
+# Canonical spellings are static Gaut bytes. The packed information word
+# contains category, output count, argument count and ID, high byte first.
+const name_host_startup = "host.startup";
+const name_host_trap = "host.trap";
+const name_cpu_wait = "cpu.wait";
+const name_fn = "fn";
+const name_let = "let";
+const name_memory = "memory";
+const name_drop = "drop";
+const name_if = "if";
+const name_else = "else";
+const name_while = "while";
+const name_return = "return";
+const name_add = "add";
+const name_sub = "sub";
+const name_mul = "mul";
+const name_bitand = "bitand";
+const name_bitor = "bitor";
+const name_bitxor = "bitxor";
+const name_shl = "shl";
+const name_shr = "shr";
+const name_eq = "eq";
+const name_lt = "lt";
+const name_load8 = "load8";
+const name_load32 = "load32";
+const name_load64 = "load64";
+const name_store8 = "store8";
+const name_store32 = "store32";
+const name_store64 = "store64";
+const name_host_read = "host.read";
+const name_host_write = "host.write";
+const name_host_exit = "host.exit";
+const name_call_image = "call_image";
+const name_enter_image = "enter_image";
+
 fn is_name_start(byte) {
   let result = 0;
 
@@ -53,31 +88,31 @@ fn next_token(state) {
   let digits = 0;
 
   while skipping {
-    cursor = compiler.state_get(state, 0);
-    end = compiler.state_get(state, 8);
+    cursor = load64(add(state, compiler.at_source));
+    end = load64(add(state, compiler.at_source_end));
 
     if eq(lt(cursor, end), 0) {
-      drop compiler.state_set(state, 32, 0);
+      store64(0, add(state, compiler.at_token_kind));
       skipping = 0;
     } else {
       byte = load8(cursor);
 
       if bitor(bitor(eq(byte, 32), eq(byte, 9)), bitor(eq(byte, 10), eq(byte, 13))) {
-        drop compiler.state_set(state, 0, add(cursor, 1));
+        store64(add(cursor, 1), add(state, compiler.at_source));
       } else {
         if eq(byte, 35) {
           scanning = 1;
-          while bitand(scanning, lt(compiler.state_get(state, 0), end)) {
-            cursor = compiler.state_get(state, 0);
+          while bitand(scanning, lt(load64(add(state, compiler.at_source)), end)) {
+            cursor = load64(add(state, compiler.at_source));
             if lt(127, load8(cursor)) {
-              store64(cursor, add(state, 40));
+              store64(cursor, add(state, compiler.at_token_start));
               drop compiler.fail(state);
             }
             if eq(load8(cursor), 10) {
-              drop compiler.state_set(state, 0, add(cursor, 1));
+              store64(add(cursor, 1), add(state, compiler.at_source));
               scanning = 0;
             } else {
-              drop compiler.state_set(state, 0, add(cursor, 1));
+              store64(add(cursor, 1), add(state, compiler.at_source));
             }
           }
         } else {
@@ -87,12 +122,12 @@ fn next_token(state) {
     }
   }
 
-  cursor = compiler.state_get(state, 0);
-  end = compiler.state_get(state, 8);
+  cursor = load64(add(state, compiler.at_source));
+  end = load64(add(state, compiler.at_source_end));
 
   if lt(cursor, end) {
     byte = load8(cursor);
-    drop compiler.state_set(state, 40, cursor);
+    store64(cursor, add(state, compiler.at_token_start));
 
     if is_name_start(byte) {
       cursor = add(cursor, 1);
@@ -106,9 +141,9 @@ fn next_token(state) {
         }
       }
 
-      drop compiler.state_set(state, 0, cursor);
-      drop compiler.state_set(state, 48, sub(cursor, compiler.state_get(state, 40)));
-      drop compiler.state_set(state, 32, 1);
+      store64(cursor, add(state, compiler.at_source));
+      store64(sub(cursor, load64(add(state, compiler.at_token_start))), add(state, compiler.at_token_size));
+      store64(1, add(state, compiler.at_token_kind));
     } else {
       if bitand(lt(47, byte), lt(byte, 58)) {
         value = 0;
@@ -152,36 +187,36 @@ fn next_token(state) {
           drop compiler.fail(state);
         }
 
-        drop compiler.state_set(state, 0, cursor);
-        drop compiler.state_set(state, 48, sub(cursor, compiler.state_get(state, 40)));
-        drop compiler.state_set(state, 56, value);
-        drop compiler.state_set(state, 32, 2);
+        store64(cursor, add(state, compiler.at_source));
+        store64(sub(cursor, load64(add(state, compiler.at_token_start))), add(state, compiler.at_token_size));
+        store64(value, add(state, compiler.at_token_word));
+        store64(2, add(state, compiler.at_token_kind));
       } else {
-        drop compiler.state_set(state, 0, add(cursor, 1));
-        drop compiler.state_set(state, 48, 0);
+        store64(add(cursor, 1), add(state, compiler.at_source));
+        store64(0, add(state, compiler.at_token_size));
 
         if eq(byte, 40) {
-          drop compiler.state_set(state, 32, 3);
+          store64(3, add(state, compiler.at_token_kind));
         } else {
           if eq(byte, 41) {
-            drop compiler.state_set(state, 32, 4);
+            store64(4, add(state, compiler.at_token_kind));
           } else {
             if eq(byte, 123) {
-              drop compiler.state_set(state, 32, 5);
+              store64(5, add(state, compiler.at_token_kind));
             } else {
               if eq(byte, 125) {
-                drop compiler.state_set(state, 32, 6);
+                store64(6, add(state, compiler.at_token_kind));
               } else {
                 if eq(byte, 44) {
-                  drop compiler.state_set(state, 32, 7);
+                  store64(7, add(state, compiler.at_token_kind));
                 } else {
                   if eq(byte, 61) {
-                    drop compiler.state_set(state, 32, 8);
+                    store64(8, add(state, compiler.at_token_kind));
                   } else {
                     if eq(byte, 59) {
-                      drop compiler.state_set(state, 32, 9);
+                      store64(9, add(state, compiler.at_token_kind));
                     } else {
-                      if eq(byte, 34) { drop compiler.state_set(state, 32, 10); }
+                      if eq(byte, 34) { store64(10, add(state, compiler.at_token_kind)); }
                       else { drop compiler.fail(state); }
                     }
                   }
@@ -198,11 +233,57 @@ fn next_token(state) {
 }
 
 fn require_kind(state, expected) {
-  if eq(eq(compiler.state_get(state, 32), expected), 0) { drop compiler.fail(state); }
+  if eq(eq(load64(add(state, compiler.at_token_kind)), expected), 0) { drop compiler.fail(state); }
   return 0;
 }
 
 fn consume(state, expected) {
   drop require_kind(state, expected);
   return next_token(state);
+}
+
+fn bind_host_entry(state) {
+  drop symbols.canonical_add(state, name_host_startup, name_host_startup.size, 0x02010047);
+  drop symbols.canonical_add(state, name_host_trap, name_host_trap.size, 0x02010248);
+  return 0;
+}
+
+fn bind_cpu_wait(state) {
+  return symbols.canonical_add(state, name_cpu_wait, name_cpu_wait.size, 0x02000049);
+}
+
+fn init_canonical(state) {
+  store64(0, add(state, compiler.at_builtins));
+
+  drop symbols.canonical_add(state, name_fn, name_fn.size, 0x01000001);
+  drop symbols.canonical_add(state, name_let, name_let.size, 0x01000002);
+  drop symbols.canonical_add(state, name_memory, name_memory.size, 0x01000003);
+  drop symbols.canonical_add(state, name_drop, name_drop.size, 0x01000004);
+  drop symbols.canonical_add(state, name_if, name_if.size, 0x01000005);
+  drop symbols.canonical_add(state, name_else, name_else.size, 0x01000006);
+  drop symbols.canonical_add(state, name_while, name_while.size, 0x01000007);
+  drop symbols.canonical_add(state, name_return, name_return.size, 0x01000008);
+
+  drop symbols.canonical_add(state, name_add, name_add.size, 0x02010210);
+  drop symbols.canonical_add(state, name_sub, name_sub.size, 0x02010211);
+  drop symbols.canonical_add(state, name_mul, name_mul.size, 0x02010212);
+  drop symbols.canonical_add(state, name_bitand, name_bitand.size, 0x02010213);
+  drop symbols.canonical_add(state, name_bitor, name_bitor.size, 0x02010214);
+  drop symbols.canonical_add(state, name_bitxor, name_bitxor.size, 0x02010215);
+  drop symbols.canonical_add(state, name_shl, name_shl.size, 0x02010216);
+  drop symbols.canonical_add(state, name_shr, name_shr.size, 0x02010217);
+  drop symbols.canonical_add(state, name_eq, name_eq.size, 0x02010218);
+  drop symbols.canonical_add(state, name_lt, name_lt.size, 0x02010219);
+  drop symbols.canonical_add(state, name_load8, name_load8.size, 0x02010120);
+  drop symbols.canonical_add(state, name_load32, name_load32.size, 0x02010121);
+  drop symbols.canonical_add(state, name_load64, name_load64.size, 0x02010122);
+  drop symbols.canonical_add(state, name_store8, name_store8.size, 0x02000223);
+  drop symbols.canonical_add(state, name_store32, name_store32.size, 0x02000224);
+  drop symbols.canonical_add(state, name_store64, name_store64.size, 0x02000225);
+  drop symbols.canonical_add(state, name_host_read, name_host_read.size, 0x02010340);
+  drop symbols.canonical_add(state, name_host_write, name_host_write.size, 0x02010341);
+  drop symbols.canonical_add(state, name_host_exit, name_host_exit.size, 0x02000142);
+  drop symbols.canonical_add(state, name_call_image, name_call_image.size, 0x02010145);
+  drop symbols.canonical_add(state, name_enter_image, name_enter_image.size, 0x02010246);
+  return 0;
 }
