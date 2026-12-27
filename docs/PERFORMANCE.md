@@ -1,5 +1,61 @@
 # Gaut performance and capacity baseline
 
+## Shared name resolution and static literals in Gaut 0.6
+
+On 2026-12-27 the baseline was the first 0.6 compiler at `4be7f43`.
+Both compilers built each identical input on Apple M4, macOS 27.2.1.
+Inputs came from the revised tree except for the original compiler row.
+The resident target used `gaut-os`. All other builds targeted macOS.
+Disk Map specifies native imports and always builds in full.
+
+Each row gives medians for 80 pairs after six warmup pairs. Launch order
+alternated. CPU includes user and system time. Elapsed time runs from
+launch through exit, including file I/O. Peak RSS is per compiler process
+from macOS wait4. Warm builds used separate populated caches with unchanged
+sources. All 1,040 measured pairs produced byte-identical files.
+
+| Input and mode | CPU ms | Elapsed ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| macOS compiler · full | 21.054 → 18.583 (-11.7%) | 21.694 → 19.290 (-11.1%) | 3,072 → 3,072 |
+| macOS compiler · warm | 8.242 → 8.255 (+0.1%) | 8.997 → 9.041 (+0.5%) | 4,512 → 4,528 |
+| Gaut OS · full | 17.456 → 15.149 (-13.2%) | 18.109 → 15.755 (-13.0%) | 3,024 → 3,008 |
+| Gaut OS · warm | 5.383 → 5.379 (-0.1%) | 6.170 → 6.212 (+0.7%) | 4,464 → 4,448 |
+| Disk Map · full | 10.549 → 9.424 (-10.7%) | 11.192 → 10.081 (-9.9%) | 2,720 → 2,720 |
+| Guide generator · full | 13.730 → 12.188 (-11.2%) | 14.352 → 12.797 (-10.8%) | 2,976 → 2,976 |
+| Guide generator · warm | 6.309 → 6.227 (-1.3%) | 6.837 → 6.748 (-1.3%) | 4,096 → 4,112 |
+| Original compiler source · full | 21.824 → 19.347 (-11.3%) | 22.600 → 20.170 (-10.7%) | 3,056 → 3,056 |
+| Original compiler source · warm | 8.006 → 8.077 (+0.9%) | 8.633 → 8.701 (+0.8%) | 4,528 → 4,544 |
+| Repository tools · full | 12.325 → 10.922 (-11.4%) | 12.910 → 11.510 (-10.8%) | 2,768 → 2,768 |
+| Repository tools · warm | 6.012 → 5.982 (-0.5%) | 6.628 → 6.577 (-0.8%) | 3,792 → 3,808 |
+| Constant fixture · full | 1.792 → 1.768 (-1.4%) | 2.255 → 2.217 (-1.6%) | 2,032 → 2,016 |
+| Constant fixture · warm | 2.725 → 2.775 (+1.8%) | 3.302 → 3.289 (-0.4%) | 2,576 → 2,592 |
+
+Across the 19 modules selected for the macOS compiler, source fell from
+5,594 to 5,476 nonblank, noncomment lines and from 225,668 to 222,982
+bytes. The static count of `if` and `while` fell from 951 to 934. Sharing
+lookup, parsing and diagnostics raised the function count from 317 to 324.
+The constant module alone went from 219 to 184 lines by the same rule.
+The macOS executable remained 168,401 bytes. The Linux hosted compiler
+went from 147,456 to 143,360 bytes.
+
+In separately instrumented builds, the compiler table cursor advanced
+70,512 → 3,408 bytes while collecting constants in the revised native
+project and 77,280 → 12,480 bytes for Disk Map. For one numeric constant
+it advanced 67,632 → 40 bytes. The new index uses 4 KiB inside the existing
+64 KiB compiler state. Each 40-byte record is followed only by its own
+decoded bytes, rounded up to an eight-byte boundary. The output omits this
+padding. The 64 KiB packed literal limit and the 4 MiB native table budget
+are unchanged. A smaller advance leaves more room for other records.
+Peak RSS for the full native build stayed at 3 MiB.
+
+A separate comparison matched 110 outputs byte for byte and 59 rejections
+by exit status and diagnostic. This covered all four profiles, the packed
+byte limit, 64 modules, static access checks and existing benchmarks.
+A numeric literal and its named form generated identical files on all
+four profiles. A byte string used
+twice occurred once in each image. These checks establish equal generated
+code for the tested inputs. They do not measure application elapsed time.
+
 ## Parallel Gaut Disk
 
 On 2026-12-13 an Apple M4 running macOS 27.2.1 reported 10 active

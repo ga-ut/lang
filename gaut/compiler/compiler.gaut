@@ -5,6 +5,19 @@
 const syntax_error = "gaut: invalid source\n";
 const readonly_error = ": write to string constant\n";
 
+const workspace_error = "gaut: compiler workspace exhausted";
+const bounds_error = ": fixed-block access is out of bounds\n";
+const alignment_error = ": fixed-block access is misaligned for its width\n";
+const lifetime_error = ": fixed-block access after return\n";
+const module_prefix = ": module ";
+const unknown_prefix = ": unknown function ";
+const arity_prefix = ": wrong argument count for ";
+const expected_prefix = " (expected ";
+const actual_prefix = ", got ";
+const arity_end = ")\n";
+const space = " ";
+const newline = "\n";
+
 fn state_get(state, offset) {
   return load64(add(state, offset));
 }
@@ -36,25 +49,15 @@ fn diagnostic_write(data, size) {
 # records. A block takes 5120 bytes, so one directory word per 4096 arena
 # bytes is sufficient even if the entire remaining budget goes to functions.
 fn table_full(state) {
-  memory message 40;
-  # "gaut: compiler workspace exhausted"
-  store64(0x6f63203a74756167, message);
-  store64(0x772072656c69706d, add(message, 8));
-  store64(0x65636170736b726f, add(message, 16));
-  store64(0x7473756168786520, add(message, 24));
-  store8(101, add(message, 32));
-  store8(100, add(message, 33));
-  drop diagnostic_write(message, 34);
+  drop diagnostic_write(workspace_error, workspace_error.size);
   let project = state_get(state, 240);
   let index = state_get(state, 176);
   if lt(index, load64(add(project, 24))) {
     let unit = request.entry(project, index);
-    store8(32, message);
-    drop diagnostic_write(message, 1);
+    drop diagnostic_write(space, space.size);
     drop diagnostic_write(load64(unit), load64(add(unit, 8)));
   }
-  store8(10, message);
-  drop diagnostic_write(message, 1);
+  drop diagnostic_write(newline, newline.size);
   host.exit(2);
   return 0;
 }
@@ -70,17 +73,18 @@ fn open_tables(state, base, bytes) {
   let bucket = add(state, 8192);
   let end = add(bucket, 8192);
   while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
-  # The 256 local facts end at 43008. Use the next 2048 bytes for
-  # the heads of the scaled index chains, cleared for each build.
+  # Scaled index chains occupy 43008..45056, constant heads 45056..49152.
   bucket = add(state, 43008);
-  end = add(bucket, 2048);
+  end = add(state, 49152);
   while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
   return 0;
 }
 
+fn aligned(bytes) { return bitand(add(bytes, 7), 0xfffffffffffffff8); }
+
 fn table_space(state, bytes) {
   let cursor = load64(add(state, 2056));
-  bytes = bitand(add(bytes, 7), 0xfffffffffffffff8);
+  bytes = aligned(bytes);
   if lt(sub(load64(add(state, 2064)), cursor), bytes) { drop table_full(state); }
   store64(add(cursor, bytes), add(state, 2056));
   return cursor;
@@ -464,7 +468,6 @@ fn decimal(value) {
 # Print the location prefix shared by deferred call and fixed-block
 # diagnostics. Columns count source bytes, matching Gaut's byte lexer.
 fn write_source_location(unit, token) {
-  memory text 16;
   let source = load64(add(unit, 16));
   let line = 1;
   let column = 1;
@@ -475,71 +478,40 @@ fn write_source_location(unit, token) {
   }
 
   drop diagnostic_write(load64(add(unit, 32)), load64(add(unit, 40)));
-  store8(58, text);
-  drop diagnostic_write(text, 1);
+  drop diagnostic_write(module_prefix, 1);
   drop decimal(line);
-  drop diagnostic_write(text, 1);
+  drop diagnostic_write(module_prefix, 1);
   drop decimal(column);
-  # ": module "
-  store64(0x656c75646f6d203a, text);
-  store8(32, add(text, 8));
-  drop diagnostic_write(text, 9);
+  drop diagnostic_write(module_prefix, module_prefix.size);
   drop diagnostic_write(load64(unit), load64(add(unit, 8)));
   return 0;
 }
 
 # Native project access diagnostics retain the path supplied by the project
 # loader, while the module name disambiguates projects with several units.
-fn fail_readonly(state, token) {
+fn fail_at(state, token, message, size) {
   let unit = request.entry(state_get(state, 240), state_get(state, 176));
   if load64(add(unit, 40)) {
     drop write_source_location(unit, token);
-    drop diagnostic_write(readonly_error, readonly_error.size);
+    drop diagnostic_write(message, size);
     host.exit(2);
   }
   return fail(state);
 }
 
+fn fail_readonly(state, token) {
+  return fail_at(state, token, readonly_error, readonly_error.size);
+}
+
 fn fail_access(state, token, reason) {
-  memory text 56;
-  let project = state_get(state, 240);
-  let unit = request.entry(project, state_get(state, 176));
-  if load64(add(unit, 40)) {
-    drop write_source_location(unit, token);
-    # ": fixed-block access is "
-    store64(0x2d6465786966203a, text);
-    store64(0x6361206b636f6c62, add(text, 8));
-    store64(0x2073692073736563, add(text, 16));
-    if eq(reason, 0) {
-      # "out of bounds\n"
-      store64(0x6220666f2074756f, add(text, 24));
-      store64(0x00000a73646e756f, add(text, 32));
-      drop diagnostic_write(text, 38);
-    } else {
-      if eq(reason, 1) {
-        # "misaligned for its width\n"
-        store64(0x6e67696c6173696d, add(text, 24));
-        store64(0x6920726f66206465, add(text, 32));
-        store64(0x6874646977207374, add(text, 40));
-        store8(10, add(text, 48));
-        drop diagnostic_write(text, 49);
-      } else {
-        # ": fixed-block access after return\n"
-        store64(0x7466612073736563, add(text, 16));
-        store64(0x7275746572207265, add(text, 24));
-        store64(0xa6e, add(text, 32));
-        drop diagnostic_write(text, 34);
-      }
-    }
-    host.exit(2);
-  } else { drop fail(state); }
-  return 0;
+  if eq(reason, 0) { drop fail_at(state, token, bounds_error, bounds_error.size); }
+  if eq(reason, 1) { drop fail_at(state, token, alignment_error, alignment_error.size); }
+  return fail_at(state, token, lifetime_error, lifetime_error.size);
 }
 
 # Match the original call token against the build request. A forward call may
 # be resolved after the parser has left the source file that contains it.
 fn fail_call(state, token, size, expected, actual) {
-  memory text 32;
   let project = state_get(state, 240);
   let index = 0;
   while lt(index, load64(add(project, 24))) {
@@ -549,33 +521,18 @@ fn fail_call(state, token, size, expected, actual) {
     if bitand(lt(0, load64(add(unit, 32))), bitand(eq(lt(token, source), 0), lt(token, end))) {
       drop write_source_location(unit, token);
       if eq(expected, 0xffffffffffffffff) {
-        # ": unknown function "
-        store64(0x776f6e6b6e75203a, text);
-        store64(0x6974636e7566206e, add(text, 8));
-        store64(0x206e6f, add(text, 16));
-        drop diagnostic_write(text, 19);
+        drop diagnostic_write(unknown_prefix, unknown_prefix.size);
         drop diagnostic_write(token, size);
+        drop diagnostic_write(newline, newline.size);
       } else {
-        # ": wrong argument count for "
-        store64(0x20676e6f7277203a, text);
-        store64(0x746e656d75677261, add(text, 8));
-        store64(0x6620746e756f6320, add(text, 16));
-        store64(0x20726f, add(text, 24));
-        drop diagnostic_write(text, 27);
+        drop diagnostic_write(arity_prefix, arity_prefix.size);
         drop diagnostic_write(token, size);
-        # " (expected " and ", got "
-        store64(0x7463657078652820, text);
-        store64(0x206465, add(text, 8));
-        drop diagnostic_write(text, 11);
+        drop diagnostic_write(expected_prefix, expected_prefix.size);
         drop decimal(expected);
-        store64(0x20746f67202c, text);
-        drop diagnostic_write(text, 6);
+        drop diagnostic_write(actual_prefix, actual_prefix.size);
         drop decimal(actual);
-        store8(41, text);
-        drop diagnostic_write(text, 1);
+        drop diagnostic_write(arity_end, arity_end.size);
       }
-      store8(10, text);
-      drop diagnostic_write(text, 1);
       host.exit(2);
     }
     index = add(index, 1);

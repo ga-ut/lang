@@ -874,3 +874,17 @@ fn parse_function(state) {
   }
   return 0;
 }
+
+# Both backends start each pass after the module's declarations.
+fn parse_unit(state, unit, index) {
+  store64(constants.body(state, index), state);
+  store64(add(load64(add(unit, 16)), load64(add(unit, 24))), add(state, 8));
+  drop lexer.next_token(state);
+  while load64(add(state, 32)) {
+    drop lexer.require_kind(state, 1);
+    let info = symbols.canonical_find(state, load64(add(state, 40)), load64(add(state, 48)));
+    if eq(eq(bitand(info, 255), 1), 0) { drop compiler.fail(state); }
+    drop parse_function(state);
+  }
+  return 0;
+}

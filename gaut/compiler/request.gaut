@@ -79,24 +79,10 @@ fn parse_units(project, state) {
   let unit_index = 0;
   while lt(unit_index, load64(add(project, 24))) {
     let unit = entry(project, unit_index);
-    let name_address = load64(unit);
-    let name_length = load64(add(unit, 8));
-    let unit_source = load64(add(unit, 16));
-    let unit_source_size = load64(add(unit, 24));
-    let module_index = 0;
-    if eq(compiler.state_get(state, 216), 1) {
-      module_index = symbols.module_add(state, name_address, name_length);
-    } else {
-      module_index = symbols.module_find(state, name_address, name_length);
-      if eq(module_index, 0) {
-        drop compiler.fail(state);
-      }
-      module_index = sub(module_index, 1);
-    }
-    drop compiler.state_set(state, 176, module_index);
+    drop compiler.state_set(state, 176, unit_index);
     let session = load64(add(state, 248));
     let analysis = eq(load64(add(state, 216)), 1);
-    let words = compiler.loop_words(state, module_index);
+    let words = compiler.loop_words(state, unit_index);
     if analysis { store64(0, words); }
     drop compiler.state_set(state, 384, words);
     drop compiler.state_set(state, 392, 0);
@@ -107,25 +93,7 @@ fn parse_units(project, state) {
         if prior { drop incremental.replay(state, unit, prior); skip = 1; }
       } else { skip = incremental.emission(state, unit, unit_index); }
     }
-    if eq(skip, 0) {
-      drop compiler.state_set(state, 0, constants.body(state, unit_index));
-      drop compiler.state_set(state, 8, add(unit_source, unit_source_size));
-      drop lexer.next_token(state);
-
-      while eq(eq(compiler.state_get(state, 32), 0), 0) {
-        if eq(eq(compiler.state_get(state, 32), 1), 0) {
-          drop compiler.fail(state);
-        }
-
-        let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
-        if eq(bitand(info, 255), 1) {
-          drop parser.parse_function(state);
-        } else {
-          drop compiler.fail(state);
-        }
-      }
-
-    }
+    if eq(skip, 0) { drop parser.parse_unit(state, unit, unit_index); }
     if bitand(lt(0, session), analysis) { drop incremental.analyzed(state); }
     unit_index = add(unit_index, 1);
   }

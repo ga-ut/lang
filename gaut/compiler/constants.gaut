@@ -1,13 +1,14 @@
 # One literal per declaration. The adapter for platform imports uses the
 # same decoder without opening a project or allocating symbol tables.
+const keyword = "const";
+const suffix = ".size";
+const record_size = 40;
+const byte_limit = 65536;
+
 fn is_declaration(state) {
   let found = 0;
-  if bitand(eq(load64(add(state, 32)), 1), eq(load64(add(state, 48)), 5)) {
-    let name = load64(add(state, 40));
-    # Stored source may begin at any byte, including on a bare board.
-    found = bitand(eq(load8(name), 99), eq(load8(add(name, 1)), 111));
-    found = bitand(found, bitand(eq(load8(add(name, 2)), 110), eq(load8(add(name, 3)), 115)));
-    found = bitand(found, eq(load8(add(name, 4)), 116));
+  if eq(load64(add(state, 32)), 1) {
+    found = symbols.span_equal(load64(add(state, 40)), load64(add(state, 48)), keyword, keyword.size);
   }
   return found;
 }
@@ -93,77 +94,61 @@ fn read_declaration(state, record, out, limit) {
 
 fn size(state) { return load64(add(state, 544)); }
 
+# Collection owns a contiguous run of records. Only byte literals have
+# a tail. Omit table alignment padding from the packed program data.
 fn write(state, destination) {
-  let from = load64(add(state, 536));
-  let end = add(from, size(state));
-  while lt(from, end) {
-    store8(load8(from), destination);
-    from = add(from, 1);
-    destination = add(destination, 1);
+  let item = load64(add(state, 536));
+  let end = add(destination, size(state));
+  while lt(destination, end) {
+    let data = add(item, record_size);
+    let bytes = load64(add(item, 24));
+    item = add(data, compiler.aligned(bytes));
+    while bytes {
+      store8(load8(data), destination);
+      data = add(data, 1);
+      destination = add(destination, 1);
+      bytes = sub(bytes, 1);
+    }
   }
   return 0;
 }
 
-fn body_slot(state, index) { return add(add(state, 1024), mul(index, 8)); }
+fn body_slot(state, index) { return add(symbols.module_at(state, index), 24); }
 fn body(state, index) { return load64(body_slot(state, index)); }
 
-fn bucket(state, index, name, length) {
-  let hash = bitxor(request.checksum(name, length), index);
-  return add(load64(add(state, 552)), mul(bitand(hash, 255), 8));
-}
-
-fn find(state, index, name, length) {
-  let item = load64(bucket(state, index, name, length));
-  let match = 0;
-  while bitand(lt(0, item), eq(match, 0)) {
-    if eq(load64(add(item, 32)), index) {
-      if symbols.span_equal(name, length, load64(item), load64(add(item, 8))) { match = item; }
-    }
-    item = load64(add(item, 40));
-  }
-  return match;
-}
-
 fn declare(state, index) {
-  if eq(load64(add(state, 552)), 0) {
-    let head = compiler.table_space(state, 2048);
-    store64(head, add(state, 552));
-    let end = add(head, 2048);
-    while lt(head, end) { store64(0, head); head = add(head, 8); }
-    store64(compiler.table_space(state, 65536), add(state, 536));
-  }
-  let item = compiler.table_space(state, 48);
-  let bank = load64(add(state, 536));
-  let bytes = read_declaration(state, item, add(bank, size(state)), add(bank, 65536));
+  let item = compiler.table_space(state, record_size);
+  let data = add(item, record_size);
+  let limit = add(data, sub(byte_limit, size(state)));
+  let end = load64(add(state, 2064));
+  if lt(end, limit) { limit = end; }
+  let bytes = read_declaration(state, item, data, limit);
   let name = load64(item);
   let length = load64(add(item, 8));
-  if bitor(symbols.canonical_find(state, name, length), find(state, index, name, length)) {
+  if bitor(symbols.canonical_find(state, name, length), symbols.find(state, name, length, index, symbols.constant_link)) {
     store64(name, add(state, 40));
     drop compiler.fail(state);
   }
   if bytes {
+    drop compiler.table_space(state, bytes);
     store64(size(state), add(item, 16));
     store64(add(size(state), bytes), add(state, 544));
   }
   store64(bytes, add(item, 24));
-  store64(index, add(item, 32));
-  let slot = bucket(state, index, name, length);
-  store64(load64(slot), add(item, 40));
-  store64(item, slot);
-  return 0;
+  return symbols.bind(state, item, name, length, index, symbols.constant_link);
 }
 
 # Resolve forward references without registering any function out of order.
 # Preserve each original source span for diagnostics and cache comparisons.
 fn collect(state, project) {
-  store64(0, add(state, 536));
+  store64(compiler.table_space(state, 0), add(state, 536));
   store64(0, add(state, 544));
-  store64(0, add(state, 552));
   let mask = 0;
   let index = 0;
   if lt(64, load64(add(project, 24))) { drop compiler.fail(state); }
   while lt(index, load64(add(project, 24))) {
     let unit = request.entry(project, index);
+    drop symbols.module_add(state, load64(unit), load64(add(unit, 8)));
     let source = load64(add(unit, 16));
     let end = add(source, load64(add(unit, 24)));
     store64(index, add(state, 176));
@@ -185,32 +170,14 @@ fn collect(state, project) {
 }
 
 fn named(state, name, length) {
-  let split = length;
-  let scanning = 1;
-  while bitand(scanning, lt(0, split)) {
-    if eq(load8(sub(add(name, split), 1)), 46) { scanning = 0; }
-    else { split = sub(split, 1); }
-  }
-  let result = 0;
-  if split {
-    let project = load64(add(state, 240));
-    let index = 0;
-    while bitand(eq(result, 0), lt(index, load64(add(project, 24)))) {
-      let unit = request.entry(project, index);
-      if symbols.span_equal(name, sub(split, 1), load64(unit), load64(add(unit, 8))) {
-        result = find(state, index, add(name, split), sub(length, split));
-      }
-      index = add(index, 1);
-    }
-  } else { result = find(state, load64(add(state, 176)), name, length); }
-  return result;
+  return symbols.resolve(state, name, length, load64(add(state, 176)), symbols.constant_link);
 }
 
 # Return the same token kind as a word literal or a static address (11).
 # A size refers to the payload only. The zero terminator is addressable.
 fn resolve(state) {
   let kind = load64(add(state, 32));
-  if bitand(eq(kind, 1), lt(0, load64(add(state, 552)))) {
+  if bitand(eq(kind, 1), lt(0, load64(add(state, 568)))) {
     let name = load64(add(state, 40));
     let length = load64(add(state, 48));
     let item = named(state, name, length);
@@ -220,12 +187,10 @@ fn resolve(state) {
       kind = 2;
       if bytes { kind = 11; store64(bytes, add(state, 576)); }
     }
-    if lt(5, length) {
-      let suffix = add(name, sub(length, 5));
-      let sized = bitand(eq(load8(suffix), 46), eq(load8(add(suffix, 1)), 115));
-      sized = bitand(sized, bitand(eq(load8(add(suffix, 2)), 105), eq(load8(add(suffix, 3)), 122)));
-      if bitand(sized, eq(load8(add(suffix, 4)), 101)) {
-        let owner = named(state, name, sub(length, 5));
+    if lt(suffix.size, length) {
+      let prefix = sub(length, suffix.size);
+      if symbols.span_equal(add(name, prefix), suffix.size, suffix, suffix.size) {
+        let owner = named(state, name, prefix);
         if owner {
           if load64(add(owner, 24)) {
             if item { drop compiler.fail(state); }

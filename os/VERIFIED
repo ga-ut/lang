@@ -1,5 +1,29 @@
 Gaut verification
-2026-12-16
+2026-12-27
+
+Shared name resolution and compact constant tables (2026-12-27)
+
+The preserved 4be7f43 macOS compiler built the revised macOS compiler,
+which reproduced itself byte for byte. The retained Linux hosted compiler,
+Linux ELF and freestanding image were rebuilt. All four SHA-256 entries
+matched. The release verification passed all 57 cases and four profiles.
+The constants case now also exercises interleaved records, a dotted module
+with a forward reference and an ambiguous size suffix followed by recovery.
+
+For each row the 4be7f43 resident compiler built the first image in
+networkless AArch64 QEMU. That image and its successor each built the next
+generation from the same sources. All three exports matched the native
+freestanding build byte for byte. All nine build sessions completed with
+guest shutdown and successful emulator exit. No AArch64 QEMU remained.
+
+Image                   Bytes   SHA-256
+gaut-os                147456   ae58a36a575680c547306f387125a47f8e879a7e6c8ad978255167797936bebe
+virt-net               151552   396e439006667b42c3d7ad6aa34497de82ae752669e22106632c86d8d0ca084f
+nvdla-vp/resident      151552   43ea3e29473e011e375662975746d8802db2f5188e3c4b138f26734ca2a0940d
+
+The local Playground passed 27 results, 20 rejections, 9 runtime checks
+and 47 native comparisons. This run did not execute the Linux compiler
+or the separate NVDLA accelerator simulator.
 
 Module constants and Gaut source inventories (2026-12-16)
 

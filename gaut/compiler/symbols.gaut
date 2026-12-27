@@ -1,3 +1,48 @@
+# Named records share a source span and packed module/length prefix.
+# Each link follows the payload of its own record.
+const function_link = 72;
+const constant_link = 32;
+const main_spelling = "main";
+
+# Canonical spellings are static Gaut bytes. The packed information word
+# contains category, output count, argument count and ID, high byte first.
+const name_host_startup = "host.startup";
+const name_host_trap = "host.trap";
+const name_cpu_wait = "cpu.wait";
+const name_fn = "fn";
+const name_let = "let";
+const name_memory = "memory";
+const name_drop = "drop";
+const name_if = "if";
+const name_else = "else";
+const name_while = "while";
+const name_return = "return";
+const name_add = "add";
+const name_sub = "sub";
+const name_mul = "mul";
+const name_bitand = "bitand";
+const name_bitor = "bitor";
+const name_bitxor = "bitxor";
+const name_shl = "shl";
+const name_shr = "shr";
+const name_eq = "eq";
+const name_lt = "lt";
+const name_load8 = "load8";
+const name_load32 = "load32";
+const name_load64 = "load64";
+const name_store8 = "store8";
+const name_store32 = "store32";
+const name_store64 = "store64";
+const name_host_read = "host.read";
+const name_host_write = "host.write";
+const name_host_exit = "host.exit";
+const name_call_image = "call_image";
+const name_enter_image = "enter_image";
+
+const canonical_table = 4096;
+const local_table = 16384;
+const module_table = 49152;
+
 fn span_equal(left, left_length, right, right_length) {
   let index = 0;
   let equal = eq(left_length, right_length);
@@ -27,12 +72,7 @@ fn span_has_dot(address, length) {
 }
 
 fn main_name(name, length) {
-  let found = 0;
-  if eq(length, 4) {
-    found = bitand(bitand(eq(load8(name), 109), eq(load8(add(name, 1)), 97)),
-                   bitand(eq(load8(add(name, 2)), 105), eq(load8(add(name, 3)), 110)));
-  }
-  return found;
+  return span_equal(name, length, main_spelling, main_spelling.size);
 }
 
 fn module_name_valid(address, length) {
@@ -67,105 +107,97 @@ fn module_name_valid(address, length) {
   return valid;
 }
 
-fn module_find(state, address, length) {
-  let index = 0;
+# Canonical, module and local names all use (address, length, kind, value).
+fn append(entry, address, length, kind, value) {
+  store64(address, entry);
+  store64(length, add(entry, 8));
+  store64(kind, add(entry, 16));
+  store64(value, add(entry, 24));
+  return entry;
+}
+fn scan(entry, count, address, length) {
+  let end = add(entry, mul(count, 32));
   let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 168)), eq(result, 0)) {
-    entry = add(add(state, 49152), mul(index, 16));
-    if span_equal(address, length, load64(entry), load64(add(entry, 8))) {
-      result = add(index, 1);
+  while bitand(lt(entry, end), eq(result, 0)) {
+    if eq(length, load64(add(entry, 8))) {
+      if span_equal(address, length, load64(entry), length) { result = entry; }
     }
-    index = add(index, 1);
+    entry = add(entry, 32);
   }
-
   return result;
 }
 
+fn lookup(table, count, address, length) {
+  let entry = scan(table, count, address, length);
+  let result = 0;
+  if entry { result = load64(add(entry, 16)); }
+  return result;
+}
+
+fn module_find(state, address, length) {
+  return lookup(add(state, module_table), load64(add(state, 168)), address, length);
+}
+
+fn module_at(state, index) { return add(add(state, module_table), mul(index, 32)); }
+
 fn module_add(state, address, length) {
   let index = compiler.state_get(state, 168);
-  let entry = 0;
-
-  if eq(module_name_valid(address, length), 0) {
-    drop compiler.fail(state);
-  }
-  if module_find(state, address, length) {
-    drop compiler.fail(state);
-  }
-  if eq(lt(index, 64), 0) {
-    drop compiler.fail(state);
-  }
-
-  entry = add(add(state, 49152), mul(index, 16));
-  store64(address, entry);
-  store64(length, add(entry, 8));
+  if eq(module_name_valid(address, length), 0) { drop compiler.fail(state); }
+  if module_find(state, address, length) { drop compiler.fail(state); }
+  if eq(lt(index, 64), 0) { drop compiler.fail(state); }
+  drop append(module_at(state, index), address, length, add(index, 1), 0);
   drop compiler.state_set(state, 168, add(index, 1));
   return index;
 }
 
-fn canonical_add(state, first, second, length, info) {
-  let entry = add(add(state, 4096), mul(compiler.state_get(state, 96), 32));
-
-  store64(first, entry);
-  store64(second, add(entry, 8));
-  store64(length, add(entry, 16));
-  store64(info, add(entry, 24));
-  drop compiler.state_set(state, 96, add(compiler.state_get(state, 96), 1));
-  return 0;
+fn canonical_add(state, address, length, info) {
+  let index = load64(add(state, 96));
+  drop append(add(add(state, canonical_table), mul(index, 32)), address, length, info, 0);
+  return compiler.state_set(state, 96, add(index, 1));
 }
 
 fn canonical_find(state, address, length) {
-  let index = 0;
-  let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 96)), eq(result, 0)) {
-    entry = add(add(state, 4096), mul(index, 32));
-    if span_equal(address, length, entry, load64(add(entry, 16))) {
-      result = load64(add(entry, 24));
-    }
-    index = add(index, 1);
-  }
-
-  return result;
+  return lookup(add(state, canonical_table), load64(add(state, 96)), address, length);
 }
 
-fn name_bucket(state, address, length, module_index) {
+fn name_bucket(state, address, length, module_index, link) {
   let hash = bitxor(request.checksum(address, length), module_index);
-  return add(add(state, 8192), mul(bitand(hash, 1023), 8));
+  let base = add(state, 8192);
+  let mask = 1023;
+  if eq(link, constant_link) { base = add(state, 45056); mask = 511; }
+  return add(base, mul(bitand(hash, mask), 8));
+}
+
+fn bind(state, entry, address, length, module_index, link) {
+  let bucket = name_bucket(state, address, length, module_index, link);
+  store64(load64(bucket), add(entry, link));
+  store64(entry, bucket);
+  store64(address, entry);
+  store64(add(length, shl(module_index, 32)), add(entry, 8));
+  return 0;
 }
 
 fn function_add(state, address, length, arity, code_index, module_index) {
   let index = compiler.state_get(state, 64);
   let entry = compiler.new_function(state, index);
-  let bucket = name_bucket(state, address, length, module_index);
-  store64(load64(bucket), add(entry, 72));
-  store64(entry, bucket);
-  store64(address, entry);
-  store64(add(length, mul(module_index, 0x100000000)), add(entry, 8));
+  drop bind(state, entry, address, length, module_index, function_link);
   store64(arity, add(entry, 16));
   store64(code_index, add(entry, 24));
   drop compiler.state_set(state, 64, add(index, 1));
   return index;
 }
 
-fn function_find_in_module(state, address, length, module_index) {
-  let result = 0;
-  let entry = load64(name_bucket(state, address, length, module_index));
-  let packed = 0;
-
-  while bitand(lt(0, entry), eq(result, 0)) {
-    packed = load64(add(entry, 8));
-    if eq(shr(packed, 32), module_index) {
-      if span_equal(address, length, load64(entry), bitand(packed, 0xffffffff)) {
-        result = entry;
-      }
+fn find(state, address, length, module_index, link) {
+  let entry = load64(name_bucket(state, address, length, module_index, link));
+  let packed = add(length, shl(module_index, 32));
+  let found = 0;
+  while bitand(lt(0, entry), eq(found, 0)) {
+    if eq(load64(add(entry, 8)), packed) {
+      if span_equal(address, length, load64(entry), length) { found = entry; }
     }
-    entry = load64(add(entry, 72));
+    entry = load64(add(entry, link));
   }
-
-  return result;
+  return found;
 }
 
 fn function_locals_set(state, function_index, local_count) {
@@ -174,55 +206,35 @@ fn function_locals_set(state, function_index, local_count) {
 }
 
 fn function_find(state, address, length) {
-  return function_find_in_module(state, address, length, compiler.state_get(state, 176));
+  return find(state, address, length, compiler.state_get(state, 176), function_link);
 }
 
 fn function_resolve(state, address, length, current_module) {
-  let index = 0;
-  let split = 0;
-  let module = 0;
+  return resolve(state, address, length, current_module, function_link);
+}
+
+# Split at the last dot so the module itself may contain dots.
+fn resolve(state, address, length, current_module, link) {
+  let split = length;
+  let scanning = 1;
+  while bitand(scanning, lt(0, split)) {
+    if eq(load8(sub(add(address, split), 1)), 46) { scanning = 0; }
+    else { split = sub(split, 1); }
+  }
+  let module = add(current_module, 1);
+  if split { module = module_find(state, address, sub(split, 1)); }
   let result = 0;
-
-  while lt(index, length) {
-    if eq(load8(add(address, index)), 46) {
-      split = add(index, 1);
-    }
-    index = add(index, 1);
+  if bitand(lt(0, module), lt(split, length)) {
+    result = find(state, add(address, split), sub(length, split), sub(module, 1), link);
   }
-
-  if split {
-    if lt(split, length) {
-      module = module_find(state, address, sub(split, 1));
-      if module {
-        result = function_find_in_module(
-          state,
-          add(address, split),
-          sub(length, split),
-          sub(module, 1)
-        );
-      }
-    }
-  } else {
-    result = function_find_in_module(state, address, length, current_module);
-  }
-
   return result;
 }
 
 fn local_add(state, address, length, kind, value) {
-  let entry = 0;
-
-  if eq(lt(compiler.state_get(state, 72), 256), 0) {
-    drop compiler.fail(state);
-  }
-
-  entry = add(add(state, 16384), mul(compiler.state_get(state, 72), 32));
-  store64(address, entry);
-  store64(length, add(entry, 8));
-  store64(kind, add(entry, 16));
-  store64(value, add(entry, 24));
-  drop compiler.state_set(state, 72, add(compiler.state_get(state, 72), 1));
-  return entry;
+  let index = load64(add(state, 72));
+  if eq(lt(index, 256), 0) { drop compiler.fail(state); }
+  store64(add(index, 1), add(state, 72));
+  return append(add(add(state, local_table), mul(index, 32)), address, length, kind, value);
 }
 
 fn add_scalar(state, address, length) {
@@ -285,64 +297,52 @@ fn end_locals(state, index) {
 }
 
 fn local_find(state, address, length) {
-  let index = 0;
-  let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 72)), eq(result, 0)) {
-    entry = add(add(state, 16384), mul(index, 32));
-    if span_equal(address, length, load64(entry), load64(add(entry, 8))) {
-      result = entry;
-    }
-    index = add(index, 1);
-  }
-
-  return result;
+  return scan(add(state, local_table), load64(add(state, 72)), address, length);
 }
 
 fn bind_host_entry(state) {
-  drop canonical_add(state, 0x6174732e74736f68, 0x70757472, 12, 0x2010047);
-  drop canonical_add(state, 0x6172742e74736f68, 0x70, 9, 0x2010248);
+  drop canonical_add(state, name_host_startup, name_host_startup.size, 0x02010047);
+  drop canonical_add(state, name_host_trap, name_host_trap.size, 0x02010248);
   return 0;
 }
 
 fn bind_cpu_wait(state) {
-  return canonical_add(state, 0x746961772e757063, 0, 8, 0x02000049);
+  return canonical_add(state, name_cpu_wait, name_cpu_wait.size, 0x02000049);
 }
 
 fn init_canonical(state) {
   drop compiler.state_set(state, 96, 0);
 
-  drop canonical_add(state, 28262, 0, 2, 16777217);
-  drop canonical_add(state, 7628140, 0, 3, 16777218);
-  drop canonical_add(state, 133532402673005, 0, 6, 16777219);
-  drop canonical_add(state, 1886351972, 0, 4, 16777220);
-  drop canonical_add(state, 26217, 0, 2, 16777221);
-  drop canonical_add(state, 1702063205, 0, 4, 16777222);
-  drop canonical_add(state, 435610544247, 0, 5, 16777223);
-  drop canonical_add(state, 121437875889522, 0, 6, 16777224);
+  drop canonical_add(state, name_fn, name_fn.size, 0x01000001);
+  drop canonical_add(state, name_let, name_let.size, 0x01000002);
+  drop canonical_add(state, name_memory, name_memory.size, 0x01000003);
+  drop canonical_add(state, name_drop, name_drop.size, 0x01000004);
+  drop canonical_add(state, name_if, name_if.size, 0x01000005);
+  drop canonical_add(state, name_else, name_else.size, 0x01000006);
+  drop canonical_add(state, name_while, name_while.size, 0x01000007);
+  drop canonical_add(state, name_return, name_return.size, 0x01000008);
 
-  drop canonical_add(state, 6579297, 0, 3, 33620496);
-  drop canonical_add(state, 6452595, 0, 3, 33620497);
-  drop canonical_add(state, 7107949, 0, 3, 33620498);
-  drop canonical_add(state, 110425244199266, 0, 6, 33620499);
-  drop canonical_add(state, 491496171874, 0, 5, 33620500);
-  drop canonical_add(state, 125823087831394, 0, 6, 33620501);
-  drop canonical_add(state, 7104627, 0, 3, 33620502);
-  drop canonical_add(state, 7497843, 0, 3, 33620503);
-  drop canonical_add(state, 29029, 0, 2, 33620504);
-  drop canonical_add(state, 29804, 0, 2, 33620505);
-  drop canonical_add(state, 242202275692, 0, 5, 33620256);
-  drop canonical_add(state, 55196308828012, 0, 6, 33620257);
-  drop canonical_add(state, 57408216985452, 0, 6, 33620258);
-  drop canonical_add(state, 62008362759283, 0, 6, 33554979);
-  drop canonical_add(state, 14130259640153203, 0, 7, 33554980);
-  drop canonical_add(state, 14696508128457843, 0, 7, 33554981);
-  drop canonical_add(state, 7018141138174570344, 100, 9, 33620800);
-  drop canonical_add(state, 7598266562733371240, 25972, 10, 33620801);
-  drop canonical_add(state, 7599935621384335208, 116, 9, 33554754);
-  drop canonical_add(state, 7020383252702323043, 25959, 10, 33620293);
-  drop canonical_add(state, 0x6d695f7265746e65, 0x656761, 11, 0x02010246);
+  drop canonical_add(state, name_add, name_add.size, 0x02010210);
+  drop canonical_add(state, name_sub, name_sub.size, 0x02010211);
+  drop canonical_add(state, name_mul, name_mul.size, 0x02010212);
+  drop canonical_add(state, name_bitand, name_bitand.size, 0x02010213);
+  drop canonical_add(state, name_bitor, name_bitor.size, 0x02010214);
+  drop canonical_add(state, name_bitxor, name_bitxor.size, 0x02010215);
+  drop canonical_add(state, name_shl, name_shl.size, 0x02010216);
+  drop canonical_add(state, name_shr, name_shr.size, 0x02010217);
+  drop canonical_add(state, name_eq, name_eq.size, 0x02010218);
+  drop canonical_add(state, name_lt, name_lt.size, 0x02010219);
+  drop canonical_add(state, name_load8, name_load8.size, 0x02010120);
+  drop canonical_add(state, name_load32, name_load32.size, 0x02010121);
+  drop canonical_add(state, name_load64, name_load64.size, 0x02010122);
+  drop canonical_add(state, name_store8, name_store8.size, 0x02000223);
+  drop canonical_add(state, name_store32, name_store32.size, 0x02000224);
+  drop canonical_add(state, name_store64, name_store64.size, 0x02000225);
+  drop canonical_add(state, name_host_read, name_host_read.size, 0x02010340);
+  drop canonical_add(state, name_host_write, name_host_write.size, 0x02010341);
+  drop canonical_add(state, name_host_exit, name_host_exit.size, 0x02000142);
+  drop canonical_add(state, name_call_image, name_call_image.size, 0x02010145);
+  drop canonical_add(state, name_enter_image, name_enter_image.size, 0x02010246);
   return 0;
 }
 

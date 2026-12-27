@@ -12,7 +12,38 @@ shutdown
 expect	gaut-os: ready\ngaut-os: received 1\n안녕#\ngaut-os: test passed\ngaut-os: ready\n
 boot
 
+# Equal spellings in different modules, a dotted forward reference, and
+# interleaved records whose padding must not leak into the emitted bytes.
+begin	test
+source	app
+line	const label = "a";
+line	fn main() {
+line	  let errors = sub(ui.labels.count(), ui.labels.label.size);
+line	  errors = bitor(errors, sub(load8(label), 97));
+line	  errors = bitor(errors, sub(load8(ui.labels.label), 98));
+line	  return bitor(errors, load8(add(ui.labels.label, 2)));
+line	}
+end-source
+source	ui.labels
+line	const empty = "";
+line	const length = 2;
+line	const label = "bc";
+line	fn count() { return add(length, empty.size); }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
 # Reject invalid declarations and static writes without executing the images.
+begin	gaut-os
+source	app
+line	const label = "x"; fn main() { return label.size; }
+end-source
+source	label
+line	const size = 7;
+end-source
+emit
 begin	gaut-os
 source	app
 line	const a = 1; const a = "again"; fn main() { return 0; }
@@ -58,6 +89,7 @@ emit
 request	test	tests/fixtures/constants/gaut.project
 shutdown
 expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
 expect	gaut: invalid source\ngaut-os: ready\n
 expect	gaut: invalid source\ngaut-os: ready\n
 expect	gaut: invalid source\ngaut-os: ready\n
