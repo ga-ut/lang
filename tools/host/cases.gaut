@@ -5,7 +5,7 @@ fn fields(line, vector) {
   store64(line, vector);
   while load8(cursor) {
     if eq(load8(cursor), 9) {
-      if eq(count, 12) { drop io.fatal(text.case_error(), line); }
+      if eq(count, 12) { drop io.fatal(text.case_error, line); }
       store8(0, cursor);
       store64(add(cursor, 1), add(vector, mul(count, 8)));
       count = add(count, 1);
@@ -16,7 +16,7 @@ fn fields(line, vector) {
 }
 
 fn opcode(command) {
-  let word = text.actions();
+  let word = text.actions;
   let index = 1;
   let result = 0;
   let n = io.length(command);
@@ -27,18 +27,18 @@ fn opcode(command) {
     word = add(end, 1);
     index = add(index, 1);
   }
-  if eq(result, 0) { drop io.fatal(text.case_error(), command); }
+  if eq(result, 0) { drop io.fatal(text.case_error, command); }
   return result;
 }
 
 fn in_dir(out, dir, name) {
   let n = io.length(name);
-  let invalid = bitor(eq(n, 0), io.equal(name, text.dot()));
+  let invalid = bitor(eq(n, 0), io.equal(name, text.dot));
   if eq(n, 2) { invalid = bitor(invalid, bitand(eq(load8(name), 46), eq(load8(add(name, 1)), 46))); }
   let i = 0;
   while lt(i, n) { invalid = bitor(invalid, eq(load8(add(name, i)), 47)); i = add(i, 1); }
-  if invalid { drop io.fatal(text.path_error(), name); }
-  drop io.join(out, 1024, dir, text.slash());
+  if invalid { drop io.fatal(text.path_error, name); }
+  drop io.join(out, 1024, dir, text.slash);
   return io.join(out, 1024, out, name);
 }
 
@@ -52,12 +52,12 @@ fn literal(dest, used, value, maximum) {
       if eq(byte, 110) { byte = 10; } else {
         if eq(byte, 116) { byte = 9; } else {
           if eq(byte, 114) { byte = 13; } else {
-            if eq(byte, 98) { byte = 8; } else { if eq(eq(byte, 92), 0) { drop io.fatal(text.case_error(), value); } }
+            if eq(byte, 98) { byte = 8; } else { if eq(eq(byte, 92), 0) { drop io.fatal(text.case_error, value); } }
           }
         }
       }
     }
-    if eq(used, maximum) { drop io.fatal(text.overflow(), value); }
+    if eq(used, maximum) { drop io.fatal(text.overflow, value); }
     store8(byte, add(dest, used));
     used = add(used, 1);
     i = add(i, 1);
@@ -79,7 +79,7 @@ fn pattern(dest, used, template, index) {
       if eq(byte, 92) {
         i = add(i, 1);
         byte = load8(add(template, i));
-        if eq(byte, 110) { byte = 10; } else { drop io.fatal(text.case_error(), template); }
+        if eq(byte, 110) { byte = 10; } else { drop io.fatal(text.case_error, template); }
       }
       used = requests.capacity(used, 1);
       store8(byte, add(dest, sub(used, 1)));
@@ -90,7 +90,7 @@ fn pattern(dest, used, template, index) {
 }
 
 fn receipt(frame, used, vector) {
-  let source = text.receipt_lines();
+  let source = text.receipt_lines;
   let field = 1;
   while load8(source) {
     if eq(load8(source), 37) {
@@ -109,7 +109,7 @@ fn receipt(frame, used, vector) {
 fn match(serial, n, expected, length, case_path) {
   if eq(bitand(eq(n, length), io.same(serial, expected, length)), 0) {
     drop io.write(2, serial, n);
-    drop io.fatal(text.case_error(), case_path);
+    drop io.fatal(text.case_error, case_path);
   }
   return 0;
 }
@@ -127,34 +127,12 @@ fn pair(copy_file, left, right) {
     if copy_file { drop io.write(dest, data, n); }
     else {
       let count = io.read(dest, other, 8192);
-      if bitor(eq(eq(n, count), 0), eq(io.same(data, other, n), 0)) { drop io.fatal(text.case_error(), right); }
+      if bitor(eq(eq(n, count), 0), eq(io.same(data, other, n), 0)) { drop io.fatal(text.case_error, right); }
     }
     more = eq(n, 8192);
   }
   drop io.close(source);
   return io.close(dest);
-}
-
-fn metrics(expected, program) {
-  memory data 1024;
-  let count = io.file(text.metrics_file(), data, 1023);
-  store8(0, add(data, count));
-  let i = 0;
-  let n = io.length(program);
-  let used = 0;
-  while lt(i, count) {
-    let start = i;
-    while bitand(lt(i, count), eq(eq(load8(add(data, i)), 10), 0)) { i = add(i, 1); }
-    if lt(n, sub(i, start)) {
-      if bitand(io.same(add(data, start), program, n), eq(load8(add(add(data, start), n)), 9)) {
-        used = sub(sub(i, start), n);
-        drop io.copy(expected, add(add(add(data, start), n), 1), used);
-      }
-    }
-    i = add(i, 1);
-  }
-  if eq(used, 0) { drop io.fatal(text.case_error(), program); }
-  return used;
 }
 
 fn stack_verdict(data, bytes) {
@@ -183,9 +161,9 @@ fn check(case_path, dir, frame, serial) {
   memory path 1024;
   memory other 1024;
   let bytes = io.file(case_path, script, 32769);
-  if lt(32767, bytes) { drop io.fatal(text.overflow(), case_path); }
+  if lt(32767, bytes) { drop io.fatal(text.overflow, case_path); }
   store8(0, add(script, bytes));
-  drop io.join(kernel, 1024, machine.image(), text.empty());
+  drop io.join(kernel, 1024, machine.image(), text.empty);
   store8(0, flash);
   let stream = process.spool();
   let offset = 0;
@@ -204,9 +182,9 @@ fn check(case_path, dir, frame, serial) {
     if bitand(lt(0, load8(line)), eq(eq(load8(line), 35), 0)) {
       let arity = fields(line, vector);
       let op = opcode(line);
-      let required = sub(load8(add(text.case_arities(), sub(op, 1))), 48);
+      let required = sub(load8(add(text.case_arities, sub(op, 1))), 48);
       if eq(eq(arity, required), 0) {
-        if eq(bitand(eq(op, 8), eq(arity, 1)), 0) { drop io.fatal(text.case_error(), line); }
+        if eq(bitand(eq(op, 8), eq(arity, 1)), 0) { drop io.fatal(text.case_error, line); }
       }
       if bitor(bitor(eq(op, 12), eq(op, 25)), bitor(eq(op, 26), bitand(lt(26, op), lt(op, 30)))) {
         assertions = add(assertions, 1);
@@ -218,11 +196,11 @@ fn check(case_path, dir, frame, serial) {
         drop requests.encode(frame, a, b, stream);
       }
       if eq(op, 2) { # begin a request with explicitly named test units
-        let info = requests.mode(a);
-        let cmd = requests.number(add(info, 2));
-        adapter = load8(add(info, add(6, lt(9, cmd))));
-        store64(requests.number(info), frame);
-        store64(cmd, add(frame, 16));
+        memory info 32;
+        drop requests.mode(info, a);
+        adapter = load64(add(info, 24));
+        store64(load64(info), frame);
+        store64(load64(add(info, 8)), add(frame, 16));
         store64(0, add(frame, 24));
         used = 32;
       }
@@ -237,7 +215,7 @@ fn check(case_path, dir, frame, serial) {
       }
       if eq(op, 5) {
         used = literal(frame, used, a, 131072);
-        used = literal(frame, used, text.newline(), 131072);
+        used = literal(frame, used, text.newline, 131072);
       }
       if eq(op, 6) {
         let repeats = requests.number(a);
@@ -258,7 +236,7 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 8) {
         let length = sub(used, source_start);
         if eq(arity, 2) {
-          if eq(eq(length, requests.number(a)), 0) { drop io.fatal(text.case_error(), case_path); }
+          if eq(eq(length, requests.number(a)), 0) { drop io.fatal(text.case_error, case_path); }
         }
         store64(length, add(source_header, 8));
         source_header = 0;
@@ -269,7 +247,7 @@ fn check(case_path, dir, frame, serial) {
         store64(sub(used, 16), add(frame, 8));
         drop io.write(stream, frame, used);
       }
-      if eq(op, 10) { drop machine.shutdown(stream); }
+      if eq(op, 10) { drop requests.shutdown(stream); }
       if eq(op, 31) { let plain = literal(serial, 0, a, 131072); drop io.write(stream, serial, plain); }
       if eq(op, 11) { expected_size = literal(expected, expected_size, a, 8192); }
       let ethernet = bitor(eq(op, 46), eq(op, 47));
@@ -284,14 +262,14 @@ fn check(case_path, dir, frame, serial) {
         if eq(op, 12) { drop machine.checked_boot(kernel, flash, stream, output); }
         if ethernet {
           if eq(op, 47) { drop checks.ethernet_wait(kernel, stream, output); }
-          else { drop process.bounded_wait(machine.launch(kernel, flash, stream, output, 0, text.ethernet_binding())); }
+          else { drop process.bounded_wait(machine.launch(kernel, flash, stream, output, 0, text.ethernet_binding)); }
           assertions = add(assertions, 1);
         }
         drop io.seek(output, 0);
         let actual = io.read(output, serial, 8193);
         drop io.close(output);
         if stack_check {
-          if eq(stack_verdict(serial, actual), 0) { drop io.fatal(text.case_error(), case_path); }
+          if eq(stack_verdict(serial, actual), 0) { drop io.fatal(text.case_error, case_path); }
           stack_check = 0;
         } else { drop match(serial, actual, expected, expected_size, case_path); }
         expected_size = 0;
@@ -301,14 +279,14 @@ fn check(case_path, dir, frame, serial) {
       if bitor(eq(op, 13), eq(op, 23)) {
         let result = machine.artifact(kernel, stream, frame, serial);
         if eq(op, 13) {
-          if eq(result, 0) { drop io.fatal(text.artifact_error(), case_path); }
-          drop machine.save(in_dir(path, dir, a), add(serial, io.length(text.ready())), result, 0);
-        } else { if result { drop io.fatal(text.case_error(), case_path); } }
+          if eq(result, 0) { drop io.fatal(text.artifact_error, case_path); }
+          drop machine.save(in_dir(path, dir, a), add(serial, text.ready.size), result, 0);
+        } else { if result { drop io.fatal(text.case_error, case_path); } }
         drop io.close(stream);
         stream = process.spool();
       }
       if eq(op, 14) {
-        if io.equal(a, text.default_image()) { drop io.join(kernel, 1024, machine.image(), text.empty()); }
+        if io.equal(a, text.default_image) { drop io.join(kernel, 1024, machine.image(), text.empty); }
         else { drop in_dir(kernel, dir, a); }
       }
       if eq(op, 15) { drop in_dir(flash, dir, a); }
@@ -331,23 +309,23 @@ fn check(case_path, dir, frame, serial) {
       }
       if eq(op, 18) { drop pair(0, in_dir(path, dir, a), in_dir(other, dir, b)); }
       if eq(op, 19) {
-        if eq(eq(io.file_size(in_dir(path, dir, a)), requests.number(b)), 0) { drop io.fatal(text.case_error(), case_path); }
+        if eq(eq(io.file_size(in_dir(path, dir, a)), requests.number(b)), 0) { drop io.fatal(text.case_error, case_path); }
       }
       if eq(op, 20) {
-        if eq(eq(arity, 7), 0) { drop io.fatal(text.case_error(), case_path); }
+        if eq(eq(arity, 7), 0) { drop io.fatal(text.case_error, case_path); }
         used = receipt(frame, used, vector);
       }
       if eq(op, 21) { # maintained compiler source preceding its main declaration
         let available = io.file(a, serial, 65536);
         let cut = 0;
-        let declaration = text.begin_main();
+        let declaration = text.begin_main;
         while bitand(lt(cut, available), eq(io.same(add(serial, cut), declaration, io.length(declaration)), 0)) {
           cut = add(cut, 1);
         }
-        if eq(cut, available) { drop io.fatal(text.case_error(), a); }
+        if eq(cut, available) { drop io.fatal(text.case_error, a); }
         used = packaging.append(frame, used, serial, cut, 131072);
       }
-      if eq(op, 22) { expected_size = metrics(expected, a); }
+      if eq(op, 22) { expected_size = baseline.metrics(expected, a); }
       if eq(op, 24) { drop checks.raw(stream, a, b, load64(add(vector, 24)), serial); }
       if eq(op, 26) {
         drop checks.terminal(dir, a, b, load64(add(vector, 24)), serial, expected, expected_size);
@@ -375,7 +353,7 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 37) { drop in_dir(path, dir, a); drop io.checked(os.mkdir(path), path); }
       if eq(op, 38) {
         let parent = dir;
-        if eq(io.equal(b, text.dash()), 0) { parent = in_dir(other, dir, b); }
+        if eq(io.equal(b, text.dash), 0) { parent = in_dir(other, dir, b); }
         drop in_dir(path, parent, load64(add(vector, 24)));
         drop pair(1, a, path);
         if eq(os.access(a), 0) {
@@ -388,18 +366,18 @@ fn check(case_path, dir, frame, serial) {
         # This case is a child process. Subsequent commands see only the staged release.
         drop io.checked(os.chdir(dir), dir);
         drop release.manifest(serial);
-        drop io.join(kernel, 1024, text.image(), text.empty());
+        drop io.join(kernel, 1024, text.image, text.empty);
       }
       if eq(op, 41) {
-        if bitor(source_header, eq(source_start, 0)) { drop io.fatal(text.case_error(), case_path); }
+        if bitor(source_header, eq(source_start, 0)) { drop io.fatal(text.case_error, case_path); }
         drop machine.save(in_dir(path, dir, a), add(frame, source_start), sub(used, source_start), 0);
       }
       if bitor(eq(op, 40), bitand(lt(41, op), lt(op, 46))) {
         memory args 56;
         let target = a;
-        if io.equal(a, text.dash()) {
-          target = text.macos();
-          if eq(os.native_profile(), 1) { target = text.linux(); }
+        if io.equal(a, text.dash) {
+          target = text.macos;
+          if eq(os.native_profile(), 1) { target = text.linux; }
         }
         drop release.native_args(args, target, b, load64(add(vector, 24)));
         if bitor(eq(op, 43), eq(op, 45)) {
@@ -409,7 +387,7 @@ fn check(case_path, dir, frame, serial) {
         }
         let running = bitor(eq(op, 42), eq(op, 44));
         if eq(op, 42) {
-          drop process.put(args, 1, text.run());
+          drop process.put(args, 1, text.run);
           drop process.put(args, 2, a);
         }
         if eq(op, 44) { drop process.put(args, 0, a); }
@@ -419,7 +397,7 @@ fn check(case_path, dir, frame, serial) {
         let wanted = 0;
         if bitand(eq(op, 40), lt(0, expected_size)) { wanted = 2; }
         if eq(op, 45) { wanted = 2; }
-        if eq(eq(status, wanted), 0) { drop io.fatal(text.case_error(), case_path); }
+        if eq(eq(status, wanted), 0) { drop io.fatal(text.case_error, case_path); }
         drop io.seek(stdout, 0);
         let stdout_size = 0;
         if running { stdout_size = expected_size; expected_size = 0; }
@@ -433,9 +411,9 @@ fn check(case_path, dir, frame, serial) {
       }
     }
   }
-  if bitor(eq(assertions, 0), bitor(stack_check, bitor(expected_size, source_header))) { drop io.fatal(text.case_error(), case_path); }
-  if io.seek(stream, 0) { drop io.fatal(text.case_error(), case_path); }
-  if io.read(stream, serial, 1) { drop io.fatal(text.case_error(), case_path); }
+  if bitor(eq(assertions, 0), bitor(stack_check, bitor(expected_size, source_header))) { drop io.fatal(text.case_error, case_path); }
+  if io.seek(stream, 0) { drop io.fatal(text.case_error, case_path); }
+  if io.read(stream, serial, 1) { drop io.fatal(text.case_error, case_path); }
   drop io.close(stream);
   return 0;
 }

@@ -50,9 +50,9 @@ fn check_balance() {
   store64(0, add(state, 16));
   store64(0, add(state, 24));
   drop scan.push(frame, 0, 0, 0, state);
-  let a = enqueue(frame, end, text.du(), 2);
-  let b = enqueue(frame, end, text.allocated(), 2);
-  let c = enqueue(frame, end, text.summary(), 2);
+  let a = enqueue(frame, end, text.du, 2);
+  let b = enqueue(frame, end, text.allocated, 2);
+  let c = enqueue(frame, end, text.summary, 2);
   drop require(eq(task.dominant(frame), 0), 80);
   store32(14, add(b, 4));
   drop require(eq(task.dominant(frame), 0), 81);
@@ -68,8 +68,8 @@ fn check_balance() {
   drop require(eq(task.dominant(frame), a), 85);
   let fd = disk.root(sys.arg(1));
   let dev = disk.device(fd);
-  drop require(disk.can_split(fd, text.dot(), dev, 1, buffer), 86);
-  drop require(eq(disk.can_split(fd, text.dot(), dev, 2, buffer), 0), 87);
+  drop require(disk.can_split(fd, text.dot, dev, 1, buffer), 86);
+  drop require(eq(disk.can_split(fd, text.dot, dev, 2, buffer), 0), 87);
   drop platform.close(fd);
   return 0;
 }
@@ -89,7 +89,7 @@ fn check_links() {
   drop task.record(slot, 42, 10, 4096, 0);
   drop task.replay(state, slot);
   store64(task.journal_start(slot), add(slot, 136));
-  drop task.record(slot, 42, 10, 4096, text.file());
+  drop task.record(slot, 42, 10, 4096, text.file);
   drop task.replay(state, slot);
   drop require(eq(load64(add(state, 24)), 4096), 65);
   drop require(eq(load64(add(state, 40)), 1), 66);
@@ -113,7 +113,7 @@ fn compare(root, mode) {
   memory serial 144;
   memory split 144;
   let query = 0;
-  if eq(mode, 3) { query = text.file(); }
+  if eq(mode, 3) { query = text.file; }
   drop task.detect(plan, 1);
   drop require(eq(scan.run(serial, root, mode, query, 7, plan), 0), 71);
   drop task.detect(plan, 4);
@@ -182,22 +182,22 @@ fn main() {
   drop scan.finish(state);
 
   # Prefix and suffix matches both count even with one slot.
-  list = check_scan(state, 3, text.file(), 1, 2);
+  list = check_scan(state, 3, text.file, 1, 2);
   drop require(eq(load64(add(list, 8)), 1), 40);
-  drop require(eq(rank.contains(text.file(), 4, text.files(), 5), 0), 41);
+  drop require(eq(rank.contains(text.file, text.file.size, text.files, text.files.size), 0), 41);
   drop scan.finish(state);
 
   # Tie-break by bytewise path. Reuse the discarded row on insertion.
-  list = check_scan(state, 3, text.usage(), 2, 0);
-  drop rank.offer(list, text.find(), 1, 9, 100);
-  drop rank.offer(list, text.du(), 1, 10, 100);
-  drop rank.offer(list, text.file(), 1, 9, 100);
-  drop rank.offer(list, text.big(), 1, 11, 99);
+  list = check_scan(state, 3, text.usage, 2, 0);
+  drop rank.offer(list, text.find, 1, 9, 100);
+  drop rank.offer(list, text.du, 1, 10, 100);
+  drop rank.offer(list, text.file, 1, 9, 100);
+  drop rank.offer(list, text.big, 1, 11, 99);
   let first = load64(rank.row(list, 0));
   let second = load64(rank.row(list, 1));
   drop require(eq(load64(add(first, 8)), 10), 50);
   drop require(eq(load64(add(second, 8)), 9), 51);
-  drop require(rank.contains(add(second, 24), 4, text.file(), 4), 52);
+  drop require(rank.contains(add(second, 24), text.file.size, text.file, text.file.size), 52);
   drop scan.finish(state);
   return 0;
 }

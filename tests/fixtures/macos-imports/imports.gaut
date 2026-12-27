@@ -1,0 +1,30 @@
+const module = "api";
+
+const unused = "gaut_unused_symbol_must_not_be_loaded";
+const unused_abi = "w:";
+
+const time = "mach_absolute_time";
+const time_abi = "w:";
+
+const pid = "getpid";
+const pid_abi = "i:";
+
+const compare = "memcmp";
+const compare_abi = "i:www";
+
+const copy = "memcpy";
+const copy_abi = "w:www";
+
+const clear = "bzero";
+const clear_abi = "v:ww";
+
+const library_1 = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+const width = "CGRectGetWidth";
+const width_abi = "d:r";
+
+const max_y = "CGRectGetMaxY";
+const max_y_abi = "d:r";
+
+const empty = "CGRectIsEmpty";
+const empty_abi = "b:r";

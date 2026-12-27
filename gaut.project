@@ -1,5 +1,5 @@
 [modules]
-@text = tools/host/strings.tsv
+text = tools/host/strings.gaut
 
 [targets.macos]
 os = tools/host/darwin.gaut
@@ -17,6 +17,7 @@ requests = tools/host/requests.gaut
 machine = tools/host/machine.gaut
 packaging = tools/host/packaging.gaut
 session = tools/host/session.gaut
+baseline = tests/fixtures/codegen-baseline/EXPECTED.gaut
 cases = tools/host/cases.gaut
 checks = tools/host/checks.gaut
 power = tools/host/power.gaut

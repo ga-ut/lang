@@ -163,7 +163,7 @@ fn split(state, frame, path, buffer, stack, jobs) {
     stride = add(stride, rank.list_size(load64(load64(add(state, 120)))));
   }
   let status = ranges.run(context, load64(add(frame, 56)), jobs, stride);
-  if eq(status, 2) { drop report.fatal(text.merge_failure()); }
+  if eq(status, 2) { drop report.fatal(text.merge_failure); }
   if eq(status, 0) {
     store64(load64(add(frame, 32)), add(frame, 24));
     store64(0, add(frame, 56));
@@ -193,5 +193,5 @@ fn plan(out, active, performance, requested) {
 }
 
 fn detect(out, requested) {
-  return plan(out, process.cpu_count(text.active_key()), process.cpu_count(text.performance_key()), requested);
+  return plan(out, process.cpu_count(text.active_key), process.cpu_count(text.performance_key), requested);
 }

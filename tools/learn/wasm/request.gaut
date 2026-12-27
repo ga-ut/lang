@@ -36,10 +36,9 @@ fn parse(state, project, pass) {
     if eq(pass, 1) { drop symbols.module_add(state, load64(unit), load64(add(unit, 8))); }
     drop compiler.state_set(state, 176, index);
     let source = load64(add(unit, 16));
-    drop compiler.state_set(state, 0, source);
+    drop compiler.state_set(state, 0, constants.body(state, index));
     drop compiler.state_set(state, 8, add(source, load64(add(unit, 24))));
     drop lexer.next_token(state);
-    if eq(compiler.state_get(state, 32), 0) { drop compiler.fail(state); }
     while compiler.state_get(state, 32) {
       drop lexer.require_kind(state, 1);
       let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
@@ -62,6 +61,7 @@ fn build(state, project, tables, output, pages) {
   drop compiler.state_set(state, 128, add(output, 786432));
   drop compiler.open_tables(state, tables, 4194304);
   drop symbols.init_canonical(state);
+  drop constants.collect(state, project);
   drop parse(state, project, 1);
   drop symbols.resolve_calls(state);
   let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));

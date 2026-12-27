@@ -1,5 +1,6 @@
 [modules]
 compiler = ../compiler/compiler.gaut
+constants = ../compiler/constants.gaut
 emitter = ../compiler/emitter.gaut
 incremental = ../compiler/incremental.gaut
 lexer = ../compiler/lexer.gaut
@@ -18,7 +19,6 @@ platform = ../adapters/linux/native.gaut
 
 [modules]
 files = files.gaut
-resources = resources.gaut
 inputs = inputs.gaut
 sha256 = sha256.gaut
 signature = signature.gaut

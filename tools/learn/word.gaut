@@ -8,12 +8,12 @@ fn draw(out, value) {
       let column = sub(diagonal, row);
       if lt(column, 8) {
         let bit = sub(63, add(mul(row, 8), column));
-        if bitand(shr(value, bit), 1) { drop render.emit(out, text.on()); }
-        else { drop render.emit(out, text.bit()); }
+        if bitand(shr(value, bit), 1) { drop render.emit(out, text.on); }
+        else { drop render.emit(out, text.bit); }
         drop render.number(out, sub(add(330, mul(column, 29)), mul(row, 29)));
-        drop render.emit(out, text.y());
+        drop render.emit(out, text.y);
         drop render.number(out, add(63, mul(diagonal, 15)));
-        drop render.emit(out, text.close_use());
+        drop render.emit(out, text.close_use);
       }
       row = add(row, 1);
     }

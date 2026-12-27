@@ -1,5 +1,5 @@
 [modules]
-@text = strings.tsv
+text = strings.gaut
 task = sum.gaut
 ranges = ../../native/ranges.gaut
 sys = ../../native/sys.gaut

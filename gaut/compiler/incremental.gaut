@@ -7,7 +7,7 @@
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
 fn capacity() { return 4194304; }
-fn magic() { return 0x32314e4954554147; } # GAUTIN12
+fn magic() { return 0x33314e4954554147; } # GAUTIN13
 fn code_start() { return 8192; }
 fn data_start() { return add(code_start(), 262144); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
@@ -29,11 +29,12 @@ fn copy(to, from, size) {
 # Validate the pair together before restoring either half.
 fn valid_base(kind, arity) {
   let block = bitand(lt(0, kind), lt(kind, 917505));
-  return bitor(block, lt(sub(kind, 0x100000), arity));
+  return bitor(compiler.static_bytes(kind), bitor(block, lt(sub(kind, 0x100000), arity)));
 }
 
 fn valid_origin(bank, bytes, kind, arity, argument) {
   let ok = bitor(valid_base(kind, arity), lt(sub(kind, 0x300100), arity));
+  if eq(kind, compiler.static_only()) { ok = 1; }
   if compiler.indexed(kind) {
     ok = bitand(valid_base(compiler.index_base(kind), arity), lt(compiler.index_slot(kind), arity));
   }
@@ -118,7 +119,7 @@ fn valid_accesses(bank, bytes, module) {
       let arity = load64(add(function_record(bank, module, id), 16));
       if length {
         ok = span.contains(source_size, spelling_offset, length);
-        if eq(bitand(tag, 0xfffffff7), 1) {
+        if eq(bitand(tag, 0xffffffe7), 1) {
           ok = bitand(ok, lt(0, count));
           if ok { ok = valid_pair(bank, bytes, record, arity, results); count = sub(count, 1); }
         } else {
@@ -164,7 +165,7 @@ fn valid_accesses(bank, bytes, module) {
               ok = bitand(ok, span.contains(source_size, spelling_offset, 5));
               ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
             }
-            ok = bitand(ok, lt(bitand(tag, 0xfffffff7), 2));
+            ok = bitand(ok, lt(bitand(tag, 0xffffffe7), 2));
           }
         }
       }
@@ -276,7 +277,17 @@ fn open(session, previous, bytes, next, compiler_id) {
   return 0;
 }
 
-fn begin(session, project, prefix, effect_override) {
+fn same_unit(prior, candidate, unit) {
+  let match = symbols.span_equal(load64(unit), load64(add(unit, 8)), add(prior, load64(candidate)), load64(add(candidate, 8)));
+  if match {
+    match = symbols.span_equal(load64(add(unit, 16)), load64(add(unit, 24)), add(prior, load64(add(candidate, 16))), load64(add(candidate, 24)));
+  }
+  return match;
+}
+
+# Constant references are folded during analysis. An edit to a declaring
+# module can affect any other unit, including earlier ones in the request.
+fn begin(session, project, prefix, effect_override, mask) {
   let prior = load64(session);
   let next = load64(add(session, 8));
   let profile = load64(project);
@@ -286,6 +297,21 @@ fn begin(session, project, prefix, effect_override) {
       store64(0, session);
     }
   }
+  if prior {
+    if eq(eq(mask, load64(add(prior, 72))), 0) { store64(0, session); }
+    let index = 0;
+    let remaining = mask;
+    while bitand(lt(0, remaining), lt(0, load64(session))) {
+      if bitand(remaining, 1) {
+        if lt(index, load64(add(prior, 56))) {
+          if eq(same_unit(prior, module_record(prior, index), request.entry(project, index)), 0) { store64(0, session); }
+        } else { store64(0, session); }
+      }
+      remaining = shr(remaining, 1);
+      index = add(index, 1);
+    }
+  }
+  store64(mask, add(next, 72));
   store64(profile, add(next, 32));
   store64(prefix, add(next, 40));
   store64(effect_override, add(next, 48));
@@ -329,9 +355,7 @@ fn start_unit(state, unit, index) {
       if prior {
         if lt(index, load64(add(prior, 56))) {
           let candidate = module_record(prior, index);
-          let match = symbols.span_equal(load64(unit), length, add(prior, load64(candidate)), load64(add(candidate, 8)));
-          if match { match = symbols.span_equal(source, size, add(prior, load64(add(candidate, 16))), load64(add(candidate, 24))); }
-          if match {
+          if same_unit(prior, candidate, unit) {
             let before = load64(add(candidate, 48));
             if bitor(eq(before, load64(add(candidate, 56))), eq(before, load64(add(state, 88)))) { old = candidate; }
           }
@@ -595,6 +619,10 @@ fn emission(state, unit, index) {
     store64(mul(start, 4), add(module, 80)); store64(size, add(module, 88));
     if reuse {
       if eq(eq(size, load64(add(old, 88))), 0) { reuse = 0; }
+      # ADR references into the byte bank are relative to the use site.
+      if constants.size(state) {
+        if eq(eq(mul(start, 4), load64(add(old, 80))), 0) { reuse = 0; }
+      }
     }
     if reuse {
       let cursor = load64(add(state, 16));

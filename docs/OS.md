@@ -138,6 +138,13 @@ The EL1 exception continuation uses a separate protected stack, never the top
 of the child's arena. A fault returns the all-ones word, removes the cell record,
 and leaves the serial supervisor ready for the following request.
 
+A child can pass a quoted constant directly to `host.write`. When a child
+has static bytes, the word at image offset 52 has high half `0x434e` and
+low half equal to the packed byte count minus one. The payload starts at
+offset 56. The platform supplies its exact virtual range alongside the data
+arena for the active slot. One output buffer must stay within one range.
+The compiler emits no header for children without a byte payload.
+
 ## Uniform cell lifecycle v0a
 
 The common `cell` module uses caller-supplied fixed 32-byte records. A record
@@ -398,7 +405,7 @@ commit word last. The source catalog and durable settings occupy independent
 sectors. A missing commit, a damaged cache or an older format causes a cold
 build from the stored sources. A flash backing file retains this cache
 across boots. The resident compiler uses the same
-[GAUTIN12 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
+[GAUTIN13 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
 It checks cached callers against the current callees' block lifetimes
 before publishing an image. Rejection preserves the last successful cache.
 

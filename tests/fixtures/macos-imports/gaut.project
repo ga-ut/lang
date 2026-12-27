@@ -1,5 +1,5 @@
 [targets.macos]
-@imports = imports.tsv
+@imports = imports.gaut
 app = main.gaut
 
 [targets.linux]

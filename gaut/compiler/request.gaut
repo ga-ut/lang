@@ -108,10 +108,9 @@ fn parse_units(project, state) {
       } else { skip = incremental.emission(state, unit, unit_index); }
     }
     if eq(skip, 0) {
-      drop compiler.state_set(state, 0, unit_source);
+      drop compiler.state_set(state, 0, constants.body(state, unit_index));
       drop compiler.state_set(state, 8, add(unit_source, unit_source_size));
       drop lexer.next_token(state);
-      let unit_functions = 0;
 
       while eq(eq(compiler.state_get(state, 32), 0), 0) {
         if eq(eq(compiler.state_get(state, 32), 1), 0) {
@@ -121,15 +120,11 @@ fn parse_units(project, state) {
         let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
         if eq(bitand(info, 255), 1) {
           drop parser.parse_function(state);
-          unit_functions = add(unit_functions, 1);
         } else {
           drop compiler.fail(state);
         }
       }
 
-      if eq(unit_functions, 0) {
-        drop compiler.fail(state);
-      }
     }
     if bitand(lt(0, session), analysis) { drop incremental.analyzed(state); }
     unit_index = add(unit_index, 1);
@@ -253,6 +248,28 @@ fn write_macho(output, text_size) {
 
 # The native builder can append ABI adapters to the ordinary call graph
 # between the two source passes. The wire request format stays unchanged.
+fn place_constants(state) {
+  let bytes = constants.size(state);
+  # Child images with data carry a bounded length after the entry stub.
+  # The OS adapter reads this word before entering the selected slot.
+  if bitand(lt(0, bytes), eq(load64(add(state, 160)), 2)) {
+    if eq(eq(load64(add(state, 136)), 13), 0) { drop compiler.fail(state); }
+    drop emitter.emit_word(state, bitor(0x434e0000, sub(bytes, 1)));
+  }
+  let padded = bitand(add(bytes, 3), 0xfffffffffffffffc);
+  let cursor = load64(add(state, 16));
+  let words = load64(add(state, 136));
+  store64(mul(words, 4), add(state, 560));
+  if lt(sub(load64(add(state, 128)), cursor), padded) { drop compiler.fail(state); }
+  if eq(load64(add(state, 216)), 3) {
+    drop constants.write(state, cursor);
+    while lt(bytes, padded) { store8(0, add(cursor, bytes)); bytes = add(bytes, 1); }
+  }
+  store64(add(cursor, padded), add(state, 16));
+  store64(add(words, shr(padded, 2)), add(state, 136));
+  return 0;
+}
+
 fn analyze(project, output, state, fixed_prefix, session) {
   store64(session, add(state, 248));
   let profile = load64(project);
@@ -286,8 +303,10 @@ fn analyze(project, output, state, fixed_prefix, session) {
     found = has_module(project, cpu_name, 3);
     if eq(found, 0) { drop symbols.bind_cpu_wait(state); }
   }
-  if session { drop incremental.begin(session, project, fixed_prefix, found); }
+  drop constants.collect(state, project);
+  if session { drop incremental.begin(session, project, fixed_prefix, found, load64(add(state, 568))); }
   drop emitter.emit_entry(state, compiler.state_get(state, 160));
+  drop place_constants(state);
   drop parse_units(project, state);
 
   if eq(compiler.state_get(state, 104), 0) {
@@ -320,6 +339,7 @@ fn generate(project, state, fixed_prefix) {
   drop compiler.state_set(state, 224, 0);
   drop compiler.state_set(state, 200, 0);
   let entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
+  drop place_constants(state);
   drop parse_units(project, state);
   if eq(compiler.state_get(state, 104), 0) {
     drop compiler.fail(state);

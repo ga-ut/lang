@@ -1,0 +1,37 @@
+# Program names and the exact metrics emitted by tests/support/codegen_metrics.gaut.
+const constant_case = "constant";
+const binary_case = "binary";
+const call_case = "call";
+const memory_case = "memory";
+const shifted_case = "shifted";
+const address_case = "address";
+const branch_case = "branch";
+
+fn field(out, value, separator) {
+  drop io.decimal(out, value);
+  let end = add(out, io.length(out));
+  store8(separator, end);
+  return add(end, 1);
+}
+
+fn row(out, image_bytes, used_bytes, instructions, pushes, pops) {
+  let cursor = field(out, image_bytes, 9);
+  cursor = field(cursor, used_bytes, 9);
+  cursor = field(cursor, instructions, 9);
+  cursor = field(cursor, pushes, 9);
+  cursor = field(cursor, pops, 10);
+  return sub(cursor, out);
+}
+
+fn metrics(out, program) {
+  let size = 0;
+  if io.equal(program, constant_case) { size = row(out, 4096, 188, 17, 1, 1); }
+  if io.equal(program, binary_case)   { size = row(out, 4096, 212, 23, 1, 1); }
+  if io.equal(program, call_case)     { size = row(out, 4096, 236, 29, 2, 2); }
+  if io.equal(program, memory_case)   { size = row(out, 4096, 204, 21, 1, 1); }
+  if io.equal(program, shifted_case)  { size = row(out, 4096, 236, 29, 1, 1); }
+  if io.equal(program, address_case)  { size = row(out, 4096, 392, 68, 3, 3); }
+  if io.equal(program, branch_case)   { size = row(out, 4096, 328, 52, 1, 1); }
+  if eq(size, 0) { drop io.fatal(text.case_error, program); }
+  return size;
+}

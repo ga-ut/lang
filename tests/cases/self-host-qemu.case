@@ -4,6 +4,7 @@ request	fixed-point	gaut/gaut.project
 shutdown
 expect	gaut-os: ready\n
 expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored constants\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
 expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n
@@ -21,6 +22,7 @@ expect	gaut-os: stored cell\ngaut-os: ready\n
 expect	gaut-os: stored verification\ngaut-os: ready\n
 expect	gaut-os: ready\n
 expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored constants\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
 expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n

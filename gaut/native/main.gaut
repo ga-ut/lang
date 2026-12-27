@@ -51,8 +51,6 @@ fn main() {
   memory image 327680;
   memory state 65536;
   memory manifest 16385;
-  memory blob 15360;
-  memory blob_size 8;
   memory temporary 24;
   memory cache_path 1024;
   memory session_storage 1064;
@@ -87,8 +85,8 @@ fn main() {
         }
       } else { if eq(eq(argc, 4), 0) { drop usage(2); } }
     } else { if eq(eq(argc, 3), 0) { drop usage(2); } }
-    drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
-    if bitor(load64(blob_size), load64(add(project, 8))) { drop sys.message(path); }
+    drop inputs.read_project(project, profile, path, manifest);
+    if load64(add(project, 8)) { drop sys.message(path); }
     host.exit(inputs.send(project, selection, path, image));
   }
   if sys.word(command, 5, 0x646c697562) {
@@ -109,7 +107,7 @@ fn main() {
     argv = add(load64(add(host.startup(), 8)), 8);
     if lt(2, argc) { argv = add(argv, 8); }
   }
-  drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
+  drop inputs.read_project(project, profile, path, manifest);
   # Imports are resolved as a complete unit on every build. Never reuse
   # analysis recorded without the current ABI declarations.
   let bindings = load64(add(project, 8));
@@ -131,20 +129,11 @@ fn main() {
   }
   let bytes = 0;
   if bindings {
-    bytes = imports.build(project, image, state, bindings, blob, load64(blob_size));
+    bytes = imports.build(project, image, state, bindings);
   } else { bytes = request.build(project, image, state, 1, 0, session); }
   let mode = 448;
   if bitand(eq(profile, 4), eq(bindings, 0)) {
-    drop sys.copy(add(image, 1024), blob, load64(blob_size));
     bytes = signature.seal(image, bytes);
-  }
-  if bitand(eq(profile, 1), lt(0, load64(blob_size))) {
-    let pos = load64(blob_size);
-    drop sys.copy(add(image, bytes), blob, pos);
-    while lt(pos, 15360) { store8(0, add(add(image, bytes), pos)); pos = add(pos, 1); }
-    bytes = add(bytes, 15360);
-    store64(bytes, add(image, 96));
-    store64(bytes, add(image, 104));
   }
   if bitor(eq(profile, 2), eq(profile, 3)) { mode = 384; }
   let result = files.publish(out, image, bytes, mode, argv);

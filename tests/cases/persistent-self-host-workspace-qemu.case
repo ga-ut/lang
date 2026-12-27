@@ -1,6 +1,7 @@
 # A later boot rebuilds the flash-resident compiler using two source-free workspace requests.
 flash	workspace.flash
 request	store	gaut/compiler/compiler.gaut
+request	store	gaut/compiler/constants.gaut
 request	store	gaut/compiler/emitter.gaut
 request	store	gaut/compiler/incremental.gaut
 request	store	gaut/compiler/lexer.gaut
@@ -26,6 +27,7 @@ emit
 shutdown
 expect	gaut-os: ready\n
 expect	gaut-os: stored compiler\ngaut-os: ready\n
+expect	gaut-os: stored constants\ngaut-os: ready\n
 expect	gaut-os: stored emitter\ngaut-os: ready\n
 expect	gaut-os: stored incremental\ngaut-os: ready\n
 expect	gaut-os: stored lexer\ngaut-os: ready\n

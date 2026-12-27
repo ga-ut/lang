@@ -58,6 +58,15 @@ fn cell_tables(slot) {
   store64(0x47e00000, add(root, 24576));
   store64(0x47f00000, add(root, 24584));
   store64(service_mode(), add(root, 24592));
+  # The optional child header at byte 52 describes only the immutable
+  # payload. Code and padding remain outside both output buffer ranges.
+  let header = load32(add(code_base, 52));
+  store64(0xffffffffffffffff, add(root, 24600));
+  if eq(shr(header, 16), 0x434e) {
+    let start = 0x47c00038;
+    store64(start, add(root, 24600));
+    store64(add(start, add(bitand(header, 65535), 1)), add(root, 24608));
+  }
   store64(bitor(ram, 3), add(root, 8));
   index = 0;
   while lt(index, 64) {

@@ -25,19 +25,19 @@ fn parent(to, path) {
 }
 
 fn start(target, controls, both) {
-  let message = text.loading();
-  if both { message = text.comparing(); }
+  let message = text.loading;
+  if both { message = text.comparing; }
   let pending = worker.start(target, both);
   if pending { drop ui.note(controls, report.str(message), ui.mint()); }
-  else { drop ui.note(controls, report.str(text.failure()), ui.orange()); }
+  else { drop ui.note(controls, report.str(text.failure), ui.orange()); }
   return pending;
 }
 
 fn details(controls, item) {
   let name = report.filename(add(item, 24));
-  let info = report.join(report.suffix(name, text.bar()), report.size(load64(item)));
-  info = report.join(report.suffix(info, text.bar()), report.str(text.logical_title()));
-  info = report.join(report.suffix(info, text.space()), report.size(load64(add(item, 8))));
+  let info = report.join(report.suffix(name, text.bar), report.size(load64(item)));
+  info = report.join(report.suffix(info, text.bar), report.str(text.logical_title));
+  info = report.join(report.suffix(info, text.space), report.size(load64(add(item, 8))));
   return ui.note(controls, info, ui.white());
 }
 
@@ -45,18 +45,18 @@ fn details(controls, item) {
 # Bound that wait to 1/16 s while idle. During a scan, process queued
 # input first and wait on the reader only when there is no input.
 fn dispatch(app, win, controls, busy) {
-  let date = api.class_named(text.date_class());
+  let date = api.class_named(text.date_class);
   let interval = 0x3fb0000000000000;
   if busy { interval = 0; }
-  let limit = api.get_scalar(date, api.selector(text.after()), interval);
-  let mode = report.str(text.mode());
-  let event = api.next_event(app, api.selector(text.next_event()), sub(0, 1), limit, mode, 1);
+  let limit = api.get_scalar(date, api.selector(text.after), interval);
+  let mode = report.str(text.mode);
+  let event = api.next_event(app, api.selector(text.next_event), sub(0, 1), limit, mode, 1);
   let action = 0;
   if event {
-    let kind = appkit.get(event, text.kind());
+    let kind = appkit.get(event, text.kind);
     if eq(kind, 10) {
-      if bitand(appkit.get(event, text.flags()), shl(1, 20)) {
-        let code = bitand(appkit.get(event, text.key()), 65535);
+      if bitand(appkit.get(event, text.flags), shl(1, 20)) {
+        let code = bitand(appkit.get(event, text.key), 65535);
         if bitor(eq(code, 12), eq(code, 13)) { action = 6; }
         if eq(code, 31) { action = 1; }
         if eq(code, 15) { action = 2; }
@@ -64,9 +64,9 @@ fn dispatch(app, win, controls, busy) {
       }
     }
     if eq(action, 0) {
-      drop appkit.set(app, text.send_event(), event);
+      drop appkit.set(app, text.send_event, event);
     }
-    if eq(action, 6) { drop appkit.set(win, text.perform_close(), 0); }
+    if eq(action, 6) { drop appkit.set(win, text.perform_close, 0); }
   }
   let sent = ui.read_action(controls);
   if eq(action, 0) { action = sent; }
@@ -92,11 +92,11 @@ fn run(app, win, input) {
   drop view.render(win, controls, 0, current, 0);
   let visible = appkit.show(app, win);
   if input {
-    let location = appkit.get(ui.url(input), text.filesystem());
+    let location = appkit.get(ui.url(input), text.filesystem);
     if location {
       if copy_path(target, location) { pending = start(target, controls, 0); }
     }
-    if eq(pending, 0) { drop ui.note(controls, report.str(text.invalid()), ui.orange()); }
+    if eq(pending, 0) { drop ui.note(controls, report.str(text.invalid), ui.orange()); }
   }
   while bitand(lt(0, visible), appkit.visible(win)) {
     let pool = appkit.begin_pool();
@@ -115,7 +115,7 @@ fn run(app, win, input) {
             drop view.render(win, controls, job, current, depth);
           } else {
             drop worker.release(pending);
-            drop ui.note(controls, report.str(text.failure()), ui.orange());
+            drop ui.note(controls, report.str(text.failure), ui.orange());
           }
           pending = 0;
         }
@@ -147,10 +147,10 @@ fn run(app, win, input) {
         }
         if source {
           if copy_path(target, source) { pending = start(target, controls, eq(action, 3)); }
-          else { drop ui.note(controls, report.str(text.invalid()), ui.orange()); }
+          else { drop ui.note(controls, report.str(text.invalid), ui.orange()); }
         }
       }
-      drop appkit.send(app, text.update());
+      drop appkit.send(app, text.update);
     }
     drop appkit.end_pool(pool);
   }
@@ -161,7 +161,7 @@ fn run(app, win, input) {
 
 fn main() {
   let argc = load64(host.startup());
-  if lt(2, argc) { drop report.fatal(text.usage()); }
+  if lt(2, argc) { drop report.fatal(text.usage); }
   let input = 0;
   if eq(argc, 2) { input = sys.arg(1); }
   let pool = appkit.begin_pool();

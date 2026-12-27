@@ -58,6 +58,7 @@ body:not(.interactive) .play-only, .in-play main > :not(.playground), .in-play .
 #paint b { font-weight: 400; color: #c5a7ff }
 #paint i { font-style: normal; color: #ffbc89 }
 #paint span { color: #86caff }
+#paint mark { color: #a1e4c4; background: none }
 #paint em { font-style: normal; color: #97a6be }
 #source {
   resize: none; overflow: auto; color: transparent; -webkit-text-fill-color: transparent;

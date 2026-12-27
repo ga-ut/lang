@@ -6,12 +6,12 @@ writing an index. Each invocation starts a fresh scan.
 
 The [Gaut Disk Map](map/README.md) application displays these rankings in
 an interactive macOS treemap. Click a folder in the map or list to open
-it. The application requires the macOS import support in `de7d1d1`.
+it. The viewer and the command share the same scanner.
 
 ## Try it
 
-From the repository root, use the retained compiler to run the project
-or produce a standalone command.
+From the repository root, use this checkout's `dist/gaut` to run the project
+or build a standalone command.
 
 ```sh
 ./dist/gaut run tools/disk du gaut 10
@@ -114,12 +114,12 @@ opening DIR. Workspace exhaustion, size overflow and malformed record
 lengths terminate the scan.
 
 The [parallel scan](parallel.gaut) selects one split per invocation.
-With the `agree/disk-rebalance` changes, the parent requests optional
-directory entry counts while looking for that split. It considers moving
-the split inside one folder when its count exceeds twice the sum of the
-other counts and one visit per queued directory. An independent first
-batch must confirm enough same-device subdirectories to satisfy the
-minimum width and worker budget. Missing hints or a flat candidate leave
+The parent requests optional directory entry counts while looking for
+that split. It considers moving the split inside one folder when its
+count exceeds twice the sum of the other counts and one visit per queued
+directory. An independent first batch must confirm enough same-device
+subdirectories to satisfy the minimum width and worker budget.
+Missing hints or a flat candidate leave
 the original split in place. Counts guide scheduling only. The parent
 visits earlier siblings in order so hard-link attribution remains stable.
 

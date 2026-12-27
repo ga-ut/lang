@@ -1,6 +1,7 @@
 [modules]
 app = supervisor.gaut
 compiler = ../../../gaut/compiler/compiler.gaut
+constants = ../../../gaut/compiler/constants.gaut
 emitter = ../../../gaut/compiler/emitter.gaut
 incremental = ../../../gaut/compiler/incremental.gaut
 lexer = ../../../gaut/compiler/lexer.gaut

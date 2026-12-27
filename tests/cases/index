@@ -8,6 +8,7 @@ cell-lifecycle.case
 codegen-baseline.case
 compiler-units.case
 constant-operands.case
+constants.case
 cpu-wait.case
 direct-branches.case
 direct-expression-lowering.case

@@ -1,6 +1,9 @@
-# Gaut 0.5 compiler, written in readable Gaut.
+# Gaut 0.6 compiler, written in readable Gaut.
 #
 # This compiler validates Gaut source and directly emits AArch64 executables and freestanding images.
+
+const syntax_error = "gaut: invalid source\n";
+const readonly_error = ": write to string constant\n";
 
 fn state_get(state, offset) {
   return load64(add(state, offset));
@@ -12,10 +15,7 @@ fn state_set(state, offset, value) {
 }
 
 fn fail(state) {
-  store64(7955925652160733543, add(state, 65000));
-  store64(8030798176169255286, add(state, 65008));
-  store64(44650689141, add(state, 65016));
-  drop host.write(2, add(state, 65000), 21);
+  drop host.write(2, syntax_error, syntax_error.size);
   host.exit(2);
   return 0;
 }
@@ -105,6 +105,8 @@ fn note_loop_word(state, loop_at, value) {
 # other word holds the entire constant displacement, wrapping modulo 2^64.
 # Zero is unknown, 1..917504 a block extent and 0xffffffff a literal.
 # A parameter carries its slot and the sign with which it is added.
+# Static bytes include their trailing zero and have no invocation owner.
+fn static_bytes(origin) { return lt(sub(origin, 917505), 65536); }
 fn parameter(origin) { return lt(sub(origin, 0x100000), 256); }
 fn negated(origin) { return lt(sub(origin, 0x200000), 256); }
 
@@ -146,6 +148,7 @@ fn resolve_value(state, event, field) {
 # Caller-owned blocks are still symbolic parameters at this point.
 # A join may lose the extent and offset but retain the owner.
 fn local_only() { return 0x300000; }
+fn static_only() { return 0x300002; }
 fn expired() { return 0x300001; }
 fn owner_parameter(origin) { return lt(sub(origin, 0x300100), 256); }
 
@@ -156,6 +159,7 @@ fn block_owner(state, origin) {
   let result = 0;
   if lt(sub(base, 1), 917504) { result = local_only(); }
   if bitor(eq(base, local_only()), eq(base, expired())) { result = base; }
+  if bitor(static_bytes(base), eq(base, static_only())) { result = static_only(); }
   if parameter(base) { result = add(0x300100, bitand(base, 255)); }
   if owner_parameter(base) { result = base; }
   return result;
@@ -287,10 +291,10 @@ fn known_sum(state, left, right, difference) {
       if lt(right, left) { let swap = left; left = right; right = swap; }
       # Displacements cannot extend a lifetime. A subtraction with an
       # address on the right has already removed its origin above.
-      if bitor(owner_parameter(left), lt(sub(left, local_only()), 2)) {
+      if bitor(owner_parameter(left), lt(sub(left, local_only()), 3)) {
         if count_term(state, right) { result = left; }
       }
-      if bitor(owner_parameter(right), lt(sub(right, local_only()), 2)) {
+      if bitor(owner_parameter(right), lt(sub(right, local_only()), 3)) {
         if count_term(state, left) { result = right; }
       }
       if bitand(lt(0, left), lt(left, 0x100100)) {
@@ -324,7 +328,7 @@ fn combine(state, left, right, difference) {
 }
 
 # Tags 0 and 1 denote a call or word access and a byte transfer.
-# Bit 3 marks a guarded use. Tag 2 holds a return expression. Tags
+# Bit 4 marks a write. Bit 3 marks a guarded use. Tag 2 holds a return expression. Tags
 # 3 and 4 hold the two operands of arithmetic waiting on a call.
 # Named calls group arguments by spelling position. A byte transfer with
 # a parameter count records its two operands the same way. Keep source
@@ -486,6 +490,16 @@ fn write_source_location(unit, token) {
 
 # Native project access diagnostics retain the path supplied by the project
 # loader, while the module name disambiguates projects with several units.
+fn fail_readonly(state, token) {
+  let unit = request.entry(state_get(state, 240), state_get(state, 176));
+  if load64(add(unit, 40)) {
+    drop write_source_location(unit, token);
+    drop diagnostic_write(readonly_error, readonly_error.size);
+    host.exit(2);
+  }
+  return fail(state);
+}
+
 fn fail_access(state, token, reason) {
   memory text 56;
   let project = state_get(state, 240);

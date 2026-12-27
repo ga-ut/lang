@@ -3,43 +3,43 @@
 fn slot(out, key, end, spec, finish) {
   let found = 0;
   let asset = 0;
-  if render.same(key, end, text.style_key()) { asset = text.style(); }
-  if render.same(key, end, text.play_style_key()) { asset = text.play_style(); }
-  if render.same(key, end, text.worker_key()) { asset = text.worker_script(); }
-  if render.same(key, end, text.play_key()) { asset = text.play_script(); }
+  if render.same(key, end, text.style_key) { asset = text.style; }
+  if render.same(key, end, text.play_style_key) { asset = text.play_style; }
+  if render.same(key, end, text.worker_key) { asset = text.worker_script; }
+  if render.same(key, end, text.play_key) { asset = text.play_script; }
   if asset {
     memory content 32768;
     drop render.raw(out, content, files.read(asset, content, 32768));
     found = 1;
   }
-  if render.same(key, end, text.compiler_key()) { drop bootstrap.embed(out, 0); found = 1; }
-  if render.same(key, end, text.editor_key()) { drop bootstrap.embed(out, 1); found = 1; }
-  if render.same(key, end, text.version_key()) {
-    drop render.escape(out, add(spec, add(sys.length(text.prefix()), 1)), render.until(spec, finish, 10));
+  if render.same(key, end, text.compiler_key) { drop bootstrap.embed(out, 0); found = 1; }
+  if render.same(key, end, text.editor_key) { drop bootstrap.embed(out, 1); found = 1; }
+  if render.same(key, end, text.version_key) {
+    drop render.escape(out, add(spec, add(sys.length(text.prefix), 1)), render.until(spec, finish, 10));
     found = 1;
   }
-  if render.same(key, end, text.diagram_key()) { drop diagram.draw(out, add(40, 2)); found = 1; }
-  if render.same(key, end, text.first_key()) { drop render.example(out, text.first()); found = 1; }
-  if render.same(key, end, text.branch_key()) { drop render.example(out, text.branch()); found = 1; }
-  if render.same(key, end, text.loop_key()) { drop render.example(out, text.loop()); found = 1; }
-  if render.same(key, end, text.memory_key()) { drop render.example(out, text.memory_path()); found = 1; }
-  if render.same(key, end, text.spec_key()) {
+  if render.same(key, end, text.diagram_key) { drop diagram.draw(out, add(40, 2)); found = 1; }
+  if render.same(key, end, text.first_key) { drop render.example(out, text.first); found = 1; }
+  if render.same(key, end, text.branch_key) { drop render.example(out, text.branch); found = 1; }
+  if render.same(key, end, text.loop_key) { drop render.example(out, text.loop); found = 1; }
+  if render.same(key, end, text.memory_key) { drop render.example(out, text.memory_path); found = 1; }
+  if render.same(key, end, text.spec_key) {
     drop render.spec(out, add(render.until(spec, finish, 10), 1), finish);
     found = 1;
   }
-  if render.same(key, end, text.primitives_key()) { drop render.inventory(out, text.primitives()); found = 1; }
-  if render.same(key, end, text.effects_key()) { drop render.inventory(out, text.effects()); found = 1; }
-  if eq(found, 0) { drop sys.message(text.page()); }
+  if render.same(key, end, text.primitives_key) { drop render.inventory(out, 1); found = 1; }
+  if render.same(key, end, text.effects_key) { drop render.inventory(out, 0); found = 1; }
+  if eq(found, 0) { drop sys.message(text.page); }
   return 0;
 }
 
 fn page(out) {
   memory template 32768;
   memory spec 131072;
-  let end = add(template, files.read(text.page(), template, 32768));
-  let finish = add(spec, files.read(text.spec(), spec, 131072));
+  let end = add(template, files.read(text.page, template, 32768));
+  let finish = add(spec, files.read(text.spec, spec, 131072));
   let title = render.until(spec, finish, 10);
-  if eq(render.heading(spec, title, text.prefix()), 0) { drop sys.message(text.spec()); }
+  if eq(render.heading(spec, title, text.prefix), 0) { drop sys.message(text.spec); }
   let pos = template;
   while lt(pos, end) {
     let open = render.until(pos, end, 123);
@@ -47,12 +47,12 @@ fn page(out) {
     pos = open;
     if lt(open, end) {
       let key = add(open, 2);
-      if lt(end, key) { drop sys.message(text.page()); }
-      if eq(eq(load8(add(open, 1)), 123), 0) { drop sys.message(text.page()); }
+      if lt(end, key) { drop sys.message(text.page); }
+      if eq(eq(load8(add(open, 1)), 123), 0) { drop sys.message(text.page); }
       let close = render.until(key, end, 125);
       pos = add(close, 2);
-      if lt(end, pos) { drop sys.message(text.page()); }
-      if eq(eq(load8(add(close, 1)), 125), 0) { drop sys.message(text.page()); }
+      if lt(end, pos) { drop sys.message(text.page); }
+      if eq(eq(load8(add(close, 1)), 125), 0) { drop sys.message(text.page); }
       drop slot(out, key, close, spec, finish);
     }
   }
@@ -68,6 +68,6 @@ fn main() {
     store64(add(result, 524288), add(out, 8));
     drop page(out);
     status = files.publish(sys.arg(1), result, sub(load64(out), result), 0x1a4, 0);
-  } else { drop sys.write(2, text.usage(), sys.length(text.usage())); }
+  } else { drop sys.write(2, text.usage, sys.length(text.usage)); }
   return status;
 }

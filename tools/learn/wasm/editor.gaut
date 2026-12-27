@@ -22,6 +22,7 @@ fn keyword(start, end) {
   let hit = bitor(eq(name, 0x666e), eq(name, 0x6c6574));             # fn let
   hit = bitor(hit, bitor(eq(name, 0x6966), eq(name, 0x656c7365)));  # if else
   hit = bitor(hit, bitor(eq(name, 0x64726f70), eq(name, 0x7768696c65))); # drop while
+  hit = bitor(hit, eq(name, 0x636f6e7374)); # const
   return bitor(hit, bitor(eq(name, 0x6d656d6f7279), eq(name, 0x72657475726e))); # memory return
 }
 
@@ -64,6 +65,21 @@ fn highlight(size) {
       if eq(c, 35) {
         while bitand(lt(pos, size), eq(eq(load8(pos), 10), 0)) { pos = add(pos, 1); }
         kind = 1;
+      }
+      if eq(c, 34) {
+        let scanning = 1;
+        while bitand(scanning, lt(pos, size)) {
+          let ch = load8(pos);
+          if eq(ch, 10) { scanning = 0; }
+          else {
+            pos = add(pos, 1);
+            if eq(ch, 34) { scanning = 0; }
+            if bitand(eq(ch, 92), lt(pos, size)) {
+              if eq(eq(load8(pos), 10), 0) { pos = add(pos, 1); }
+            }
+          }
+        }
+        kind = 5;
       }
       if digit(c) {
         if bitand(bitand(eq(c, 48), eq(load8(pos), 120)), hexadecimal(load8(add(pos, 1)))) {

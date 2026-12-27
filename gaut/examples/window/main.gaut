@@ -1,9 +1,9 @@
 fn content(win) {
-  let icon = appkit.symbol(text.symbol());
-  let title = appkit.label(text.greeting(), 30, 1, 0);
-  let detail = appkit.label(text.detail(), 16, 0, 0);
-  let platform = appkit.label(text.platform(), 13, 0, 1);
-  let button = appkit.close_button(win, text.button(), text.shortcut());
+  let icon = appkit.symbol(text.symbol);
+  let title = appkit.label(text.greeting, 30, 1, 0);
+  let detail = appkit.label(text.detail, 16, 0, 0);
+  let platform = appkit.label(text.platform, 13, 0, 1);
+  let button = appkit.close_button(win, text.button, text.shortcut);
   let ready = bitand(lt(0, icon), lt(0, button));
   ready = bitand(ready, bitand(lt(0, title), bitand(lt(0, detail), lt(0, platform))));
   if ready {
@@ -28,7 +28,7 @@ fn main() {
     smoke = sys.word(sys.arg(1), 7, 0x656b6f6d732d2d);
   }
   if eq(bitor(eq(argc, 1), smoke), 0) {
-    drop sys.write(2, text.usage(), sys.length(text.usage()));
+    drop sys.write(2, text.usage, text.usage.size);
     host.exit(2);
   }
 
@@ -36,16 +36,16 @@ fn main() {
   let app = appkit.launch();
   let status = 1;
   if app {
-    let win = appkit.window(text.title(), 500, 320);
+    let win = appkit.window(text.title, 500, 320);
     if win {
       let button = content(win);
       if button {
         let id = appkit.show(app, win);
         if id {
           if smoke {
-            drop print(text.visible());
+            drop print(text.visible);
             drop print(appkit.number_string(id));
-            drop print(text.newline());
+            drop print(text.newline);
           }
           status = appkit.run(app, win, button, mul(smoke, 3));
         }
@@ -54,7 +54,7 @@ fn main() {
     }
   }
   drop appkit.end_pool(pool);
-  if status { drop sys.write(2, text.failed(), sys.length(text.failed())); }
-  else { if smoke { drop print(text.closed()); } }
+  if status { drop sys.write(2, text.failed, text.failed.size); }
+  else { if smoke { drop print(text.closed); } }
   return status;
 }

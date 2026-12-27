@@ -1,5 +1,5 @@
 [modules]
-@text = ../strings.tsv
+text = ../strings.gaut
 app = check.gaut
 scan = ../scan.gaut
 ranges = ../../../gaut/native/ranges.gaut

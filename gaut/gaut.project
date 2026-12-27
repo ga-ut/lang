@@ -1,5 +1,6 @@
 [modules]
 compiler = compiler/compiler.gaut
+constants = compiler/constants.gaut
 emitter = compiler/emitter.gaut
 incremental = compiler/incremental.gaut
 lexer = compiler/lexer.gaut

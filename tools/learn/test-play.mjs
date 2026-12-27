@@ -14,6 +14,29 @@ const main = body => `fn main() { ${body} }`
 
 const valid = [
   ['return42', example('return42'), 42],
+  ['named words', 'const high = 0xffffffffffffffff; const low = 43; ' + main('return add(high, low);'), 42],
+  ['escaped bytes', String.raw`const text = "#\\\"\n\r\t"; fn main() { return host.write(1, text, text.size); }`,
+    6, '', '#\\"\n\r\t'],
+  ['memory extents', 'const n = 8; const text = "🌱"; ' +
+    main('memory a n; memory b text.size; store64(40, a); store32(2, b); return add(load64(a), load32(b));'), 42],
+  ['empty string', 'const empty = ""; ' + main('return add(empty.size, load8(empty));'), 0],
+  ['trailing zero', 'const text = "abc"; ' + main('return load8(add(text, text.size));'), 0],
+  ['static read in loop', 'const letters = "ABC"; ' + main(`
+    let i = 0;
+    let total = 0;
+    while load8(add(letters, i)) {
+      total = add(total, load8(add(letters, i)));
+      i = add(i, 1);
+    }
+    return total;`), 198],
+  ['returned address', `
+    const first = "hello";
+    const second = "두 번째";
+    fn main() {
+      drop host.write(1, first, first.size);
+      return host.write(2, pick(), second.size);
+    }
+    fn pick() { return second; }`, 10, '', 'hello', '두 번째'],
   ['branch', example('branch'), 42],
   ['loop', example('loop'), 55],
   ['memory', example('memory'), 42],
@@ -85,6 +108,17 @@ const valid = [
 // Compile these cases natively but never execute them.
 const invalid = [
   ['syntax', main('return 42')],
+  ['redeclaration', 'const a = 1; const a = 2; ' + main('return a;')],
+  ['late declaration', main('return 1;') + ' const a = 1;'],
+  ['inline string', main('return "test";')],
+  ['numeric size', 'const n = 42; ' + main('return n.size;')],
+  ['direct string store', 'const text = "x"; ' + main('store8(1, text); return 0;'), /상수에는 값을 쓸 수 없습니다/],
+  ['indirect string store', 'const text = "x"; ' + main('return put(text);') +
+    ' fn put(p) { store8(1, p); return 0; }', /상수에는 값을 쓸 수 없습니다/],
+  ['indirect string input', 'const text = "x"; ' + main('return input(text);') +
+    ' fn input(p) { return host.read(0, p, 1); }', /상수에는 값을 쓸 수 없습니다/],
+  ['bad escape', String.raw`const str = "\z";` + main('return 0;')],
+  ['unterminated string', 'const str = "oops; ' + main('return 1;')],
   ['early return', example('invalid_early_return')],
   ['arity', example('invalid_arity')],
   ['unresolved', main('return missing(1);')],
@@ -100,6 +134,14 @@ const invalid = [
 // The playground checks these program obligations at runtime.
 const guarded = [
   ['uninitialized', main('memory b 8; store8(1, b); return load64(b);')],
+  ['static store', 'const s = "a"; ' +
+    main('memory b 8; store64(s, b); store8(1, load64(b)); return 0;'), /상수에는 값을 쓸 수 없습니다/],
+  ['static input', 'const s = "a"; ' +
+    main('memory b 8; store64(s, b); return host.read(0, load64(b), 1);'), /상수에는 값을 쓸 수 없습니다/],
+  ['past terminator', 'const s = "a"; const t = "b"; ' +
+    main('memory b 8; store64(s, b); return load8(add(load64(b), 2));'), /문자열 상수의 범위/],
+  ['static transfer past end', 'const s = "a"; ' +
+    main('memory b 8; store64(s, b); return host.write(1, load64(b), 3);'), /문자열 상수의 범위/],
   ['dynamic bounds', main('memory b 8; store8(8, b); return load8(add(b, load8(b)));')],
   ['dynamic alignment', main('memory b 16; store8(1, b); return load32(add(b, load8(b)));')],
   ['fresh memory on successive calls', `
@@ -112,6 +154,12 @@ const guarded = [
 
 assert(process.argv[2], 'Usage: node tools/learn/test-play.mjs /path/to/index.html')
 const html = read(process.argv[2])
+const tables = [...html.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)]
+assert.deepEqual(tables.map(match => match[1].match(/<tr>/g).length), [25, 8])
+assert.match(tables[0][1], /<td>32<\/td><td>call<\/td><td>control<\/td><td>variable<\/td>/)
+assert.match(tables[1][1], /<td>41<\/td><td>host\.write<\/td><td>3<\/td><td>1<\/td>/)
+const sample = html.match(/<code id="sample-const">([\s\S]*?)<\/code>/)[1].replace('&#123;', '{')
+valid.push(['Playground UTF-8 sample', sample, 14, '', '안녕, Gaut!\n'])
 function embedded(id) {
   const match = html.match(new RegExp(`<script id="${id}"[^>]*>([\\s\\S]*?)</script>`))
   assert(match, `Missing ${id} script`)
@@ -136,7 +184,6 @@ const probe = main('return op();') + ' fn op() { return 42; }'
 new Uint8Array(host.memory.buffer, 1179648).set(new TextEncoder().encode(probe))
 const view = new DataView(host.memory.buffer)
 view.setUint32(4136, probe.length, true)
-view.setUint32(4168, probe.length, true)
 const guest = new WebAssembly.Module(new Uint8Array(host.memory.buffer, 1310720, Number(host.main())))
 assert.deepEqual(WebAssembly.Module.imports(guest), [{module: 'g', name: 'op', kind: 'function'}])
 assert.deepEqual(WebAssembly.Module.exports(guest), [{name: 'main', kind: 'function'}])
@@ -162,6 +209,14 @@ assert.deepEqual(Array.from({length: count}, (_, i) => {
   const at = 32768 + 8 * i
   return [control.getUint16(at + 2, true), line.slice(control.getUint16(at, true), control.getUint32(at + 4, true))]
 }), [[1, '# sample'], [3, 'return'], [4, 'add'], [2, '0x2a'], [2, '12']])
+const declaration = String.raw`const s = "#\"한🌊";`
+for (let i = 0; i < declaration.length; i++) bytes[i] = Math.min(declaration.charCodeAt(i), 127)
+assert.equal(ui.highlight(BigInt(declaration.length)), 2n)
+assert.equal(control.getUint16(32770, true), 3)
+assert.equal(control.getUint16(32778, true), 5)
+assert.equal(declaration.slice(control.getUint16(32776, true), control.getUint32(32780, true)), declaration.slice(10, -1))
+bytes.set(new TextEncoder().encode(line))
+ui.highlight(BigInt(line.length))
 ui.caret(ui.locate(2n, 8n), 1n)
 assert.deepEqual([control.getUint32(16392, true), control.getUint32(16396, true)], [2, 8])
 assert.equal(ui.command(1n, 0n, 1n, 0n), 2n)
@@ -194,7 +249,21 @@ assert.equal(run(echo, full).stdout, full)
 assert.match(run(echo, full + '!').message, /표준 입력은 64 KiB/)
 assert.equal(run(main('return 3;').padEnd(16384)).value, '3')
 assert.match(run(' '.repeat(16385)).message, /16 KiB/)
-assert.match(run('fn main() {\n  # 한글\n}').message, /ASCII/)
+const comment = run('fn main() {\n  # 한글\n}')
+assert.match(comment.message, /ASCII/)
+assert.deepEqual([comment.line, comment.column], [2, 5])
+const withUtf8 = 'const text = "가🌊"; '
+const exact = withUtf8 + main('return text.size;')
+const padded = exact + ' '.repeat(16384 - Buffer.byteLength(exact))
+assert.equal(run(padded).value, '7')
+assert.match(run(padded + ' ').message, /16 KiB/)
+const repeated = Array.from({length: 500}, (_, i) => `const s${i} = "${i}";`).join('\n')
+assert.equal(run(repeated + main('return host.write(1, s499, s499.size);')).stdout, '499')
+for (const [body, token] of [['return missing();', 'missing'], ['memory b 1; return load8(b);', 'load8']]) {
+  const src = withUtf8 + main(body)
+  const error = run(src)
+  assert.deepEqual([error.line, error.column], [1, src.indexOf(token) + 1])
+}
 assert.match(run(main('return add(1);')).message, /add에 인수 2개가 필요합니다. 현재 1개입니다./)
 assert.equal(run(main('memory b 917504; store8(13, add(b, 917503)); return load8(add(b, 917503));')).value, '13')
 assert.equal(run(main('host.exit(0xffffffffffffffff); return 0;')).value, '18446744073709551615')
@@ -238,11 +307,12 @@ try {
     }
   }
   for (const [phase, cases] of [['compile', invalid], ['runtime', guarded]]) {
-    for (const [name, source] of cases) {
+    for (const [name, source, expectedMessage] of cases) {
       const result = run(source)
       assert.equal(result.ok, false, name)
       assert.equal(result.phase, phase, `${name}: ${result.message}`)
       assert(result.message && result.line > 0 && result.column > 0, name)
+      if (expectedMessage) assert.match(result.message, expectedMessage, name)
       if (native && phase === 'compile') {
         const built = build(source)
         assert.notEqual(built.status, 0, name)

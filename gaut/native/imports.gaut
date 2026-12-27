@@ -83,44 +83,77 @@ fn declare(plan, name, external, signature, path, line) {
   return 0;
 }
 
-fn parse_manifest(plan, table, path) {
-  drop inputs.load_list(path, table);
+# The native adapter interprets ordinary Gaut string declarations in order.
+# A symbol named f must be followed by its fixed signature named f_abi.
+fn abi_name(name, length) {
+  let found = 0;
+  if lt(3, length) { found = eq(load32(add(name, sub(length, 4))), 0x6962615f); }
+  return found;
+}
+
+fn parse_manifest(plan, table, data, state, path) {
+  memory record 24;
+  let size = inputs.load_list(path, table);
+  let limit = add(data, 16384);
   store64(0, plan);
   store64(0, add(plan, 8));
   store64(0, add(plan, 16));
   store64(0, add(plan, 24));
-  let line = 0;
-  let row = table;
-  while load8(row) {
-    let next = inputs.next_line(row);
-    line = add(line, 1);
-    if bitand(lt(0, load8(row)), eq(eq(load8(row), 35), 0)) {
-      let tab = inputs.delimiter(row, 9);
-      if eq(load8(tab), 0) { drop sys.message_line(path, line); }
-      store8(0, tab);
-      let value = add(tab, 1);
-      let end = inputs.delimiter(value, 9);
-      if eq(load64(plan), 0) {
-        if bitor(eq(sys.word(row, 6, 0x656c75646f6d), 0), eq(identifier(value), 0)) {
-          drop sys.message_line(path, line);
-        }
-        store64(value, plan);
+  drop compiler.state_set(state, 0, table);
+  drop compiler.state_set(state, 8, add(table, size));
+  drop lexer.next_token(state);
+  let line = 1;
+  let cursor = table;
+  let pending = 0;
+  let external = 0;
+  while compiler.state_get(state, 32) {
+    while lt(cursor, compiler.state_get(state, 40)) {
+      line = add(line, eq(load8(cursor), 10));
+      cursor = add(cursor, 1);
+    }
+    if eq(constants.is_declaration(state), 0) { drop sys.message_line(path, line); }
+    let value = data;
+    let bytes = constants.read_declaration(state, record, value, limit);
+    if eq(bytes, 0) { drop sys.message_line(path, line); }
+    if eq(eq(bytes, add(sys.length(value), 1)), 0) { drop sys.message_line(path, line); }
+    # Retain the name and decoded bytes until the image has been packed.
+    let name = add(value, bytes);
+    let length = load64(add(record, 8));
+    data = add(name, add(length, 1));
+    if lt(limit, data) { drop sys.message_line(path, line); }
+    store8(0, sys.copy(name, load64(record), length));
+    let module = sys.word(name, 6, 0x656c75646f6d);
+    let abi = abi_name(name, length);
+    if eq(load64(plan), 0) {
+      if eq(bitand(module, identifier(value)), 0) { drop sys.message_line(path, line); }
+      store64(value, plan);
+    } else {
+      if pending {
+        let prefix = sys.length(pending);
+        if eq(bitand(abi, eq(length, add(prefix, 4))), 0) { drop sys.message_line(path, line); }
+        if eq(symbols.span_equal(name, prefix, pending, prefix), 0) { drop sys.message_line(path, line); }
+        drop declare(plan, pending, external, value, path, line);
+        pending = 0;
       } else {
-        if load8(end) {
-          store8(0, end);
-          drop declare(plan, row, value, add(end, 1), path, line);
-        } else {
+        if bitor(module, abi) { drop sys.message_line(path, line); }
+        # library_1 through library_8 select successive dependencies.
+        let library_name = 0;
+        if lt(7, length) { library_name = eq(load64(name), 0x5f7972617262696c); }
+        if library_name {
           let count = load64(add(plan, 8));
-          if bitor(eq(count, 8), eq(sys.word(row, 7, 0x7972617262696c), 0)) { drop sys.message_line(path, line); }
+          if bitor(eq(count, 8), eq(eq(length, 9), 0)) { drop sys.message_line(path, line); }
+          if eq(eq(load8(add(name, 8)), add(49, count)), 0) { drop sys.message_line(path, line); }
           if bitor(eq(eq(load8(value), 47), 0), lt(sys.length(value), 2)) { drop sys.message_line(path, line); }
           store64(value, library(plan, count));
           store64(add(count, 1), add(plan, 8));
+        } else {
+          pending = name;
+          external = value;
         }
       }
     }
-    row = next;
   }
-  if eq(load64(add(plan, 24)), 0) { drop sys.message_line(path, add(line, 1)); }
+  if bitor(pending, eq(load64(add(plan, 24)), 0)) { drop sys.message_line(path, line); }
   return 0;
 }
 
@@ -242,10 +275,11 @@ fn bind(plan, state, analysis) {
   return 0;
 }
 
-fn build(project, image, state, path, blob, blob_size) {
+fn build(project, image, state, path) {
   memory table 16385;
+  memory data 16384;
   memory plan 7264;
-  drop parse_manifest(plan, table, path);
+  drop parse_manifest(plan, table, data, state, path);
   let units = load64(add(project, 24));
   if lt(63, units) { drop sys.message(path); }
   drop request.analyze(project, image, state, 0, 0);
@@ -258,7 +292,6 @@ fn build(project, image, state, path, blob, blob_size) {
   let call = request.generate(project, state, 0);
   drop bind(plan, state, 0);
   let bytes = request.finish(image, state, 1, call);
-  drop sys.copy(add(image, 1024), blob, blob_size);
   if load64(add(plan, 16)) { bytes = macho.pack(image, sub(bytes, 4096), plan, path); }
   else { bytes = signature.seal(image, bytes); }
   return bytes;

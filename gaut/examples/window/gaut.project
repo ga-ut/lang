@@ -1,6 +1,6 @@
 [targets.macos]
-@imports = imports.tsv
-@text = strings.tsv
+@imports = imports.gaut
+text = strings.gaut
 sys = ../../native/sys.gaut
 appkit = ../../adapters/macos/appkit.gaut
 app = main.gaut

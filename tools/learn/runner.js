@@ -21,7 +21,6 @@ function run(compiler, source, input) {
     const {read, written} = encode.encodeInto(value, bytes.subarray(at, at + 65536));
     return read === value.length ? written : 65537;
   }
-  data.setUint32(4168, source.length, true);
   data.setUint32(4136, put(1179648, source), true);
   data.setUint32(4096, put(1245184, input), true);
 

@@ -1,0 +1,4 @@
+const module = "api";
+
+const pid = "getpid";
+const pid_abi = "x:";

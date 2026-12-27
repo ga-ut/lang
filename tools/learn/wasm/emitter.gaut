@@ -1,3 +1,8 @@
+# The trusted segment sits between the worker mailbox and compiler log.
+const data_address = 8192;
+const data_limit = 8192;
+const static_tag = 0x80000000;
+
 # The code index is a function ordinal. Byte positions use a separate cursor.
 fn writing(state) { return eq(compiler.state_get(state, 216), 3); }
 fn trusted(state) { return compiler.state_get(state, 480); }
@@ -107,6 +112,20 @@ fn remember(state, kind, value) {
     drop before_value(state);
     if eq(kind, 1) { drop constant(state, value); }
     else { drop indexed(state, 0x20, value); }
+  }
+  return 0;
+}
+
+# Trusted data is a Wasm data segment. Guest references carry a distinct
+# tag for each literal and the byte offset used by runtime.checked.
+fn emit_static(state, offset) {
+  if writing(state) {
+    drop before_value(state);
+    let value = add(data_address, offset);
+    if eq(trusted(state), 0) {
+      value = add(shl(add(static_tag, offset), 32), add(offset, 8));
+    }
+    drop constant(state, value);
   }
   return 0;
 }

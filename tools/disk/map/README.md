@@ -8,27 +8,21 @@ external CLI subprocess, JSON transport or persistent index.
 ## Run
 
 Use an Apple Silicon Mac with macOS 12 or newer and a graphical login.
-The native compiler and AppKit adapter must include the macOS imports
-from `de7d1d1` (`agree/macos-window`). The viewer uses the shared scanner. From a combined tree, run the following commands.
+Run the viewer from the repository root with this checkout's `dist/gaut`.
+Omit the folder to choose one in the window, or pass a path to scan it
+on launch.
 
 ```sh
 ./dist/gaut run tools/disk/map
 ./dist/gaut run tools/disk/map gaut
-./dist/gaut build tools/disk/map /tmp/gaut-disk-map macos
-/tmp/gaut-disk-map "$HOME/Downloads"
 ```
 
-The local Git Agree branches share the earlier scanner base. Reproduce
-the optimized viewer in an empty directory without switching branches.
-The scanner changes are independent of the window changes. Use the
-original viewer and scanner from `agree/disk-map` as the baseline.
+To launch the viewer again without recompiling, build a standalone
+executable from the same project.
 
 ```sh
-demo=$(mktemp -d)
-git archive de7d1d1 | tar -x -C "$demo"
-git archive agree/disk-rebalance tools/disk | tar -x -C "$demo"
-git archive agree/map-responsive tools/disk/map tools/disk/README.md | tar -x -C "$demo"
-(cd "$demo" && ./dist/gaut run tools/disk/map gaut)
+./dist/gaut build tools/disk/map /tmp/gaut-disk-map macos
+/tmp/gaut-disk-map "$HOME/Downloads"
 ```
 
 ## Navigate
@@ -76,7 +70,7 @@ share for tile size. A very small item may lack a visible tile.
   finishes. The maximum wait is 8 ms so input stays responsive. If registration
   fails the parent checks for exit periodically. The idle loop still handles
   accessibility presses delivered without a mouse event. [AppKit helpers](ui.gaut)
-  and [fixed signatures](imports.tsv) live in this project.
+  and [fixed signatures](imports.gaut) live in this project.
 - The scanner skips symlinks and other devices. Hard-linked names share
   one allocation per scan. Partial results display the read error count.
   Comparison requires two complete scans. A navigation request rereads

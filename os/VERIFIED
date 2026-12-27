@@ -1,6 +1,42 @@
 Gaut verification
 2026-12-16
 
+Module constants and Gaut source inventories (2026-12-16)
+
+The preserved e450df5 macOS and resident compilers built a transition
+compiler using the old diagnostic representation. The transition compiled
+the new diagnostic constants. Its macOS result matched dist/gaut. Its three
+freestanding results matched the native build and two following networkless
+resident exports byte for byte. A separate boot of each image produced
+the exact store, ready and fixed-point test transcript, then shut down.
+
+Image                   Bytes   SHA-256
+gaut-os                147456   380997ad139de57a99bbeedc436f1c573c26884307943dbb8f13fb10de2e0ff2
+virt-net               155648   1e367c38bdfbfec5d1a2c23d285b3da491712fd89cc445981a8d98ff2226752f
+nvdla-vp/resident      155648   0b6fc8f0d8c270ef3d9d0591dbd5830d8058d7952c58d83dadb7361b3dac79e6
+
+Early trials stalled during a workspace rebuild with unaligned wide
+source reads. Byte reads restored the fixed point across a flash reboot.
+The first quoted output trial failed in a child. The OS now accepts the
+declared immutable payload as one output range alongside the data arena.
+The constants case checks UTF-8, escapes, the terminator, numeric sizes,
+invalid writes, source recovery and full versus incremental results.
+
+The release verification passed 57 cases and four build profiles, including
+the same constant fixture. All four distribution checksums matched. An
+additional six full and incremental comparisons per profile covered moving
+a caller and changing a later declaration. Removing the constant rejected
+the new build and preserved the last successful image on all four profiles.
+The Linux hosted compiler and Linux example were reproduced byte for byte.
+Linux execution was not measured in this run.
+
+Two networkless x86-64 QEMU boots ran the NVIDIA virtual platform resident
+application and self-host sessions. All four simulator exits were zero.
+Both boots matched the expected UART bytes (562 and 966 respectively),
+including the stores of all 22 compiler modules. Both guests requested
+power down and both emulators exited zero. These checks did not repeat
+the standalone driver and dedicated service workloads.
+
 Hosted macOS function imports (2026-12-16)
 
 The native builder can add a module of fixed-signature imports between

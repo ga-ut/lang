@@ -1,4 +1,4 @@
-# A Gaut kernel measures each newly compiled ELF against its row in EXPECTED.tsv.
+# A Gaut kernel measures each newly compiled ELF against its baseline in EXPECTED.gaut.
 request	gaut-os	tests/support/codegen_metrics.gaut
 artifact	metrics
 

@@ -13,25 +13,25 @@ fn set(receiver, method, value) {
 }
 
 fn string(utf8) {
-  return api.get_with(api.class_named(text.string_class()), api.selector(text.from_utf8()), utf8);
+  return api.get_with(api.class_named(text.string_class), api.selector(text.from_utf8), utf8);
 }
 
 fn begin_pool() {
-  return get(api.class_named(text.pool_class()), text.new());
+  return get(api.class_named(text.pool_class), text.new);
 }
 
 fn end_pool(pool) {
-  return send(pool, text.drain());
+  return send(pool, text.drain);
 }
 
 fn launch() {
-  let app = get(api.class_named(text.app_class()), text.shared());
+  let app = get(api.class_named(text.app_class), text.shared);
   # Bundled apps normally start with the regular activation policy.
   # A command-line executable must request that policy before launching.
-  if get(app, text.current_policy()) {
-    if eq(api.accept(app, api.selector(text.policy()), 0), 0) { app = 0; }
+  if get(app, text.current_policy) {
+    if eq(api.accept(app, api.selector(text.policy), 0), 0) { app = 0; }
   }
-  if app { drop send(app, text.finish()); }
+  if app { drop send(app, text.finish); }
   return app;
 }
 
@@ -62,13 +62,13 @@ fn rect(out, x, y, width, height) {
 fn window(title, width, height) {
   memory frame 32;
   drop rect(frame, 0, 0, width, height);
-  let raw = get(api.class_named(text.window_class()), text.alloc());
+  let raw = get(api.class_named(text.window_class), text.alloc);
   # Titled and closable, buffered backing, create immediately.
-  let win = api.init_window(raw, api.selector(text.init_window()), frame, 3, 2, 0);
+  let win = api.init_window(raw, api.selector(text.init_window), frame, 3, 2, 0);
   if win {
     # Keep ownership across a user close until the event loop has returned.
-    drop api.set_flag(win, api.selector(text.release_when_closed()), 0);
-    drop set(win, text.set_title(), string(title));
+    drop api.set_flag(win, api.selector(text.release_when_closed), 0);
+    drop set(win, text.set_title, string(title));
   }
   return win;
 }
@@ -76,79 +76,79 @@ fn window(title, width, height) {
 fn place(win, view, x, y, width, height) {
   memory frame 32;
   drop rect(frame, x, y, width, height);
-  drop api.set_frame(view, api.selector(text.set_frame()), frame);
-  drop set(get(win, text.content()), text.add_view(), view);
+  drop api.set_frame(view, api.selector(text.set_frame), frame);
+  drop set(get(win, text.content), text.add_view, view);
   return 0;
 }
 
 fn symbol(name) {
-  let image = api.get_pair(api.class_named(text.image_class()), api.selector(text.image()), string(name), 0);
+  let image = api.get_pair(api.class_named(text.image_class), api.selector(text.image), string(name), 0);
   let view = 0;
   if image {
-    view = api.get_with(api.class_named(text.image_view_class()), api.selector(text.image_view()), image);
-    drop set(view, text.image_scale(), 3);
-    drop set(view, text.set_tint(), get(api.class_named(text.color_class()), text.accent()));
+    view = api.get_with(api.class_named(text.image_view_class), api.selector(text.image_view), image);
+    drop set(view, text.image_scale, 3);
+    drop set(view, text.set_tint, get(api.class_named(text.color_class), text.accent));
   }
   return view;
 }
 
 fn label(value, size, bold, secondary) {
-  let view = api.get_with(api.class_named(text.label_class()), api.selector(text.label()), string(value));
-  let style = text.font();
-  if bold { style = text.bold_font(); }
-  let font = api.get_scalar(api.class_named(text.font_class()), api.selector(style), points(size));
-  drop set(view, text.set_font(), font);
+  let view = api.get_with(api.class_named(text.label_class), api.selector(text.label), string(value));
+  let style = text.font;
+  if bold { style = text.bold_font; }
+  let font = api.get_scalar(api.class_named(text.font_class), api.selector(style), points(size));
+  drop set(view, text.set_font, font);
   # NSTextAlignmentCenter on Apple Silicon.
-  drop set(view, text.set_alignment(), 1);
-  if secondary { drop set(view, text.set_color(), get(api.class_named(text.color_class()), text.secondary())); }
+  drop set(view, text.set_alignment, 1);
+  if secondary { drop set(view, text.set_color, get(api.class_named(text.color_class), text.secondary)); }
   return view;
 }
 
 fn close_button(win, title, key) {
-  let receiver = api.class_named(text.button_class());
-  let button = api.get_button(receiver, api.selector(text.new_button()), string(title), win, api.selector(text.perform_close()));
-  drop set(button, text.set_shortcut(), string(key));
-  drop set(button, text.set_modifiers(), shl(1, 20));
+  let receiver = api.class_named(text.button_class);
+  let button = api.get_button(receiver, api.selector(text.new_button), string(title), win, api.selector(text.perform_close));
+  drop set(button, text.set_shortcut, string(key));
+  drop set(button, text.set_modifiers, shl(1, 20));
   return button;
 }
 
 fn visible(win) {
-  return api.check(win, api.selector(text.is_visible()));
+  return api.check(win, api.selector(text.is_visible));
 }
 
 fn show(app, win) {
-  drop send(win, text.center());
-  drop set(win, text.show(), 0);
-  drop send(win, text.front());
-  drop send(app, text.update());
-  let number = get(win, text.window_number());
+  drop send(win, text.center);
+  drop set(win, text.show, 0);
+  drop send(win, text.front);
+  drop send(app, text.update);
+  let number = get(win, text.window_number);
   if bitor(eq(visible(win), 0), lt(0x7fffffff, number)) { number = 0; }
   return number;
 }
 
 fn number_string(number) {
-  let value = api.get_with(api.class_named(text.number_class()), api.selector(text.number()), number);
-  return get(get(value, text.number_string()), text.to_utf8());
+  let value = api.get_with(api.class_named(text.number_class), api.selector(text.number), number);
+  return get(get(value, text.number_string), text.to_utf8);
 }
 
 fn run(app, win, button, seconds) {
-  let mode = string(text.mode());
-  let date = api.class_named(text.date_class());
-  let deadline = get(date, text.future());
-  if seconds { deadline = api.get_scalar(date, api.selector(text.after()), points(seconds)); }
+  let mode = string(text.mode);
+  let date = api.class_named(text.date_class);
+  let deadline = get(date, text.future);
+  if seconds { deadline = api.get_scalar(date, api.selector(text.after), points(seconds)); }
   let expired = 0;
   # Reuse the same deadline across events, even during a continuous input stream.
   while bitand(visible(win), eq(expired, 0)) {
     let pool = begin_pool();
-    let event = api.next_event(app, api.selector(text.next_event()), sub(0, 1), deadline, mode, 1);
-    if event { drop set(app, text.send_event(), event); }
-    drop send(app, text.update());
+    let event = api.next_event(app, api.selector(text.next_event), sub(0, 1), deadline, mode, 1);
+    if event { drop set(app, text.send_event, event); }
+    drop send(app, text.update);
     if bitand(lt(0, seconds), visible(win)) {
-      let order = api.get_with(deadline, api.selector(text.compare()), get(date, text.now()));
+      let order = api.get_with(deadline, api.selector(text.compare), get(date, text.now));
       # NSOrderedDescending means that the deadline is still in the future.
       expired = eq(eq(order, 1), 0);
       # Smoke mode must exercise the actual button's target and action.
-      if expired { drop set(button, text.click(), 0); }
+      if expired { drop set(button, text.click, 0); }
     }
     drop end_pool(pool);
   }
@@ -156,6 +156,6 @@ fn run(app, win, button, seconds) {
 }
 
 fn release_window(win) {
-  if visible(win) { drop send(win, text.close()); }
-  return send(win, text.release());
+  if visible(win) { drop send(win, text.close); }
+  return send(win, text.release);
 }

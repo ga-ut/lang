@@ -27,8 +27,8 @@ fn signal(child, number) { return io.syscall(37, child, number, 0, 0, 0, 0); }
 fn pipe(pair) {
   let fd = host.trap(42, pair);
   if eq(io.error(fd), 0) {
-    drop io.checked(io.syscall(92, fd, 2, 1, 0, 0, 0), text.empty());
-    drop io.checked(io.syscall(92, load64(add(pair, 8)), 2, 1, 0, 0, 0), text.empty());
+    drop io.checked(io.syscall(92, fd, 2, 1, 0, 0, 0), text.empty);
+    drop io.checked(io.syscall(92, load64(add(pair, 8)), 2, 1, 0, 0, 0), text.empty);
   }
   return fd;
 }

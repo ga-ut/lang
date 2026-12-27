@@ -53,11 +53,10 @@ platform = ../../adapters/linux/native.gaut
   reopened to place a target-specific module between common modules. Each
   selected module name must occur once. The compiler opens files in selected
   sections only. An unknown section, target or malformed entry fails the build.
-- A native program may use one `@text = path` entry. The TSV file contains
-  accessor names and text with backslash-n and backslash-t escapes. Gaut
-  generates a module named `text` and embeds the bytes in the executable.
-  Mach-O uses its header-page data area. Linux ELF appends a 15360-byte bank
-  to its loadable segment.
+- Declare text in a regular module such as `text = strings.gaut`. The file
+  can contain `const hello = "Hello, Gaut!\n";`. Refer to the address as
+  `text.hello` and the UTF-8 byte count as `text.hello.size`. The count
+  excludes the terminating zero byte. The module name is your choice.
 
 The project file is limited to 16 KiB. Native `build` and `run` open each
 selected source once and keep its bytes and origin in a separate process-owned
@@ -92,8 +91,8 @@ call. `gaut request PROJECT` continues to emit one inline child frame with a
 ./dist/gaut build gaut /tmp/gaut.elf linux
 ```
 
-Existing `.units` files still accept `NAME<TAB>PATH` and the optional
-`@text<TAB>PATH` row. The eight earlier repository paths now each contain
+Existing `.units` files still accept `NAME<TAB>PATH`.
+The eight earlier repository paths now each contain
 a single `@project<TAB>TARGET<TAB>path/to/gaut.project` row. This form
 selects the same source set as the original list, including when the caller
 explicitly requests a different output profile. Edit the referenced project
@@ -110,15 +109,16 @@ clock and returns success when it reads a nonzero value.
 
 ```text
 [targets.macos]
-@imports = imports.tsv
+@imports = imports.gaut
 app = main.gaut
 ```
 
-`imports.tsv` (literal tabs)
+`imports.gaut`
 
-```text
-module	api
-ticks	mach_absolute_time	w:
+```gaut
+const module = "api";
+const ticks = "mach_absolute_time";
+const ticks_abi = "w:";
 ```
 
 `main.gaut`
@@ -129,12 +129,17 @@ fn main() {
 }
 ```
 
-The first row names a module supplied by this project. Each subsequent
-declaration gives a local function name, a native symbol without the
-Mach-O prefix underscore, and a fixed signature. The initial library is
-libSystem. A two-column `library` row gives an absolute dylib or framework
-binary path for subsequent declarations. See the
-[AppKit example](../gaut/examples/window/imports.tsv).
+The macOS adapter reads ordinary Gaut string constants in declaration
+order. The first constant, `module`, names the module of callable functions.
+For each function, declare its native symbol without the Mach-O prefix
+underscore, then its fixed signature with the same name followed by `_abi`.
+The example exposes `api.ticks()` to the application. Only the adapter
+interprets these names. They remain ordinary identifiers in Gaut modules.
+
+The initial library is libSystem. A declaration such as
+`const library_1 = "/usr/lib/libobjc.A.dylib";` selects an absolute dylib or
+framework binary path for subsequent pairs. Number extra libraries in order
+starting at 1. See the [AppKit example](../gaut/examples/window/imports.gaut).
 
 The letter before the colon specifies the result. Each letter after it
 consumes one Gaut word in source order. For example, `w:wwd` takes two
@@ -159,9 +164,10 @@ information about the bytes accessed or retained by a foreign function.
 Native callbacks into Gaut, variadic calls, stack arguments, aggregate
 results and imports of data symbols are unsupported.
 
-The manifest is limited to 16 KiB, 128 declarations, eight additional
-libraries and one of the 64 module slots. Use simple identifiers, one
-declaration per line. Blank lines and lines starting with `#` are ignored.
+The import file is limited to 16 KiB, 128 functions, eight additional
+libraries and one of the 64 module slots. Use simple identifiers. Within
+this file, the adapter reserves `module`, the `library_` prefix and the
+`_abi` suffix. Gaut whitespace, comments and string escapes apply.
 The additional library load commands together have 352 bytes of header
 space, including each 24-byte command header, NUL-terminated path and
 alignment to eight bytes. With any reachable import the compiler loads
@@ -205,24 +211,33 @@ resolves the current graph, checks arities and lays out all reachable
 functions. It copies the old machine code when the module's fixed addresses,
 frame slots, reachable functions and call displacements still match. A
 longer function can therefore cause another module to emit a new branch.
-An edit to a text resource always updates the embedded bytes, including when
-its generated accessors can be reused.
+Changing a module that declares constants triggers fresh analysis of the
+whole project so callers see current values. In a project with string
+constants the compiler also emits fresh code for any module whose starting
+address moves, because references to string data are PC-relative.
 
-The version 12 cache stores each module's function records at a file-relative
+The version 13 cache stores each module's function records at a file-relative
 byte offset. Calls and fixed-block access records identify their caller within
 that module. A new build assigns current project-wide function IDs even when an
 earlier module gains a declaration. The first build with an older cache
-compiles from source. Version 12 uses the eight-byte tag `GAUTIN12`.
+compiles from source. Version 13 uses the eight-byte tag `GAUTIN13`.
+A 64-bit mask at file offset 72 marks modules that declare constants in
+manifest order, starting with bit zero. Changing the mask also invalidates
+all cached modules.
 
 Each 120-byte module header includes an offset and count for 32-byte access
 records. The tag at offset 20 distinguishes calls and aligned accesses
 (0) from byte transfers (1). Bit 3 marks uses inside a conditional or
-loop. A zero spelling length on these records indicates a required width.
+loop. Bit 4 marks a store or input buffer that requires writable storage.
+A zero spelling length on these records indicates a required width.
 With a nonzero spelling length the records describe operands of one call.
 Its arguments stay together even if a nested call finishes between them.
 Slot 256 marks a call without known arguments. The origin identifies a
 block, a signed parameter term, a base with one added or subtracted index,
-a prior result or `0xffffffff` for a constant.
+a prior result or `0xffffffff` for a numeric constant. Origins 917505
+through 983040 represent static storage of 1 through 65536 bytes,
+including the final zero. Origin `0x300002` preserves read-only status
+after an unknown displacement.
 A zero-length spelling uses that origin in place of the old parameter
 slot. The compiler validates both parameter positions against the owning
 function's arity before replay. The last eight bytes preserve the full
@@ -277,6 +292,7 @@ version 8 predates direct local destinations. Version 9 lacks the
 loop literal records needed to reconstruct the current code layout.
 Version 10 omits return expressions. Version 11 (`GAUTIN11`) lacks the
 ownership and runtime-displacement information needed for lifetime checks.
+Version 12 (`GAUTIN12`) predates module constants.
 
 At offsets 112 and 116 each module header stores a 32-bit file offset
 and count for the loop literal list. Each 16-byte entry holds the

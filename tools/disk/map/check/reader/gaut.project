@@ -1,5 +1,5 @@
 [targets.macos]
-@text = ../../../strings.tsv
+text = ../../../strings.gaut
 app = main.gaut
 layout = ../../layout.gaut
 worker = ../../worker.gaut

@@ -69,6 +69,10 @@ fn next_token(state) {
           scanning = 1;
           while bitand(scanning, lt(compiler.state_get(state, 0), end)) {
             cursor = compiler.state_get(state, 0);
+            if lt(127, load8(cursor)) {
+              store64(cursor, add(state, 40));
+              drop compiler.fail(state);
+            }
             if eq(load8(cursor), 10) {
               drop compiler.state_set(state, 0, add(cursor, 1));
               scanning = 0;
@@ -177,7 +181,8 @@ fn next_token(state) {
                     if eq(byte, 59) {
                       drop compiler.state_set(state, 32, 9);
                     } else {
-                      drop compiler.fail(state);
+                      if eq(byte, 34) { drop compiler.state_set(state, 32, 10); }
+                      else { drop compiler.fail(state); }
                     }
                   }
                 }

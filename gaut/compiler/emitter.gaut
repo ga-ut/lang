@@ -255,6 +255,15 @@ fn finish_result(state, target, instruction) {
   return index;
 }
 
+# ADR addresses the packed bytes after the entry stub. The entire image
+# fits in 256 KiB, within the signed 21-bit byte displacement.
+fn emit_static(state, offset) {
+  let target = remember(state, 3, 0);
+  let delta = sub(add(load64(add(state, 560)), offset), mul(load64(add(state, 136)), 4));
+  let bits = bitor(shl(bitand(delta, 3), 29), shl(bitand(shr(delta, 2), 0x7ffff), 5));
+  return finish_result(state, target, bitor(0x10000000, bits));
+}
+
 fn emit_result(state, instruction) {
   return finish_result(state, remember(state, 3, 0), instruction);
 }
@@ -742,7 +751,14 @@ fn emit_enter_image(state) {
   drop emit_word(state, 0x91401929);
   drop emit_word(state, 0xf940012a);
   drop emit_word(state, 0xeb0a003f);
+  # A lower address must fit the static range supplied by the adapter.
+  # Use the same upper-bound and remaining-length checks for both spans.
+  let in_arena = emit_word(state, 0x54000002);
+  drop emit_word(state, 0x91006129);
+  drop emit_word(state, 0xf940012a);
+  drop emit_word(state, 0xeb0a003f);
   below = emit_word(state, 0x54000003);
+  drop patch_short_branch(state, in_arena, compiler.state_get(state, 136), 0x54000002);
   drop emit_word(state, 0xf9400529);
   drop emit_word(state, 0xeb09003f);
   above = emit_word(state, 0x54000008);

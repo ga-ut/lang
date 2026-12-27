@@ -165,6 +165,8 @@ The acceptance includes both the UART comparison and the simulator status.
 
 From the repository root, assemble the application session. The same Gaut
 compiler and repository tools run on AArch64 Linux using `dist/gaut-linux`.
+The session driver uses the same request encoder as the repository tools.
+It writes the requests and a final shutdown frame to standard output.
 
 ```sh
 work=$(mktemp -d)
@@ -173,11 +175,7 @@ board=os/boards/nvdla-vp/resident
 ./dist/gaut run . build dist/gaut-os.img gaut-os "$board" "$work/guest.img"
 ./dist/gaut build . "$work/tools"
 cp tests/fixtures/nvdla-v1/platform.lua "$work/platform.lua"
-while read -r mode source; do
-  "$work/tools" request "$mode" "$source" "$work/frame" || exit 1
-  cat "$work/frame"
-done < "$fixture/session.tsv" > "$work/input.bin"
-dd if=/dev/zero bs=16 count=1 >> "$work/input.bin" 2>/dev/null
+./dist/gaut run "$fixture" > "$work/input.bin"
 vp=nvdla/vp@sha256:3c6e810dcc0ebf3321c01c47828a8bbf51cf12c515618d9176130f8f93d5d874
 ```
 
@@ -187,12 +185,12 @@ compiler diagnostic, three successful center-tap runs, one signed filter
 compared byte by byte to the Gaut CPU implementation at the last legal
 packet offset, two rejected offsets, a zero-deadline timeout, two EL0
 device-access faults and a successful ordinary counter request.
-[Session inputs](../tests/fixtures/nvdla-resident/session.tsv) ·
+[Gaut session driver](../tests/fixtures/nvdla-resident/session.gaut) ·
 [Expected UART](../tests/fixtures/nvdla-resident/expected.txt) ·
 [CPU comparison in the app](../tests/fixtures/nvdla-resident/boundary/app.gaut)
 
 For the compiler fixed point, give a fresh boot the following input. The
-first request stream stores all 21 modules and selects them in manifest
+first request stream stores all compiler modules and selects them in manifest
 order. The 24-byte second request selects the same catalog in storage
 order. The generated compiler builds and compares the next image inside
 Gaut OS. It then compiles and runs the accelerator app.

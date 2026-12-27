@@ -12,7 +12,7 @@ fn record(fd, path) {
 
 fn fetch(fd, out, n, offset) {
   let read = os.pread(fd, out, n, offset);
-  if eq(eq(read, n), 0) { drop io.fatal(text.file_error(), text.empty()); }
+  if eq(eq(read, n), 0) { drop io.fatal(text.file_error, text.empty); }
   return 0;
 }
 
@@ -37,13 +37,13 @@ fn walk(root, suffix, output, removing) {
       while lt(i, bytes) {
         let entry = add(entries, i);
         let stride = bitand(load32(add(entry, 16)), 65535);
-        if bitor(lt(stride, add(os.name_offset(), 1)), lt(sub(bytes, i), stride)) { drop io.fatal(text.file_error(), directory); }
+        if bitor(lt(stride, add(os.name_offset(), 1)), lt(sub(bytes, i), stride)) { drop io.fatal(text.file_error, directory); }
         let name = add(entry, os.name_offset());
         let length = io.length(name);
         let dot = bitand(eq(load8(name), 46), bitor(eq(length, 1), bitand(eq(length, 2), eq(load8(add(name, 1)), 46))));
         if eq(dot, 0) {
-          drop io.join(path, 1024, directory, text.empty());
-          if eq(eq(load8(add(directory, sub(n, 2))), 47), 0) { drop io.join(path, 1024, path, text.slash()); }
+          drop io.join(path, 1024, directory, text.empty);
+          if eq(eq(load8(add(directory, sub(n, 2))), 47), 0) { drop io.join(path, 1024, path, text.slash); }
           drop io.join(path, 1024, path, name);
           let kind = io.mode(path, 0);
           if eq(kind, 0x4000) { end = add(end, record(queue, path)); }

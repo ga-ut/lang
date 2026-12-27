@@ -1,0 +1,21 @@
+const stdout = 1;
+
+fn main() {
+  memory buffer labels.capacity;
+  memory scratch labels.greeting.size;
+  store64(42, buffer);
+  store8(42, add(scratch, 6));
+  let result = sub(load64(buffer), load8(add(scratch, 6)));
+  result = bitor(result, labels.empty.size);
+  result = bitor(result, load8(labels.empty));
+  result = bitor(result, sub(labels.escapes.size, 4));
+  result = bitor(result, sub(load8(labels.escapes), 9));
+  result = bitor(result, sub(load8(add(labels.escapes, 1)), 13));
+  result = bitor(result, sub(load8(add(labels.escapes, 2)), 34));
+  result = bitor(result, sub(load8(add(labels.escapes, 3)), 92));
+  result = bitor(result, load8(add(message(), labels.greeting.size)));
+  let sent = host.write(stdout, message(), labels.greeting.size);
+  return bitor(result, sub(sent, 8));
+}
+
+fn message() { return labels.greeting; }

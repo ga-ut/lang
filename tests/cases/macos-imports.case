@@ -6,14 +6,39 @@ stage	dist/gaut-linux	dist	gaut-linux
 stage	dist/gaut.elf	dist	gaut.elf
 stage	dist/gaut-os.img	dist	gaut-os.img
 stage	tests/fixtures/macos-imports/gaut.project	-	gaut.project
-stage	tests/fixtures/macos-imports/imports.tsv	-	imports.tsv
+stage	tests/fixtures/macos-imports/imports.gaut	-	imports.gaut
 stage	tests/fixtures/macos-imports/main.gaut	-	main.gaut
 stage	tests/fixtures/macos-imports/fallback.gaut	-	fallback.gaut
 stage	tests/fixtures/macos-imports/arity.gaut	-	arity.gaut
 stage	tests/fixtures/macos-imports/short.gaut	-	short.gaut
-stage	tests/fixtures/macos-imports/bad.tsv	-	bad.tsv
+stage	tests/fixtures/macos-imports/bad.gaut	-	bad.gaut
 stage	tests/fixtures/macos-imports/macos.units	-	macos.units
+# The exact same import declarations also compile as a regular Gaut module.
+mkdir	ordinary
+begin	test
+source	fixture
+line	[modules]
+line	manifest = ../imports.gaut
+line	app = ../check.gaut
+end-source
+save-source	ordinary.project
+begin	test
+source	fixture
+line	fn main() {
+line	  return bitor(sub(manifest.pid.size, 6), sub(load8(manifest.pid_abi), 105));
+line	}
+end-source
+save-source	check.gaut
+begin	test
+source	fixture
+line	const module = "api";
+line	const pid = "getpid";
+line	const other_abi = "i:";
+end-source
+save-source	mismatch.gaut
 enter-release
+stage	ordinary.project	ordinary	gaut.project
+run-source	ordinary
 
 # Both hosts emit Mach-O. Only the native profile runs on this host.
 compile	macos	gaut.project	imported
@@ -40,7 +65,9 @@ stage	fallback.gaut	-	main.gaut
 compile	macos	gaut.project	unused
 compile	macos	fallback.gaut	plain
 same	unused	plain
-stage	bad.tsv	-	imports.tsv
+stage	mismatch.gaut	-	imports.gaut
+project	macos	gaut.project	-
+stage	bad.gaut	-	imports.gaut
 project	macos	gaut.project	-
 compile	linux	gaut.project	fallback
 compile	linux	fallback.gaut	plain

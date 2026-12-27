@@ -1,10 +1,13 @@
 [modules]
-@text = strings.tsv
+text = strings.gaut
+primitives = ../../docs/PRIMITIVES.gaut
+effects = ../../docs/EFFECTS.gaut
 app = main.gaut
 render = render.gaut
 diagram = word.gaut
 bootstrap = bootstrap.gaut
 compiler = ../../gaut/compiler/compiler.gaut
+constants = ../../gaut/compiler/constants.gaut
 lexer = ../../gaut/compiler/lexer.gaut
 parser = ../../gaut/compiler/parser.gaut
 span = ../../gaut/compiler/span.gaut

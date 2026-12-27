@@ -7,7 +7,7 @@
   const select = id("sample"), code = id("source"), stdin = id("stdin");
   const paint = id("paint"), lines = id("lines"), bits = id("bits");
   const button = id("run"), pick = id("input-toggle"), panel = id("input-panel");
-  const drafts = [], tags = ["", "em", "i", "b", "span"];
+  const drafts = [], tags = ["", "em", "i", "b", "span", "mark"];
   const sample = () => BigInt(select.selectedIndex);
   const decoder = new TextDecoder();
   const read = (start, end) => decoder.decode(bytes.subarray(start, end));
@@ -149,7 +149,7 @@
       case 0n: return view("준비", "idle");
       case 1n: return view("수정됨", "idle");
       case 2n: return execute();
-      case 3n: return view("입력 한도 초과", "fail", {message: "소스 코드는 ASCII 16 KiB까지 실행할 수 있습니다."});
+      case 3n: return view("입력 한도 초과", "fail", {message: "소스 코드는 UTF-8 기준 16 KiB까지 실행할 수 있습니다."});
       case 4n: return view("중지됨", "idle");
     }
   }

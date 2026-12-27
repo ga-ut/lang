@@ -18,7 +18,7 @@ fn merge(total, result) {
 fn main() {
   memory total 8;
   store64(0, total);
-  let jobs = ranges.limit(process.cpu_count(text.active_key()), 4);
+  let jobs = ranges.limit(process.cpu_count(text.active_key), 4);
   let status = ranges.run(total, 1000003, jobs, 8);
   if status { host.exit(status); }
   # Sum of 0 through 1000002 inclusive.

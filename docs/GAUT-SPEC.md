@@ -1,4 +1,4 @@
-# Gaut specification - draft 0.5
+# Gaut specification - draft 0.6
 
 Gaut is the one semantic layer shared by the compiler, future kernel, and
 later frontends. It is deliberately small, unsafe, and direct.
@@ -58,9 +58,9 @@ its use site.
 
 ## 4. Lexical format
 
-Source is ASCII. Other input bytes are rejected. Space, tab, LF, and CR are
+Source outside quoted bytes is ASCII, including comments. Space, tab, LF, and CR are
 equivalent whitespace and separate tokens. A `#` begins a comment through LF
-or end of file.
+or end of file outside a quoted literal.
 
 - A decimal literal is one or more digits from `0` through `9`.
 - A hexadecimal literal starts with lowercase `0x` and contains one or more
@@ -73,7 +73,13 @@ Whitespace is ignored outside tokens; indentation and line breaks have no
 meaning. Decimal and hexadecimal literals produce the same `word`; the notation
 does not select a type. A value above the maximum 64-bit unsigned word or any
 malformed literal is rejected rather than truncated. Uppercase `0X` and `A-F`
-are not alternative spellings. There are no strings or escapes.
+are not alternative spellings.
+
+A double quote opens a byte literal only in a constant initializer. Its
+contents must be valid UTF-8. Unescaped ASCII control bytes (0–31 and 127),
+embedded zero, invalid encodings and unterminated literals are errors.
+The five escapes are `\n`, `\r`, `\t`, `\"` and `\\` for LF, CR,
+tab, double quote and backslash respectively. Spaces and `#` are data.
 
 ## 5. The only runtime type
 
@@ -93,7 +99,7 @@ second value type to select.
 - Allocation and conversion never happen implicitly.
 
 The compiler still distinguishes name categories at compile time. A value
-name, fixed-memory name, function name, primitive name, and effect name
+name, constant name, fixed-memory name, function name, primitive name, and effect name
 cannot be redeclared or used in a position that requires another category.
 This is name and arity validation, not a source-visible type system.
 
@@ -102,10 +108,12 @@ compiler or kernel failure that it prevents.
 
 ## 6. Canonical grammar and small-parser boundary
 
-The grammar below is the entire maintained source surface for draft 0.5.
+The grammar below is the entire maintained source surface for draft 0.6.
 
 ```text
-program    := function+
+unit       := constant+ function* | function+
+constant   := "const" name "=" (literal | quoted-bytes) ";"
+extent     := literal | name
 function   := "fn" name "(" parameters? ")" function-body
 parameters := name ("," name)*
 function-body := "{" statement* "return" expression ";" "}"
@@ -113,7 +121,7 @@ block      := "{" statement* "}"
 
 statement  := "let" name "=" expression ";"
             | name "=" expression ";"
-            | "memory" name literal ";"
+            | "memory" name extent ";"
             | "drop" expression ";"
             | call ";"
             | "if" expression block ("else" block)?
@@ -126,11 +134,11 @@ call       := name "(" arguments? ")"
 arguments  := expression ("," expression)*
 ```
 
-The lexer has ten token kinds: name, unsigned literal, left/right parenthesis,
-left/right brace, comma, equals, semicolon, and end-of-file. Keywords are
-ordinary names interpreted by statement position. Expression parsing needs one
-token of lookahead and three cases: literal, name, or call. There is no Pratt
-parser, precedence table, newline state, or backtracking.
+The lexer recognizes a name, unsigned literal, opening quote, left/right
+parenthesis, left/right brace, comma, equals, semicolon and end-of-file.
+The declaration reader consumes quoted bytes. Keywords are ordinary names
+interpreted by position. Expression parsing still uses one token of
+lookahead for literal, name or call.
 
 `let` introduces one initialized local. Plain assignment changes an existing
 local. Parameters and locals share one namespace; shadowing, redeclaration, and
@@ -139,7 +147,7 @@ assignment before declaration are errors.
 Every function ends with exactly one `return` and returns one word. `return`
 is not a general statement and therefore cannot occur inside `if`, `while`, or
 another nested block. Early return, void functions, and recursion are outside
-draft 0.5. Calls may name functions declared later in the same build request.
+draft 0.6. Calls may name functions declared later in the same build request.
 Every call must resolve after all source units are parsed and must match
 parameter count. A direct or indirect call cycle is rejected.
 
@@ -152,7 +160,7 @@ a bare statement.
 ### 6.1 Named source units
 
 A build request contains one or more externally named source units. Each unit
-uses the grammar above and contains one or more function declarations. Source
+uses the grammar above and must contain at least one declaration. Source
 does not contain `module` or `import` declarations.
 
 - A module name is one or more ordinary name segments separated by dots.
@@ -173,10 +181,56 @@ compiler takes explicit module names and paths from the
 [project file](HOST-TOOLS.md#project-files) and supplies the selected units
 in the same build-request format.
 
+### 6.2 Module constants
+
+```gaut
+const stdout = 1;
+const greeting = "안녕, Gaut!\n";
+
+fn main() {
+  drop host.write(stdout, greeting, greeting.size);
+  return 0;
+}
+```
+
+Declare constants before the first function. An initializer is a single
+unsigned literal or quoted byte sequence. No expression is evaluated and
+no initializer runs at startup. The declaration name is one segment.
+It must be distinct from canonical names and from every other constant,
+function, parameter, local or fixed block in the same module. Assignment
+to a constant and calling it as a function are errors. A module may consist
+entirely of constants. Declaration order between modules has no effect on
+name resolution. An unqualified reference selects the current module.
+A qualified reference such as `ui.labels.greeting` selects module
+`ui.labels`. Ambiguous uses of a qualified name and a byte length are errors.
+
+- An unsigned constant has exactly the meaning of its literal. It can also
+  supply a positive fixed-memory extent.
+- A quoted constant is a word containing the byte address of static,
+  read-only storage. Its bytes remain live for the lifetime of the image.
+  Each declaration contributes its decoded UTF-8 bytes followed by one zero.
+  The suffix `.size` gives the byte count excluding that zero. For the
+  example above, the count is 14. An empty literal occupies one byte and
+  has size zero. The size can be used wherever a numeric constant is legal
+  in a function. Numeric constants have no size suffix.
+- The compiler rejects writes through known static addresses, including
+  stores and input buffers, and checks known spans including the terminator.
+  The ordinary limits on static analysis apply to aliases, conditional calls
+  and computed addresses. Maintaining valid addresses, alignment and read-only
+  access remains the programmer's responsibility. Only byte alignment is
+  guaranteed. Copy bytes into explicit `memory` for mutable storage.
+
+The current compiler packs at most 65536 bytes per build including terminators
+in declaration order. AArch64 uses a PC-relative address in the image.
+There is no per-call allocation. The ordinary image and source limits apply.
+The project reader handles these modules in the same way as functions.
+The [primitive inventory](PRIMITIVES.gaut) and [effect inventory](EFFECTS.gaut)
+use these declarations and ordinary calls to emit their rows.
+
 ## 7. Canonical value primitives
 
 Each name below has one arity, one meaning, and one primitive ID.
-`PRIMITIVES.tsv` is the machine-readable authoritative inventory. Compiler
+`PRIMITIVES.gaut` is the machine-readable authoritative inventory. Compiler
 dispatch, lowering coverage, and conformance coverage must be checked against
 that file; a backend must not maintain a second handwritten inventory.
 
@@ -204,7 +258,7 @@ human author must simulate.
 
 ## 8. Canonical memory primitives
 
-`memory name literal;` declares one fixed byte region. Its size is a positive
+`memory name extent;` declares one fixed byte region. Its size is a positive
 compile-time constant. The compiler aligns the region's base to eight
 bytes and decides its physical placement; no allocator is called at runtime.
 
@@ -599,7 +653,7 @@ profile `3` request receives no implicit `platform`, `cell`, or `verification`
 module. Version 2 exchange builds explicitly supply `exchange` through their
 build request. All of these names follow ordinary module resolution.
 
-The complete effect IDs and arities are in `EFFECTS.tsv`. These are ordered,
+The complete effect IDs and arities are in `EFFECTS.gaut`. These are ordered,
 observable effects, not value primitives. The current freestanding adapter
 accepts a bounded serial request stream and one generated-image transfer at a
 time; it is not a file system.
@@ -610,7 +664,8 @@ enters an image at EL0, and restores the EL1 caller on return or access fault.
 An access fault returns the all-ones word. Table layout and cell policy belong
 to the supplied Gaut platform module. Profile-3 output uses the same
 `host.write` spelling through a checked exception adapter; the buffer must be
-inside the current cell data arena. The service adapter also returns the
+entirely inside the current cell data arena or its immutable byte payload.
+The service adapter also returns the
 all-ones word when an entry exceeds its board-clock budget or invokes
 `host.exit`. [Service deployment](OS.md#settings-service-availability-contract)
 
@@ -719,7 +774,8 @@ Mach-O selected by the external build profile. The resident compiler accepts con
 children with non-overlapping compiler and child arenas and can hand control to
 one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
-source units without adding module or import syntax.
+source units without adding module or import syntax. Draft 0.6 adds module
+constants and byte lengths while retaining the same runtime word and effects.
 
 ### AArch64 host programs
 
@@ -728,8 +784,9 @@ The host adapter uses the existing word grammar. Profiles `1` and `4` bind
 `host.startup()` and `host.trap(number, arguments)`. An externally supplied module named
 `host` takes precedence for these two names in every unit order. The first
 three startup words hold argc, argv and envp. On macOS the fourth points to
-15360 read-only application bytes in the Mach-O header page. The packager
-can fill those bytes before ad-hoc signing. The trap takes a buffer of six
+offset 1024 of the Mach-O header page. The compiler uses this stable address
+to find its executable section for cache identity. String constants live
+in the executable section after the entry stub. The trap takes a buffer of six
 argument words, writes the secondary result to its second word, and returns
 the primary word or negated Darwin errno. On Linux the fourth startup word
 is zero, and the trap returns the kernel's signed result. The static Linux

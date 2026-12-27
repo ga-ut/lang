@@ -407,7 +407,11 @@ fn resolve_calls(state) {
 # Bit i permits the parameter address to have low three bits i. Adding
 # a displacement rotates these eight possibilities back to the caller.
 fn allowed_bases(mask, displacement) {
-  return bitand(shr(bitor(mask, shl(mask, 8)), bitand(displacement, 7)), 255);
+  # The low eight bits describe possible alignments. Bit 8 requires
+  # writable storage and follows arguments independently of the offset.
+  let bits = bitand(mask, 255);
+  let rotated = shr(bitor(bits, shl(bits, 8)), bitand(displacement, 7));
+  return bitor(bitand(mask, 256), bitand(rotated, 255));
 }
 
 fn requirement(head, origin) {
@@ -427,7 +431,8 @@ fn require_span(state, head, origin, start, size, mask) {
   if item {
     let prior = load64(add(item, 16));
     let bytes = load64(add(item, 24));
-    mask = bitand(mask, load32(add(item, 12)));
+    let previous_mask = load32(add(item, 12));
+    mask = bitor(bitand(mask, previous_mask), bitand(bitor(mask, previous_mask), 256));
     # Offsets wrap as words. Only compare distances that could fit in a
     # fixed block, so e.g. -8 and 0 describe neighbouring words.
     let distance = sub(start, prior);
@@ -457,7 +462,13 @@ fn require_span(state, head, origin, start, size, mask) {
 # Apply a concrete width to a block, or pass it back to a caller.
 fn check_span(state, current, name, origin, start, size, mask) {
   if eq(origin, compiler.expired()) { drop compiler.fail_access(state, name, 2); }
+  if bitand(mask, 256) {
+    if eq(compiler.block_owner(state, origin), compiler.static_only()) {
+      drop compiler.fail_readonly(state, name);
+    }
+  }
   if lt(origin, 0x100000) {
+    if compiler.static_bytes(origin) { origin = sub(origin, 917504); mask = 255; }
     if eq(span.contains(origin, start, size), 0) { drop compiler.fail_access(state, name, 0); }
     if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
   } else {
@@ -487,6 +498,7 @@ fn require_pair(state, current, base, start, count, delta, extra) {
   if lt(base, 0x100000) {
     # The buffer is already known. Express its remaining capacity as a
     # restriction on the count alone, relative to the largest block.
+    if compiler.static_bytes(base) { base = sub(base, 917504); }
     extra = required_bytes(extra, required_bytes(sub(917504, base), start));
     base = 0;
     start = 0;
@@ -668,6 +680,7 @@ fn check_call(state, functions, current, event, unit, args) {
 fn check_use(state, functions, current, event, unit, args) {
   let kind = load32(add(event, 24));
   let transfer = bitand(load32(add(event, 28)), 1);
+  let writing = bitand(load32(add(event, 28)), 16);
   if bitand(load32(add(event, 28)), 8) { current = 0; }
   let next = load64(event);
   let name = add(load64(add(unit, 16)), load32(add(event, 12)));
@@ -680,6 +693,7 @@ fn check_use(state, functions, current, event, unit, args) {
       if eq(kind, 4) { bases = 17; }
       if eq(kind, 8) { bases = 1; }
     }
+    if writing { bases = bitor(bases, 256); }
     if compiler.address_origin(state, origin) {
       drop check_span(state, current, name, origin, offset, kind, allowed_bases(bases, offset));
     }
@@ -687,6 +701,11 @@ fn check_use(state, functions, current, event, unit, args) {
     if transfer {
       let base = compiler.resolve_value(state, event, 24);
       let count = compiler.resolve_value(state, next, 24);
+      if writing {
+        if compiler.address_origin(state, base) {
+          drop check_span(state, current, name, base, load64(add(event, 32)), 0, 511);
+        }
+      }
       drop check_transfer(state, current, name, base, load64(add(event, 32)),
                           count, load64(add(next, 32)), 0);
       next = load64(next);

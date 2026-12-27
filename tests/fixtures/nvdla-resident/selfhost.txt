@@ -1,6 +1,8 @@
 gaut-os: ready
 gaut-os: stored compiler
 gaut-os: ready
+gaut-os: stored constants
+gaut-os: ready
 gaut-os: stored emitter
 gaut-os: ready
 gaut-os: stored incremental

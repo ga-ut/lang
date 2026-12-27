@@ -6,8 +6,8 @@ This repository builds the dependency-free AArch64 Gaut language and Gaut OS.
 The authoritative documents are:
 
 - `docs/GAUT-SPEC.md`: readable maintained language
-- `docs/PRIMITIVES.tsv`: single canonical primitive inventory
-- `docs/EFFECTS.tsv`: single canonical platform-effect inventory
+- `docs/PRIMITIVES.gaut`: single canonical primitive inventory
+- `docs/EFFECTS.gaut`: single canonical platform-effect inventory
 - `docs/OS.md`: first OS acceptance contract
 - `docs/ROADMAP.md`: current boundary and next gates
 
@@ -38,7 +38,7 @@ bootstrap layers live in Git history, not in the current tree.
 - Human readability is mandatory for maintained source: use names and visible
   expression structure; do not expose numbered slots, registers, instruction
   words, or evaluation-stack bookkeeping.
-- Update `docs/GAUT-SPEC.md` and `docs/PRIMITIVES.tsv` before implementing a new
+- Update `docs/GAUT-SPEC.md` and `docs/PRIMITIVES.gaut` before implementing a new
   primitive.
 
 ## Verification

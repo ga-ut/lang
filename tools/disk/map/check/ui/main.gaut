@@ -1,12 +1,12 @@
 # Use real NSScrollView geometry and NSButton actions on an offscreen
 # window. Synthetic read-only results avoid touching the user's files.
-fn hidden(view) { return api.check(view, api.selector(text.is_hidden())); }
+fn hidden(view) { return api.check(view, api.selector(text.is_hidden)); }
 
 fn press(controls, button, expected) {
   let ok = 0;
   if button {
     if eq(hidden(button), 0) {
-      drop appkit.set(button, text.click(), 0);
+      drop appkit.set(button, text.click, 0);
       ok = eq(ui.read_action(controls), expected);
     }
   }
@@ -23,7 +23,7 @@ fn contents(job, count, bytes) {
   store64(mul(count, bytes), add(data, 24));
   let i = 0;
   while lt(i, count) {
-    let name = appkit.get(report.number(i, 0), text.to_utf8());
+    let name = appkit.get(report.number(i, 0), text.to_utf8);
     drop rank.offer(list, name, 2, bytes, bytes);
     i = add(i, 1);
   }
@@ -32,7 +32,7 @@ fn contents(job, count, bytes) {
 
 fn move_to(controls, job, y, first, end) {
   let doc = load64(add(controls, 232));
-  drop api.set_point(doc, api.selector(text.scroll_point()), 0, appkit.points(y));
+  drop api.set_point(doc, api.selector(text.scroll_point), 0, appkit.points(y));
   drop view.scroll(controls, job);
   let ok = bitand(eq(load64(add(controls, 264)), first), eq(load64(add(controls, 272)), end));
   let i = first;
@@ -41,7 +41,7 @@ fn move_to(controls, job, y, first, end) {
     ok = bitand(ok, eq(hidden(load64(cell)), 0));
     if lt(i, rank.max_rows()) {
       let button = load64(add(cell, 48));
-      ok = bitand(ok, eq(appkit.get(button, text.tag()), add(100, i)));
+      ok = bitand(ok, eq(appkit.get(button, text.tag), add(100, i)));
     } else { ok = bitand(ok, hidden(load64(add(cell, 48)))); }
     i = add(i, 1);
   }
@@ -51,9 +51,9 @@ fn move_to(controls, job, y, first, end) {
 fn verify(win, job) {
   memory controls 16384;
   drop ui.bind(controls);
-  let path = text.title();
+  let path = text.title;
   drop view.render(win, controls, 0, path, 0);
-  let surface = appkit.get(win, text.content());
+  let surface = appkit.get(win, text.content);
   drop contents(job, 201, 100);
   drop view.render(win, controls, job, path, 0);
   let first = view.row_cell(controls, 0);
@@ -78,15 +78,15 @@ fn verify(win, job) {
   drop view.scroll(controls, job);
   if load64(add(controls, 264)) { host.exit(12); }
   if bitor(hidden(panel), hidden(saved)) { host.exit(13); }
-  if eq(eq(surface, appkit.get(win, text.content())), 0) { host.exit(14); }
+  if eq(eq(surface, appkit.get(win, text.content)), 0) { host.exit(14); }
   if eq(eq(panel, load64(tile)), 0) { host.exit(15); }
   return 0;
 }
 
 fn main() {
   let pool = appkit.begin_pool();
-  let app = appkit.get(api.class_named(text.app_class()), text.shared());
-  drop appkit.send(app, text.finish());
+  let app = appkit.get(api.class_named(text.app_class), text.shared);
+  drop appkit.send(app, text.finish);
   let win = ui.window();
   let job = platform.source_memory(worker.capacity());
   if bitor(eq(win, 0), sys.error(job)) { host.exit(2); }

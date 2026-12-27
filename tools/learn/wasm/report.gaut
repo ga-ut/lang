@@ -1,7 +1,7 @@
 # Page zero holds the worker mailbox, UTF-8 messages and compiler log.
 # A failure unwinds to the worker before a message reuses page 20.
-fn fail(code, offset) {
-  store64(code, 4120);
+fn fail(hint, offset) {
+  store64(hint, 4120);
   store64(offset, 4128);
   host.exit(2);
   return 0;
@@ -23,20 +23,25 @@ fn copy(out, start, end) {
 
 fn log(fd, address, size) {
   let used = load64(4144);
-  if bitor(eq(eq(fd, 2), 0), lt(sub(49152, used), size)) { drop fail(5, 0); }
-  if eq(span.contains(6291456, address, size), 0) { drop fail(5, 0); }
+  if bitor(eq(eq(fd, 2), 0), lt(sub(49152, used), size)) { drop fail(messages.log_error, 0); }
+  if eq(span.contains(6291456, address, size), 0) { drop fail(messages.log_error, 0); }
   drop copy(add(16384, used), address, add(address, size));
   store64(add(used, size), 4144);
   return size;
 }
 
+# Textarea columns use UTF-16. Count each UTF-8 lead byte once, or twice
+# for a supplementary character, and skip its continuation bytes.
 fn locate(offset) {
   let line = 1;
   let column = 1;
   let i = 0;
   while bitand(lt(i, offset), lt(i, load64(4136))) {
-    if eq(load8(add(1179648, i)), 10) { line = add(line, 1); column = 1; }
-    else { column = add(column, 1); }
+    let ch = load8(add(1179648, i));
+    if eq(ch, 10) { line = add(line, 1); column = 1; }
+    else {
+      if eq(eq(bitand(ch, 192), 128), 0) { column = add(column, add(1, lt(239, ch))); }
+    }
     i = add(i, 1);
   }
   store64(line, 4152);
@@ -58,20 +63,16 @@ fn number(at, end) {
   return n;
 }
 
-# messages.tsv has a two-digit key, a hint and an optional native prefix.
-fn hint(code) {
-  let row = 8192;
-  while bitand(lt(row, 16384), eq(eq(number(row, add(row, 2)), code), 0)) {
-    row = add(until(row, 16384, 10), 1);
-  }
-  if eq(lt(row, 16384), 0) { row = 8192; }
-  return add(row, 3);
+fn append(out, hint) {
+  return copy(out, hint, until(hint, 16384, 0));
 }
 
-fn append(out, code) {
-  let start = hint(code);
-  let end = until(start, 16384, 10);
-  return copy(out, start, until(start, end, 9));
+fn matches(reason, end, prefix, size) {
+  let match = 0;
+  if eq(lt(sub(end, reason), size), 0) {
+    match = symbols.span_equal(reason, size, prefix, size);
+  }
+  return match;
 }
 
 fn arity(out, name, end) {
@@ -79,32 +80,23 @@ fn arity(out, name, end) {
   let expected = add(after, 11);  # " (expected "
   let comma = until(expected, end, 44);
   let actual = add(comma, 6);      # ", got "
-  out = append(copy(out, name, after), 16);
+  out = append(copy(out, name, after), messages.arity);
   store8(32, out);
-  out = append(copy(add(out, 1), expected, comma), 17);
+  out = append(copy(add(out, 1), expected, comma), messages.expected);
   store8(32, out);
-  return append(copy(add(out, 1), actual, until(actual, end, 41)), 18);
+  return append(copy(add(out, 1), actual, until(actual, end, 41)), messages.actual);
 }
 
-fn explain(out, reason, end) {
-  let code = 10;
-  let key = 11;
-  let name = 0;
-  while lt(key, 17) {
-    let start = hint(key);
-    let stop = until(start, 16384, 10);
-    let prefix = add(until(start, stop, 9), 1);
-    let size = sub(stop, prefix);
-    if eq(lt(sub(end, reason), size), 0) {
-      if symbols.span_equal(reason, size, prefix, size) {
-        code = key;
-        name = add(add(reason, size), 1);
-      }
-    }
-    key = add(key, 1);
-  }
-  if eq(code, 16) { out = arity(out, name, end); }
-  else { out = append(out, code); }
+fn explain(out, reason, end, hint) {
+  if matches(reason, end, messages.unknown_prefix, messages.unknown_prefix.size) { hint = messages.unknown; }
+  if matches(reason, end, messages.bounds_prefix, messages.bounds_prefix.size) { hint = messages.bounds; }
+  if matches(reason, end, messages.alignment_prefix, messages.alignment_prefix.size) { hint = messages.alignment; }
+  if matches(reason, end, messages.expired_prefix, messages.expired_prefix.size) { hint = messages.expired; }
+  if matches(reason, end, messages.workspace_prefix, messages.workspace_prefix.size) { hint = messages.workspace; }
+  if matches(reason, end, messages.read_only_prefix, messages.read_only_prefix.size) { hint = messages.read_only; }
+  if matches(reason, end, messages.arity_prefix, messages.arity_prefix.size) {
+    out = arity(out, add(reason, add(messages.arity_prefix.size, 1)), end);
+  } else { out = append(out, hint); }
   if lt(reason, end) {
     store8(32, out);
     store8(40, add(out, 1));
@@ -116,30 +108,39 @@ fn explain(out, reason, end) {
 }
 
 fn diagnostic(out) {
+  let hint = messages.syntax;
   let reason = 16384;
   let end = until(reason, add(reason, load64(4144)), 10);
   # A deferred compiler error starts with main.gaut:line:column: module app:
-  if eq(load8(reason), 109) {
-    let line = add(reason, 10);
+  if matches(reason, end, browser.filename, browser.filename.size) {
+    let line = add(reason, add(browser.filename.size, 1));
     let column = add(until(line, end, 58), 1);
     let stop = until(column, end, 58);
-    store64(number(line, sub(column, 1)), 4152);
-    store64(number(column, stop), 4160);
+    let row = number(line, sub(column, 1));
+    let source = 1179648;
+    while lt(1, row) {
+      source = add(until(source, add(1179648, load64(4136)), 10), 1);
+      row = sub(row, 1);
+    }
+    drop locate(add(sub(source, 1179648), sub(number(column, stop), 1)));
     reason = add(until(add(stop, 1), end, 58), 2);
   } else {
     let cursor = compiler.state_get(1048576, 0);
     if compiler.state_get(1048576, 32) { cursor = compiler.state_get(1048576, 40); }
+    if lt(sub(cursor, 1179648), load64(4136)) {
+      if lt(127, load8(cursor)) { hint = messages.ascii; }
+    }
     drop locate(sub(cursor, 1179648));
   }
-  return explain(out, reason, end);
+  return explain(out, reason, end, hint);
 }
 
 fn message() {
-  let code = load64(4120);
+  let hint = load64(4120);
   let out = 1310720;
-  if code {
+  if hint {
     drop locate(load64(4128));
-    out = append(out, code);
+    out = append(out, hint);
   } else { out = diagnostic(out); }
   return sub(out, 1310720);
 }

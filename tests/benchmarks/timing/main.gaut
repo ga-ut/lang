@@ -10,13 +10,13 @@ fn sample(binary, input_path, expected) {
   let child = process.spawn(args, input, capture);
   let result = sub(0, 4);
   while eq(result, sub(0, 4)) { result = os.wait(child, status, 0, usage); }
-  if eq(eq(result, child), 0) { drop io.fatal(text.process_error(), binary); }
-  if load32(status) { drop io.fatal(text.process_error(), binary); }
+  if eq(eq(result, child), 0) { drop io.fatal(text.process_error, binary); }
+  if load32(status) { drop io.fatal(text.process_error, binary); }
   drop io.seek(capture, 0);
   let size = io.read(capture, output, 9);
   drop io.close(capture);
   drop io.close(input);
-  if eq(bitand(eq(size, 8), io.same(output, expected, 8)), 0) { drop io.fatal(text.file_error(), binary); }
+  if eq(bitand(eq(size, 8), io.same(output, expected, 8)), 0) { drop io.fatal(text.file_error, binary); }
   # The first two timeval fields of rusage are user time and system time.
   let seconds = add(load64(usage), load64(add(usage, 16)));
   let micros = add(load32(add(usage, 8)), load32(add(usage, 24)));
@@ -40,12 +40,12 @@ fn measure(trial, build, binary, input, expected) {
 
 fn main() {
   let argc = load64(host.startup());
-  if bitor(lt(argc, 5), lt(8, argc)) { drop io.fatal(text.args_error(), text.empty()); }
+  if bitor(lt(argc, 5), lt(8, argc)) { drop io.fatal(text.args_error, text.empty); }
   let count = sub(argc, 3);
   memory expected 9;
   let input = io.arg(add(count, 1));
   let answer = io.arg(add(count, 2));
-  if eq(eq(io.file(answer, expected, 9), 8), 0) { drop io.fatal(text.file_error(), answer); }
+  if eq(eq(io.file(answer, expected, 9), 8), 0) { drop io.fatal(text.file_error, answer); }
   let build = 0;
   while lt(build, count) {
     drop sample(io.arg(add(build, 1)), input, expected);

@@ -1,13 +1,13 @@
 fn image() {
-  let file = io.env(text.image_env());
-  if eq(load8(file), 0) { file = text.image(); }
+  let file = io.env(text.image_env);
+  if eq(load8(file), 0) { file = text.image; }
   return file;
 }
 
 fn flash_file(file) {
   let i = 0;
   while load8(add(file, i)) {
-    if eq(load8(add(file, i)), 44) { drop io.fatal(text.flash_error(), file); }
+    if eq(load8(add(file, i)), 44) { drop io.fatal(text.flash_error, file); }
     i = add(i, 1);
   }
   let fd = io.open(file, 0xa02);
@@ -16,7 +16,7 @@ fn flash_file(file) {
     drop io.checked(os.truncate(fd, 67108864), file);
     drop io.close(fd);
   }
-  if eq(eq(io.file_size(file), 67108864), 0) { drop io.fatal(text.flash_error(), file); }
+  if eq(eq(io.file_size(file), 67108864), 0) { drop io.fatal(text.flash_error, file); }
   return 0;
 }
 
@@ -28,37 +28,37 @@ fn launch(kernel, flash, input, output, uart, devices) {
   memory binding 64;
   memory device_args 384;
   let index = 3;
-  drop process.put(args, 0, text.qemu());
-  drop process.put(args, 1, text.machine());
-  drop process.put(args, 2, text.virt());
+  drop process.put(args, 0, text.qemu);
+  drop process.put(args, 1, text.machine);
+  drop process.put(args, 2, text.virt);
   if load8(flash) {
     drop flash_file(flash);
-    drop io.join(drive, 1200, text.flash_file(), flash);
-    drop process.put(args, 2, text.flash_machine());
-    drop process.put(args, 3, text.flash_drive());
+    drop io.join(drive, 1200, text.flash_file, flash);
+    drop process.put(args, 2, text.flash_machine);
+    drop process.put(args, 3, text.flash_drive);
     drop process.put(args, 4, drive);
-    index = packaging.lines(args, 5, text.flash_binding(), binding, 64);
+    index = packaging.lines(args, 5, text.flash_binding, binding, 64);
   }
   index = packaging.lines(args, index, devices, device_args, 384);
-  index = packaging.lines(args, index, text.board_args(), board, 128);
+  index = packaging.lines(args, index, text.board_args, board, 128);
   drop process.put(args, index, kernel);
-  drop process.put(args, add(index, 1), text.serial());
+  drop process.put(args, add(index, 1), text.serial);
   if uart {
-    index = packaging.lines(args, add(index, 2), text.debug_args(), debug, 64);
+    index = packaging.lines(args, add(index, 2), text.debug_args, debug, 64);
     drop process.put(args, index, uart);
-  } else { drop process.put(args, add(index, 2), text.stdio()); }
+  } else { drop process.put(args, add(index, 2), text.stdio); }
   return process.spawn(args, input, output);
 }
 
 fn start(kernel, flash, input, output, uart, service) {
-  let devices = text.empty();
-  if service { devices = text.service_binding(); }
+  let devices = text.empty;
+  if service { devices = text.service_binding; }
   return launch(kernel, flash, input, output, uart, devices);
 }
 
 fn boot(kernel, flash, input, output, service) {
   let status = process.wait(start(kernel, flash, input, output, 0, service));
-  if status { drop io.fatal(text.process_error(), kernel); }
+  if status { drop io.fatal(text.process_error, kernel); }
   return 0;
 }
 
@@ -66,29 +66,22 @@ fn checked_boot(kernel, flash, input, output) {
   return process.bounded_wait(start(kernel, flash, input, output, 0, 0));
 }
 
-fn shutdown(fd) {
-  memory ending 16;
-  store64(0, ending);
-  store64(0, add(ending, 8));
-  return io.write(fd, ending, 16);
-}
-
 fn artifact(kernel, input, frame, serial) {
   memory header 112;
   memory label 16;
   let output = process.spool();
-  drop shutdown(input);
+  drop requests.shutdown(input);
   drop io.seek(input, 0);
-  drop checked_boot(kernel, text.empty(), input, output);
+  drop checked_boot(kernel, text.empty, input, output);
   drop io.seek(output, 0);
   drop io.seek(input, 0);
-  let marker = io.length(text.ready());
+  let marker = text.ready.size;
   let result = 0;
   let offset = 0;
   let header_size = io.read(input, header, 24);
   let staged = bitand(eq(header_size, 24), eq(load64(add(header, 16)), 2));
   if staged {
-    let ok = bitand(eq(io.read(output, serial, marker), marker), io.same(serial, text.ready(), marker));
+    let ok = bitand(eq(io.read(output, serial, marker), marker), io.same(serial, text.ready, marker));
     store64(0x3a736f2d74756167, label); store64(0x206465726f747320, add(label, 8));
     while bitand(ok, eq(load64(add(header, 16)), 2)) {
       let next = add(offset, add(16, load64(add(header, 8))));
@@ -102,7 +95,7 @@ fn artifact(kernel, input, frame, serial) {
         ok = bitand(ok, io.same(serial, label, 16));
         ok = bitand(ok, io.same(add(serial, 16), add(header, 48), length));
         ok = bitand(ok, eq(load8(add(add(serial, 16), length)), 10));
-        ok = bitand(ok, io.same(add(add(serial, 17), length), text.ready(), marker));
+        ok = bitand(ok, io.same(add(add(serial, 17), length), text.ready, marker));
         offset = io.seek(input, next);
         ok = bitand(ok, eq(io.read(input, header, 24), 24));
       }
@@ -116,7 +109,7 @@ fn artifact(kernel, input, frame, serial) {
     if bitand(ok, bitand(lt(0, size), eq(bitor(lt(262144, size), bitand(size, 4095)), 0))) {
       if eq(io.read(output, add(serial, marker), size), size) {
         let tail = io.read(output, frame, add(marker, 1));
-        if bitand(eq(tail, marker), io.same(frame, text.ready(), marker)) { result = size; }
+        if bitand(eq(tail, marker), io.same(frame, text.ready, marker)) { result = size; }
       }
     }
   } else {
@@ -125,8 +118,8 @@ fn artifact(kernel, input, frame, serial) {
       result = sub(bytes, mul(marker, 2));
       if bitor(lt(262144, result), bitand(result, 4095)) { result = 0; }
       if result {
-        if eq(bitand(io.same(serial, text.ready(), marker),
-            io.same(add(add(serial, marker), result), text.ready(), marker)), 0) { result = 0; }
+        if eq(bitand(io.same(serial, text.ready, marker),
+            io.same(add(add(serial, marker), result), text.ready, marker)), 0) { result = 0; }
       }
     }
   }
@@ -142,7 +135,7 @@ fn artifact(kernel, input, frame, serial) {
 fn save(target, data, size, executable) {
   memory staged 1024;
   memory digits 32;
-  drop io.join(staged, 1024, target, text.temp_suffix());
+  drop io.join(staged, 1024, target, text.temp_suffix);
   drop io.join(staged, 1024, staged, io.decimal(digits, os.pid()));
   if eq(executable, 1) { size = signature.seal(data, size); }
   let fd = io.checked(io.open(staged, 0xa02), staged);
@@ -152,23 +145,23 @@ fn save(target, data, size, executable) {
   let status = os.rename(staged, target);
   if status {
     drop os.remove(staged, 0);
-    drop io.fatal(text.file_error(), target);
+    drop io.fatal(text.file_error, target);
   }
   return 0;
 }
 
 fn build(kernel, profile, source, output, frame, serial) {
-  if eq(bitor(io.equal(profile, text.macos()),
-      bitor(io.equal(profile, text.linux()), io.equal(profile, text.os()))), 0) {
-    drop io.fatal(text.unknown_mode(), profile);
+  if eq(bitor(io.equal(profile, text.macos),
+      bitor(io.equal(profile, text.linux), io.equal(profile, text.os))), 0) {
+    drop io.fatal(text.unknown_mode, profile);
   }
   let input = process.spool();
   drop requests.encode(frame, profile, source, input);
   let bytes = artifact(kernel, input, frame, serial);
   drop io.close(input);
-  if eq(bytes, 0) { drop io.fatal(text.artifact_error(), source); }
-  let executable = io.equal(profile, text.macos());
-  if io.equal(profile, text.linux()) { executable = 2; }
-  drop save(output, add(serial, io.length(text.ready())), bytes, executable);
+  if eq(bytes, 0) { drop io.fatal(text.artifact_error, source); }
+  let executable = io.equal(profile, text.macos);
+  if io.equal(profile, text.linux) { executable = 2; }
+  drop save(output, add(serial, text.ready.size), bytes, executable);
   return bytes;
 }

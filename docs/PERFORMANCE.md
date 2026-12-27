@@ -1325,7 +1325,8 @@ varied with host timing. [Regression case](../tests/cases/loop-registers.case) Â
 compiler. The host sends each emitted ELF file over serial to a standalone
 Gaut program. It reports the padded length, the position of the last nonzero
 byte, the instruction count after the 120-byte ELF headers, and the two
-evaluation-stack counts. The Gaut test driver compares the rows against `EXPECTED.tsv`.
+evaluation-stack counts. The Gaut test driver compares each report with the
+[baseline compiled into the driver](../tests/fixtures/codegen-baseline/EXPECTED.gaut).
 The direct-expression test uses the same Gaut program to check that pushes
 are below 43 and pops are below 46. [Gaut measurement source](../tests/support/codegen_metrics.gaut)
 
@@ -1374,7 +1375,7 @@ evaluation stack. The six-register emitter above supersedes this layout.
 
 These values are characterization results, not performance targets. A backend
 optimization should normally reduce one or more values. Any intentional change
-updates `tests/fixtures/codegen-baseline/EXPECTED.tsv` only after the generated
+updates `tests/fixtures/codegen-baseline/EXPECTED.gaut` only after the generated
 programs run correctly and the compiler passes fixed-point verification. Local
 slot lifetime reuse and loop-local register allocation are now implemented.
 Measured call-site inlining remains a candidate.

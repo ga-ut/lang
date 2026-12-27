@@ -128,6 +128,7 @@ fn new_local_name(state, function_address, function_length) {
   let address = compiler.state_get(state, 40);
   let length = compiler.state_get(state, 48);
 
+  if eq(eq(constants.resolve(state), 1), 0) { drop compiler.fail(state); }
   if symbols.canonical_find(state, address, length) {
     drop compiler.fail(state);
   }
@@ -144,6 +145,20 @@ fn new_local_name(state, function_address, function_length) {
   return address;
 }
 
+fn writes(frame) {
+  let id = bitand(load64(add(frame, 16)), 255);
+  return bitor(lt(sub(id, 35), 3), eq(id, 64));
+}
+
+fn check_destination(state, frame, origin) {
+  if writes(frame) {
+    if eq(compiler.block_owner(state, origin), compiler.static_only()) {
+      drop compiler.fail_readonly(state, load64(frame));
+    }
+  }
+  return 0;
+}
+
 # A fact holds a symbolic origin and a full-word displacement.
 fn record_access(state, frame, length, slot, kind, transfer, offset) {
   let unit = request.entry(load64(add(state, 240)), load64(add(state, 176)));
@@ -152,6 +167,7 @@ fn record_access(state, frame, length, slot, kind, transfer, offset) {
   # Keep an open call's head and tail in the expression frame. Inner
   # calls finish first and cannot split the outer argument list.
   if bitand(lt(0, length), eq(transfer, 0)) { list = add(frame, 48); }
+  if writes(frame) { transfer = add(transfer, 16); }
   if load64(add(state, 112)) { transfer = add(transfer, 8); }
   let event = compiler.note_access(state, list, load64(add(state, 184)), position,
                                    length, slot, kind, transfer, offset);
@@ -164,6 +180,10 @@ fn record_access(state, frame, length, slot, kind, transfer, offset) {
 fn check_access(state, frame, extent, offset, width, transfer) {
   if compiler.address_origin(state, extent) {
     if lt(extent, 0x100000) {
+      if compiler.static_bytes(extent) {
+        extent = sub(extent, 917504);
+        transfer = 1;
+      }
       if eq(span.contains(extent, offset, width), 0) {
         drop compiler.fail_access(state, load64(frame), 0);
       }
@@ -185,6 +205,7 @@ fn check_access(state, frame, extent, offset, width, transfer) {
 fn check_transfer(state, frame, count, bytes) {
   let base = load64(add(frame, 48));
   let start = load64(add(frame, 56));
+  drop check_destination(state, frame, base);
   if eq(count, 0xffffffff) {
     drop check_access(state, frame, base, start, bytes, 1);
   } else {
@@ -218,6 +239,7 @@ fn finish_fact(state, frame, fact) {
       let width = 1;
       if bitor(eq(id, 33), eq(id, 36)) { width = 4; }
       if bitor(eq(id, 34), eq(id, 37)) { width = 8; }
+      drop check_destination(state, frame, extent);
       drop check_access(state, frame, extent, offset, width, 0);
     } else {
       # host.read and host.write take an address followed by a byte count.
@@ -364,14 +386,22 @@ fn parse_expression(state, locals, fact, condition) {
 
   while eq(done, 0) {
     if need_value {
-      kind = compiler.state_get(state, 32);
-      if eq(kind, 2) {
+      kind = constants.resolve(state);
+      if bitor(eq(kind, 2), eq(kind, 11)) {
         let constant = compiler.state_get(state, 56);
-        if analysis {
-          store64(0xffffffff, fact);
-          store64(constant, add(fact, 8));
+        if eq(kind, 11) {
+          if analysis {
+            store64(add(917504, load64(add(state, 576))), fact);
+            store64(0, add(fact, 8));
+          }
+          drop emitter.emit_static(state, constant);
+        } else {
+          if analysis {
+            store64(0xffffffff, fact);
+            store64(constant, add(fact, 8));
+          }
+          drop emitter.remember(state, 1, constant);
         }
-        drop emitter.remember(state, 1, constant);
         drop lexer.next_token(state);
         result_outputs = 1;
         need_value = 0;
@@ -553,6 +583,7 @@ fn parse_function(state) {
   function_address = compiler.state_get(state, 40);
   function_length = compiler.state_get(state, 48);
 
+  if eq(eq(constants.resolve(state), 1), 0) { drop compiler.fail(state); }
   if symbols.span_has_dot(function_address, function_length) {
     drop compiler.fail(state);
   }
@@ -747,7 +778,7 @@ fn parse_function(state) {
             name_length = compiler.state_get(state, 48);
 
             drop lexer.next_token(state);
-            drop lexer.require_kind(state, 2);
+            if eq(eq(constants.resolve(state), 2), 0) { drop compiler.fail(state); }
             size = compiler.state_get(state, 56);
             if eq(size, 0) {
               drop compiler.fail(state);

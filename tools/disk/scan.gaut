@@ -5,7 +5,7 @@
 fn increment(address, amount) {
   let prior = load64(address);
   let total = add(prior, amount);
-  if lt(total, prior) { drop report.fatal(text.overflow()); }
+  if lt(total, prior) { drop report.fatal(text.overflow); }
   store64(total, address);
   return total;
 }
@@ -24,10 +24,10 @@ fn duplicate(state, inode) {
   let table = load64(add(state, 88));
   if eq(table, 0) {
     table = platform.source_memory(4194304);
-    if sys.error(table) { drop report.fatal(text.workspace()); }
+    if sys.error(table) { drop report.fatal(text.workspace); }
     store64(table, add(state, 88));
   }
-  if eq(inode, 0) { drop report.fatal(text.identity()); }
+  if eq(inode, 0) { drop report.fatal(text.identity); }
   let index = shr(mul(inode, 0x9e3779b97f4a7c15), 45);
   let slot = add(table, mul(index, 8));
   while bitand(lt(0, load64(slot)), eq(eq(load64(slot), inode), 0)) {
@@ -36,7 +36,7 @@ fn duplicate(state, inode) {
   }
   let seen = eq(load64(slot), inode);
   if eq(seen, 0) {
-    if lt(262144, increment(add(state, 128), 1)) { drop report.fatal(text.identity()); }
+    if lt(262144, increment(add(state, 128), 1)) { drop report.fatal(text.identity); }
     store64(inode, slot);
   }
   return seen;
@@ -46,7 +46,7 @@ fn append(path, prefix, name, length) {
   let cursor = prefix;
   if eq(eq(load8(add(path, sub(prefix, 1))), 47), 0) { cursor = add(cursor, 1); }
   let size = add(cursor, length);
-  if eq(lt(size, rank.path_capacity()), 0) { drop report.fatal(text.path_limit()); }
+  if eq(lt(size, rank.path_capacity()), 0) { drop report.fatal(text.path_limit); }
   if lt(prefix, cursor) { store8(47, add(path, prefix)); }
   drop sys.copy(add(path, cursor), name, add(length, 1));
   return size;
@@ -74,7 +74,7 @@ fn queue(frame, item, end) {
   let at = load64(add(frame, 32));
   let length = load64(add(item, 8));
   let next = next_name(at, length);
-  if lt(end, add(next, 64)) { drop report.fatal(text.workspace()); }
+  if lt(end, add(next, 64)) { drop report.fatal(text.workspace); }
   store32(length, at);
   store32(load64(add(item, 32)), add(at, 4));
   drop sys.copy(add(at, 8), load64(item), add(length, 1));
@@ -134,7 +134,7 @@ fn visit(state, frame, path, buffer, end, planning) {
       while count {
         let record = add(buffer, pos);
         let size = disk.record_size(buffer, pos);
-        if eq(size, 0) { drop report.fatal(text.record()); }
+        if eq(size, 0) { drop report.fatal(text.record); }
         let kind = disk.decode(record, size, item);
         if eq(kind, 0) { drop problem(state, path); }
         else {
@@ -220,15 +220,15 @@ fn run(state, root, mode, query, limit, plan) {
     store64(sys.length(query), add(state, 112));
   }
   if mode {
-    if bitor(eq(limit, 0), lt(rank.max_rows(), limit)) { drop report.fatal(text.usage()); }
+    if bitor(eq(limit, 0), lt(rank.max_rows(), limit)) { drop report.fatal(text.usage); }
     let list = platform.source_memory(rank.list_size(limit));
-    if sys.error(list) { drop report.fatal(text.workspace()); }
+    if sys.error(list) { drop report.fatal(text.workspace); }
     store64(limit, list);
     store64(list, add(state, 120));
   }
   let length = sys.length(root);
-  if eq(length, 0) { drop report.fatal(text.usage()); }
-  if eq(lt(length, rank.path_capacity()), 0) { drop report.fatal(text.path_limit()); }
+  if eq(length, 0) { drop report.fatal(text.usage); }
+  if eq(lt(length, rank.path_capacity()), 0) { drop report.fatal(text.path_limit); }
   drop sys.copy(path, root, add(length, 1));
   while bitand(lt(1, length), eq(load8(add(path, sub(length, 1))), 47)) {
     length = sub(length, 1);
@@ -240,7 +240,7 @@ fn run(state, root, mode, query, limit, plan) {
   if sys.error(dev) { drop report.warning(path); host.exit(1); }
   store64(dev, add(state, 80));
   let stack = platform.source_memory(stack_bytes());
-  if sys.error(stack) { drop report.fatal(text.workspace()); }
+  if sys.error(stack) { drop report.fatal(text.workspace); }
   let end = add(stack, stack_bytes());
   let frame = push(stack, 0, fd, length, state);
   let budget = load64(add(plan, 16));

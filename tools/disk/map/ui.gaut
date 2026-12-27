@@ -13,7 +13,7 @@ fn flag(obj, selector, value) {
 }
 
 fn object(name) {
-  return appkit.get(appkit.get(api.class_named(name), text.new()), text.autorelease());
+  return appkit.get(appkit.get(api.class_named(name), text.new), text.autorelease);
 }
 
 # Convert a byte to a binary64 channel in units of 1/256, with exact white.
@@ -28,17 +28,17 @@ fn channel(byte) {
 }
 
 fn color(rgb) {
-  return api.color(api.class_named(text.color_class()), api.selector(text.color_rgb()),
+  return api.color(api.class_named(text.color_class), api.selector(text.color_rgb),
                    channel(shr(rgb, 16)), channel(shr(rgb, 8)), channel(rgb), appkit.points(1));
 }
 
 fn paint(view, rgb, radius) {
-  drop flag(view, text.wants_layer(), 1);
-  let layer = appkit.get(view, text.layer());
-  drop appkit.set(layer, text.background(), appkit.get(color(rgb), text.as_cg()));
+  drop flag(view, text.wants_layer, 1);
+  let layer = appkit.get(view, text.layer);
+  drop appkit.set(layer, text.background, appkit.get(color(rgb), text.as_cg));
   if radius {
-    drop api.set_scalar(layer, api.selector(text.corner()), appkit.points(radius));
-    drop flag(layer, text.masks(), 1);
+    drop api.set_scalar(layer, api.selector(text.corner), appkit.points(radius));
+    drop flag(layer, text.masks, 1);
   }
   return view;
 }
@@ -46,11 +46,11 @@ fn paint(view, rgb, radius) {
 fn frame(view, x, y, width, height) {
   memory rect 32;
   drop appkit.rect(rect, x, y, width, height);
-  return api.set_frame(view, api.selector(text.set_frame()), rect);
+  return api.set_frame(view, api.selector(text.set_frame), rect);
 }
 
 fn canvas(out, width, height) {
-  let root = object(text.view_class());
+  let root = object(text.view_class);
   drop frame(root, 0, 0, width, height);
   store64(root, out);
   store64(height, add(out, 8));
@@ -64,35 +64,35 @@ fn move(parent, view, x, y, width, height) {
 fn put(parent, view, x, y, width, height) {
   if view {
     drop move(parent, view, x, y, width, height);
-    drop appkit.set(load64(parent), text.add_view(), view);
+    drop appkit.set(load64(parent), text.add_view, view);
   }
   return view;
 }
 
 fn panel(parent, x, y, width, height, rgb, radius) {
-  let view = paint(object(text.view_class()), rgb, radius);
+  let view = paint(object(text.view_class), rgb, radius);
   return put(parent, view, x, y, width, height);
 }
 
 fn label(parent, value, x, y, width, size, bold, rgb, align) {
-  let field = api.get_with(api.class_named(text.label_class()), api.selector(text.label()), value);
-  let style = text.font();
-  if bold { style = text.bold_font(); }
-  let font = api.get_scalar(api.class_named(text.font_class()), api.selector(style), appkit.points(size));
-  drop appkit.set(field, text.set_font(), font);
+  let field = api.get_with(api.class_named(text.label_class), api.selector(text.label), value);
+  let style = text.font;
+  if bold { style = text.bold_font; }
+  let font = api.get_scalar(api.class_named(text.font_class), api.selector(style), appkit.points(size));
+  drop appkit.set(field, text.set_font, font);
   # Public layout order is left, right, center. AppKit uses 0, 2, 1.
   if align { align = sub(3, align); }
-  drop appkit.set(field, text.set_alignment(), align);
-  drop appkit.set(field, text.set_color(), color(rgb));
-  drop flag(appkit.get(field, text.label_cell()), text.single_line(), 1);
-  drop appkit.set(field, text.set_lines(), 1);
-  drop appkit.set(field, text.line_break(), 5);
+  drop appkit.set(field, text.set_alignment, align);
+  drop appkit.set(field, text.set_color, color(rgb));
+  drop flag(appkit.get(field, text.label_cell), text.single_line, 1);
+  drop appkit.set(field, text.set_lines, 1);
+  drop appkit.set(field, text.line_break, 5);
   return put(parent, field, x, y, width, add(size, 9));
 }
 
 fn icon(parent, symbol, x, y, size, rgb) {
   let image = appkit.symbol(symbol);
-  if image { drop appkit.set(image, text.set_tint(), color(rgb)); }
+  if image { drop appkit.set(image, text.set_tint, color(rgb)); }
   return put(parent, image, x, y, size, size);
 }
 
@@ -103,43 +103,43 @@ fn icon(parent, symbol, x, y, size, rgb) {
 fn bind(controls) {
   let i = 0;
   while lt(i, 16384) { store64(0, add(controls, i)); i = add(i, 8); }
-  store64(object(text.menu_item()), controls);
+  store64(object(text.menu_item), controls);
   return 0;
 }
 
 fn button(parent, controls, name, action, x, y, width, height, key) {
-  let view = object(text.button_class());
-  drop flag(view, text.bordered(), 0);
-  drop flag(view, text.transparent(), 1);
-  drop appkit.set(view, text.set_title(), name);
-  drop appkit.set(view, text.access_name(), name);
-  drop appkit.set(view, text.tip(), name);
-  drop appkit.set(view, text.set_tag(), action);
-  drop appkit.set(view, text.set_target(), load64(controls));
-  drop appkit.set(view, text.set_action(), api.selector(text.set_sender()));
+  let view = object(text.button_class);
+  drop flag(view, text.bordered, 0);
+  drop flag(view, text.transparent, 1);
+  drop appkit.set(view, text.set_title, name);
+  drop appkit.set(view, text.access_name, name);
+  drop appkit.set(view, text.tip, name);
+  drop appkit.set(view, text.set_tag, action);
+  drop appkit.set(view, text.set_target, load64(controls));
+  drop appkit.set(view, text.set_action, api.selector(text.set_sender));
   if key {
-    drop appkit.set(view, text.set_shortcut(), report.str(key));
-    drop appkit.set(view, text.set_modifiers(), shl(1, 20));
+    drop appkit.set(view, text.set_shortcut, report.str(key));
+    drop appkit.set(view, text.set_modifiers, shl(1, 20));
   }
   return put(parent, view, x, y, width, height);
 }
 
 fn read_action(controls) {
   let target = load64(controls);
-  let sender = appkit.get(target, text.sender());
+  let sender = appkit.get(target, text.sender);
   let found = 0;
   if sender {
-    found = appkit.get(sender, text.tag());
-    drop appkit.set(target, text.set_sender(), 0);
+    found = appkit.get(sender, text.tag);
+    drop appkit.set(target, text.set_sender, 0);
   }
   return found;
 }
 
 fn note(controls, string, rgb) {
   let feedback = load64(add(controls, 8));
-  drop appkit.set(feedback, text.set_text(), string);
-  drop appkit.set(feedback, text.set_color(), color(rgb));
-  drop appkit.set(feedback, text.tip(), string);
+  drop appkit.set(feedback, text.set_text, string);
+  drop appkit.set(feedback, text.set_color, color(rgb));
+  drop appkit.set(feedback, text.tip, string);
   return 0;
 }
 
@@ -156,7 +156,7 @@ fn tool(parent, controls, action, title, symbol, x, y, width, bright, key) {
 # Cached handles are borrowed from the view hierarchy. Never retain a
 # pointer into a scan result or a temporary string buffer between draws.
 fn hide(view, hidden) {
-  if view { drop flag(view, text.hidden(), hidden); }
+  if view { drop flag(view, text.hidden, hidden); }
   return 0;
 }
 
@@ -166,7 +166,7 @@ fn group(parent, out, x, y, width, height) {
     drop move(parent, view, x, y, width, height);
     drop hide(view, 0);
   } else {
-    view = put(parent, object(text.view_class()), x, y, width, height);
+    view = put(parent, object(text.view_class), x, y, width, height);
     store64(view, out);
   }
   store64(height, add(out, 8));
@@ -178,7 +178,7 @@ fn group(parent, out, x, y, width, height) {
 fn update_label(parent, slot, value, x, y, width, size, bold, rgb, align) {
   let view = load64(slot);
   if view {
-    drop appkit.set(view, text.set_text(), value);
+    drop appkit.set(view, text.set_text, value);
     drop move(parent, view, x, y, width, add(size, 9));
     drop hide(view, 0);
   } else {
@@ -192,10 +192,10 @@ fn update_target(parent, slot, controls, name, action, x, y, width, height) {
   let view = load64(slot);
   if view {
     drop move(parent, view, x, y, width, height);
-    drop appkit.set(view, text.set_title(), name);
-    drop appkit.set(view, text.access_name(), name);
-    drop appkit.set(view, text.tip(), name);
-    drop appkit.set(view, text.set_tag(), action);
+    drop appkit.set(view, text.set_title, name);
+    drop appkit.set(view, text.access_name, name);
+    drop appkit.set(view, text.tip, name);
+    drop appkit.set(view, text.set_tag, action);
     drop hide(view, 0);
   } else {
     view = button(parent, controls, name, action, x, y, width, height, 0);
@@ -211,17 +211,17 @@ fn list(parent, slot, rows, count) {
     drop frame(load64(rows), 0, 0, 300, height);
     store64(height, add(rows, 8));
   } else {
-    scroll = object(text.scroll_class());
+    scroll = object(text.scroll_class);
     drop put(parent, scroll, 756, 258, 300, layout.viewport());
-    drop flag(scroll, text.draw_bg(), 0);
-    drop appkit.set(scroll, text.set_style(), 1);
-    drop flag(scroll, text.set_vertical(), 1);
-    drop flag(scroll, text.set_auto(), 1);
-    drop appkit.set(scroll, text.set_document(), canvas(rows, 300, height));
+    drop flag(scroll, text.draw_bg, 0);
+    drop appkit.set(scroll, text.set_style, 1);
+    drop flag(scroll, text.set_vertical, 1);
+    drop flag(scroll, text.set_auto, 1);
+    drop appkit.set(scroll, text.set_document, canvas(rows, 300, height));
     store64(scroll, slot);
   }
-  drop api.set_point(load64(rows), api.selector(text.scroll_point()), 0, appkit.points(sub(height, layout.viewport())));
-  drop appkit.set(scroll, text.reflect(), appkit.get(scroll, text.content()));
+  drop api.set_point(load64(rows), api.selector(text.scroll_point), 0, appkit.points(sub(height, layout.viewport())));
+  drop appkit.set(scroll, text.reflect, appkit.get(scroll, text.content));
   return scroll;
 }
 
@@ -229,40 +229,40 @@ fn list(parent, slot, rows, count) {
 # NSValue copies the native rect into four caller-owned binary64 words.
 fn origin(scroll) {
   memory bounds 32;
-  let clip = appkit.get(scroll, text.content());
-  let value = api.get_with(clip, api.selector(text.value_key()), report.str(text.bounds()));
-  drop api.copy_value(value, api.selector(text.copy_value()), bounds, 32);
+  let clip = appkit.get(scroll, text.content);
+  let value = api.get_with(clip, api.selector(text.value_key), report.str(text.bounds));
+  drop api.copy_value(value, api.selector(text.copy_value), bounds, 32);
   return load64(add(bounds, 8));
 }
 
 fn url(path) {
-  return api.get_with(api.class_named(text.url_class()), api.selector(text.file_url()), report.str(path));
+  return api.get_with(api.class_named(text.url_class), api.selector(text.file_url), report.str(path));
 }
 
 fn choose(current) {
-  let dialog = appkit.get(api.class_named(text.open_class()), text.open_panel());
-  drop flag(dialog, text.choose_files(), 0);
-  drop flag(dialog, text.choose_dirs(), 1);
-  drop flag(dialog, text.multi(), 0);
-  drop flag(dialog, text.new_dirs(), 0);
-  drop appkit.set(dialog, text.set_prompt(), report.str(text.open_prompt()));
-  if load8(current) { drop appkit.set(dialog, text.set_directory(), url(current)); }
+  let dialog = appkit.get(api.class_named(text.open_class), text.open_panel);
+  drop flag(dialog, text.choose_files, 0);
+  drop flag(dialog, text.choose_dirs, 1);
+  drop flag(dialog, text.multi, 0);
+  drop flag(dialog, text.new_dirs, 0);
+  drop appkit.set(dialog, text.set_prompt, report.str(text.open_prompt));
+  if load8(current) { drop appkit.set(dialog, text.set_directory, url(current)); }
   let path = 0;
-  if eq(appkit.get(dialog, text.run_modal()), 1) {
-    path = appkit.get(appkit.get(dialog, text.url()), text.filesystem());
+  if eq(appkit.get(dialog, text.run_modal), 1) {
+    path = appkit.get(appkit.get(dialog, text.url), text.filesystem);
   }
   return path;
 }
 
 fn window() {
-  let win = appkit.window(text.title(), window_width(), window_height());
+  let win = appkit.window(text.title, window_width(), window_height());
   if win {
-    let style = api.get_with(api.class_named(text.appearance_class()), api.selector(text.appearance_name()),
-                             report.str(text.dark()));
-    drop appkit.set(win, text.set_appearance(), style);
-    drop flag(win, text.titlebar(), 1);
-    drop appkit.set(win, text.title_visibility(), 1);
-    drop appkit.set(win, text.background(), color(ink()));
+    let style = api.get_with(api.class_named(text.appearance_class), api.selector(text.appearance_name),
+                             report.str(text.dark));
+    drop appkit.set(win, text.set_appearance, style);
+    drop flag(win, text.titlebar, 1);
+    drop appkit.set(win, text.title_visibility, 1);
+    drop appkit.set(win, text.background, color(ink()));
   }
   return win;
 }

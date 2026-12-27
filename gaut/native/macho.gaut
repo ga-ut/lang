@@ -4,7 +4,7 @@
 fn aligned(size) { return bitand(add(size, 7), 0xfffffffffffffff8); }
 
 fn move_commands(image, text_size) {
-  # Keep the entry and resource bank at their original addresses. Insert a
+  # Keep the entry and constants at their original addresses. Insert a
   # writable data segment before __LINKEDIT, shifting the later commands.
   let offset = 488;
   while lt(256, offset) {
@@ -22,7 +22,7 @@ fn move_commands(image, text_size) {
 }
 
 fn load_libraries(image, plan, path) {
-  # Reserve space before the 1024-byte text bank offset for LC_DYSYMTAB,
+  # Reserve space in the first 1024 bytes for LC_DYSYMTAB,
   # LC_DYLD_CHAINED_FIXUPS and the code signature load command.
   let offset = 560;
   let i = 0;

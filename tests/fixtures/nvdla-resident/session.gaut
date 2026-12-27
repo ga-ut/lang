@@ -1,0 +1,28 @@
+# Run from the repository root. Standard output is the complete serial input.
+const invalid = "gaut/examples/invalid.gaut";
+const owner = "os/examples/counter/owner.gaut";
+const accelerator = "os/examples/nvdla-cell";
+const offset = "tests/fixtures/nvdla-resident/offset.gaut";
+const boundary = "tests/fixtures/nvdla-resident/boundary";
+const span = "tests/fixtures/nvdla-resident/span.gaut";
+const timeout = "tests/fixtures/nvdla-resident/timeout.gaut";
+const registers = "tests/fixtures/nvdla-resident/registers.gaut";
+const dma = "tests/fixtures/nvdla-resident/dma.gaut";
+const increment = "os/examples/counter/increment.gaut";
+
+fn main() {
+  memory frame 131072;
+  drop requests.encode(frame, text.test_mode, invalid, 1);
+  drop requests.encode(frame, text.cell_owner_v2, owner, 1);
+  drop requests.encode(frame, text.cell_request_v2, accelerator, 1);
+  drop requests.encode(frame, text.cell_request_v2, offset, 1);
+  drop requests.encode(frame, text.cell_request_v2, boundary, 1);
+  drop requests.encode(frame, text.cell_request_v2, span, 1);
+  drop requests.encode(frame, text.cell_request_v2, timeout, 1);
+  drop requests.encode(frame, text.cell_request_v2, accelerator, 1);
+  drop requests.encode(frame, text.test_mode, registers, 1);
+  drop requests.encode(frame, text.test_mode, dma, 1);
+  drop requests.encode(frame, text.cell_request_v2, increment, 1);
+  drop requests.encode(frame, text.cell_request_v2, accelerator, 1);
+  return requests.shutdown(1);
+}

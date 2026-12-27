@@ -26,13 +26,13 @@ diagnostics without opening the window.
 
 ## How the example works
 
-- [gaut.project](gaut.project) selects ordinary Gaut modules, text resources
-  and a [tab-separated import table](imports.tsv). The loader brings in
+- [gaut.project](gaut.project) selects ordinary Gaut modules, named constants
+  and [Gaut import declarations](imports.gaut). The loader brings in
   AppKit and resolves three Objective-C runtime functions. Each method
   signature selects the appropriate argument and result registers for
   `objc_msgSend`. Different signatures share one bound symbol.
 - [main.gaut](main.gaut) owns the window content and lifetime.
-  [strings.tsv](strings.tsv) contains UTF-8 labels and selector names.
+  [strings.gaut](strings.gaut) contains UTF-8 labels and selector names.
 - [appkit.gaut](../../adapters/macos/appkit.gaut) starts the application
   on its main thread, creates the window, sets up native controls and
   dispatches events. The close button targets the window's own

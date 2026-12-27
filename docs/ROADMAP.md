@@ -6,12 +6,23 @@ setting after upgrade and rollback. The preceding release also recovered a
 new value committed by its successor.
 [Deployment and operating limits](SETTINGS-RELEASE.md) · [Production milestones](#route-to-a-first-production-deployment)
 
+## Draft 0.6 module constants
+
+The host tools and compiler needed to name byte data and word values
+without generated address functions or hand-packed diagnostic words.
+[Module constants](GAUT-SPEC.md#62-module-constants) keep the single
+runtime word and the existing primitive and effect sets. The same frontend
+serves native, resident and Playground builds. The repository now keeps
+inventories, application strings, import declarations, regression baselines
+and the accelerator session in Gaut source. Future work can measure the
+cost of invalidating all users after a declaring module changes before
+considering finer-grained cache dependencies.
+
 ## Application trial with draft 0.5
 
-The trial started at `858b8fd`. Hold the [language](GAUT-SPEC.md),
-[primitives](PRIMITIVES.tsv), [effects](EFFECTS.tsv) and four build
-profiles fixed. Record concrete limitations encountered by applications
-before reopening language changes.
+The trial started at `858b8fd` and held the [language](GAUT-SPEC.md),
+[primitives](PRIMITIVES.gaut), [effects](EFFECTS.gaut) and four build
+profiles fixed to identify concrete limitations in applications.
 
 The first trial is [Gaut Disk](../tools/disk/README.md) on Apple Silicon.
 Directory traversal, file-name search, hard-link accounting and ranked
@@ -122,7 +133,7 @@ decision about indexing.
   fallback preserve their Gaut-native results without new syntax or types
 - the deterministic binary fixture fell from 298 to 208 instructions and from
   89 to 43 total evaluation-stack movements
-- the current default compiler reaches a 139264-byte Gaut-native fixed
+- the current default compiler reaches a 147456-byte Gaut-native fixed
   point across two following freestanding generations
 - decimal and lowercase `0x` hexadecimal literals produce the same unsigned
   `word` and byte-identical generated programs without a new type or operator
@@ -535,7 +546,7 @@ completion in one boot. [Board service and acceptance](NVDLA.md)
 The resident OS also boots on this virtual board, compiles apps received
 over UART, and gives isolated senders access to the accelerator through
 their cell exchange. Both direct EL0 accesses to the device registers and
-its DMA window fault. The board rebuilds its 19-unit compiler through two
+its DMA window fault. The board rebuilds its 22-unit compiler through two
 byte-identical generations and runs an inference through the generated
 compiler. [Resident board acceptance](NVDLA.md#reproduce-the-resident-os-boots)
 

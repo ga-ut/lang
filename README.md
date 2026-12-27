@@ -96,6 +96,23 @@ Linguist definition for it.
 
 ## Compiler
 
+Define numeric values and static UTF-8 bytes with [module constants](docs/GAUT-SPEC.md#62-module-constants).
+`greeting` is a read-only address. `greeting.size` counts bytes before the final zero.
+
+```gaut
+const stdout = 1;
+const greeting = "Hello, Gaut!\n";
+
+fn main() {
+  drop host.write(stdout, greeting, greeting.size);
+  return 0;
+}
+```
+
+For a shared module, put the declarations in `strings.gaut`, list
+`text = strings.gaut` under `[modules]` and use `text.greeting` and
+`text.greeting.size`. [Complete example](tests/fixtures/constants)
+
 Unsigned `word` literals use ordinary decimal notation for quantities and a
 lowercase `0x` hexadecimal notation for addresses, masks, flags, and instruction
 bit patterns. Both spellings produce the same runtime value; hexadecimal
@@ -395,8 +412,8 @@ an output file.
 - `dist/gaut.elf`: retained hosted AArch64 compiler for fixed-point rebuilds
 - `dist/gaut-os.img`: retained freestanding compiler image
 - `docs/GAUT-SPEC.md`: language semantics and grammar
-- `docs/PRIMITIVES.tsv`: canonical value and memory primitives
-- `docs/EFFECTS.tsv`: canonical platform effects
+- `docs/PRIMITIVES.gaut`: canonical value and memory primitives
+- `docs/EFFECTS.gaut`: canonical platform effects
 - `docs/OS.md`: current machine and runtime boundary
 - `docs/ROADMAP.md`: next implementation gates
 - `os/VERIFIED`: current fixed-point and machine verification

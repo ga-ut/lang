@@ -15,23 +15,25 @@ fn unit(project, path, cursor, limit) {
 }
 
 fn sources(project, cursor, limit) {
-  cursor = unit(project, text.compiler_path(), cursor, limit);
-  cursor = unit(project, text.lexer_path(), cursor, limit);
-  cursor = unit(project, text.parser_path(), cursor, limit);
-  cursor = unit(project, text.span_path(), cursor, limit);
-  cursor = unit(project, text.symbols_path(), cursor, limit);
-  cursor = unit(project, text.binary_path(), cursor, limit);
-  cursor = unit(project, text.emitter_path(), cursor, limit);
-  cursor = unit(project, text.operands_path(), cursor, limit);
-  cursor = unit(project, text.request_path(), cursor, limit);
-  cursor = unit(project, text.incremental_path(), cursor, limit);
-  cursor = unit(project, text.report_path(), cursor, limit);
-  cursor = unit(project, text.runtime_path(), cursor, limit);
-  return unit(project, text.browser_path(), cursor, limit);
+  cursor = unit(project, text.compiler_path, cursor, limit);
+  cursor = unit(project, text.constants_path, cursor, limit);
+  cursor = unit(project, text.lexer_path, cursor, limit);
+  cursor = unit(project, text.parser_path, cursor, limit);
+  cursor = unit(project, text.span_path, cursor, limit);
+  cursor = unit(project, text.symbols_path, cursor, limit);
+  cursor = unit(project, text.binary_path, cursor, limit);
+  cursor = unit(project, text.emitter_path, cursor, limit);
+  cursor = unit(project, text.operands_path, cursor, limit);
+  cursor = unit(project, text.request_path, cursor, limit);
+  cursor = unit(project, text.incremental_path, cursor, limit);
+  cursor = unit(project, text.messages_path, cursor, limit);
+  cursor = unit(project, text.report_path, cursor, limit);
+  cursor = unit(project, text.runtime_path, cursor, limit);
+  return unit(project, text.browser_path, cursor, limit);
 }
 
 fn base64(out, data, size) {
-  let alphabet = text.alphabet();
+  let alphabet = text.alphabet;
   let i = 0;
   while lt(i, size) {
     let bits = shl(load8(add(data, i)), 16);
@@ -51,14 +53,16 @@ fn base64(out, data, size) {
 }
 
 # Static UTF-8 messages live in the trusted module, outside its fixed arena.
-fn messages(state) {
-  memory data 8192;
-  let size = files.read(text.messages_path(), data, 8192);
+fn static_data(state) {
+  memory data emitter.data_limit;
+  let size = constants.size(state);
+  if lt(emitter.data_limit, size) { drop sys.message(text.messages_path); }
+  drop constants.write(state, data);
   let section = binary.section(state, 11);
   drop binary.byte(state, 1);
   drop binary.byte(state, 0);
   drop binary.byte(state, 0x41);
-  drop binary.signed(state, 8192);
+  drop binary.signed(state, emitter.data_address);
   drop binary.byte(state, 0x0b);
   drop binary.unsigned(state, size);
   let i = 0;
@@ -71,15 +75,15 @@ fn messages(state) {
 
 fn embed(out, editor) {
   let state = platform.source_memory(6291456);
-  if bitor(sys.error(state), eq(state, 0)) { drop sys.message(text.page()); }
+  if bitor(sys.error(state), eq(state, 0)) { drop sys.message(text.page); }
   let project = add(state, 65536);
   let code = add(state, 1310720);
   let pages = 96;
   if editor {
     pages = 4;
-    drop unit(project, text.editor_path(), add(state, 131072), code);
+    drop unit(project, text.editor_path, add(state, 131072), code);
   } else { drop sources(project, add(state, 131072), code); }
   drop request.build(state, project, add(state, 2097152), code, pages);
-  if eq(editor, 0) { drop messages(state); }
+  if eq(editor, 0) { drop static_data(state); }
   return base64(out, code, sub(compiler.state_get(state, 16), code));
 }
