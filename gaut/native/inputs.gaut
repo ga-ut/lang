@@ -1,3 +1,6 @@
+const duplicate_prefix = ": duplicate source unit ";
+const colon = ":";
+
 # Resolve an input relative to the file which declares it.
 fn relative(out, index_path, path, n) {
   let prefix = 0;
@@ -163,6 +166,15 @@ fn entries(project, row, path, selected) {
             drop sys.copy(saved, file, add(sys.length(file), 1));
             store64(saved, add(project, 8));
           } else {
+            if request.has_module(project, row, length) {
+              drop sys.write(2, path, sys.length(path));
+              drop sys.write(2, colon, colon.size);
+              drop sys.decimal(line);
+              drop sys.write(2, duplicate_prefix, duplicate_prefix.size);
+              drop sys.write(2, row, length);
+              drop sys.write(2, compiler.newline, compiler.newline.size);
+              host.exit(1);
+            }
             drop unit(project, row, length, file);
           }
         }
@@ -233,12 +245,7 @@ fn send(project, command, path, frame) {
     if workspace {
       if bitor(lt(64, length), bitor(eq(size, 0), lt(32680, size))) { drop sys.message(path); }
       if eq(symbols.module_name_valid(load64(item), length), 0) { drop sys.message(path); }
-      let prior = 0;
-      while lt(prior, i) {
-        let other = request.entry(project, prior);
-        if symbols.span_equal(load64(item), length, load64(other), load64(add(other, 8))) { drop sys.message(path); }
-        prior = add(prior, 1);
-      }
+      # entries already checked uniqueness while selecting this profile.
       size = load64(add(item, 40));
       if bitor(eq(size, 0), lt(1023, size)) { drop sys.message(path); }
       size = add(8, size);

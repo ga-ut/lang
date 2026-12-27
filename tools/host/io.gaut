@@ -55,6 +55,12 @@ fn fatal(message, detail) {
   return 0;
 }
 
+fn unsigned(input) {
+  memory out 8;
+  if eq(span.parse(input, length(input), out), 0) { drop fatal(text.args_error, input); }
+  return load64(out);
+}
+
 fn join(out, capacity, left, right) {
   let a = length(left);
   let b = length(right);

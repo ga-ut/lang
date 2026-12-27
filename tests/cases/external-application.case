@@ -25,6 +25,13 @@ stage	os/examples/settings/approver/gaut.project	approver	gaut.project
 stage	os/examples/settings/approver/app.gaut	approver	app.gaut
 stage	os/examples/settings/approver/gaut.project	reader	gaut.project
 stage	os/examples/settings/read.gaut	reader	app.gaut
+begin	test
+source	fixture
+line	fn verify(version, value) {
+line	  return missing.device.value();
+line	}
+end-source
+save-source	missing.gaut
 enter-release
 
 compile	child	owner/gaut.project	owner.img
@@ -32,6 +39,10 @@ compile	child	client	client.img
 stage	client.img	-	good.img
 expect	arity.gaut:2:10: module app: wrong argument count for add (expected 2, got 1)\n
 compile	child	arity.gaut	client.img
+stage	missing.gaut	client	receipt.gaut
+expect	client/receipt.gaut:2:10: module settings.receipt: missing source unit missing.device for missing.device.value\n
+compile	child	client	client.img
+same	good.img	client.img
 stage	unknown.gaut	client	receipt.gaut
 expect	client/receipt.gaut:2:10: module settings.receipt: unknown function exchange.missing\n
 compile	child	client	client.img

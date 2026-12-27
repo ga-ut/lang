@@ -218,14 +218,14 @@ fn check(case_path, dir, frame, serial) {
         used = literal(frame, used, text.newline, 131072);
       }
       if eq(op, 6) {
-        let repeats = span.number(a);
+        let repeats = io.unsigned(a);
         while repeats { used = literal(frame, used, b, 131072); repeats = sub(repeats, 1); }
       }
       if eq(op, 7) { # indexed source fixture, increasing or decreasing
-        let value = span.number(a);
+        let value = io.unsigned(a);
         let step = 1;
         if eq(load8(b), 45) { step = sub(0, 1); }
-        let count = span.number(load64(add(vector, 24)));
+        let count = io.unsigned(load64(add(vector, 24)));
         let template = load64(add(vector, 32));
         while count {
           used = pattern(frame, used, template, value);
@@ -236,7 +236,7 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 8) {
         let length = sub(used, source_start);
         if eq(arity, 2) {
-          if eq(eq(length, span.number(a)), 0) { drop io.fatal(text.case_error, case_path); }
+          if eq(eq(length, io.unsigned(a)), 0) { drop io.fatal(text.case_error, case_path); }
         }
         store64(length, add(source_header, 8));
         source_header = 0;
@@ -295,7 +295,7 @@ fn check(case_path, dir, frame, serial) {
         drop in_dir(other, dir, b);
         if eq(io.equal(path, other), 0) { drop pair(1, path, other); }
         let fd = io.checked(io.open(other, 2), other);
-        drop io.seek(fd, span.number(load64(add(vector, 24))));
+        drop io.seek(fd, io.unsigned(load64(add(vector, 24))));
         store8(0, serial);
         drop io.write(fd, serial, 1);
         drop io.close(fd);
@@ -303,13 +303,13 @@ fn check(case_path, dir, frame, serial) {
       if eq(op, 17) { # frame a built ELF for the guest metrics program
         drop in_dir(path, dir, b);
         let length_bytes = io.file(path, add(serial, 16), 262144);
-        store64(span.number(a), serial);
+        store64(io.unsigned(a), serial);
         store64(length_bytes, add(serial, 8));
         drop io.write(stream, serial, add(length_bytes, 16));
       }
       if eq(op, 18) { drop pair(0, in_dir(path, dir, a), in_dir(other, dir, b)); }
       if eq(op, 19) {
-        if eq(eq(io.file_size(in_dir(path, dir, a)), span.number(b)), 0) { drop io.fatal(text.case_error, case_path); }
+        if eq(eq(io.file_size(in_dir(path, dir, a)), io.unsigned(b)), 0) { drop io.fatal(text.case_error, case_path); }
       }
       if eq(op, 20) {
         if eq(eq(arity, 7), 0) { drop io.fatal(text.case_error, case_path); }

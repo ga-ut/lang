@@ -1,6 +1,33 @@
 Gaut verification
 2026-12-27
 
+Checked input, cache layout and source diagnostics (2026-12-27)
+
+The ab44f15 macOS compiler built the revised compiler, which reproduced
+itself exactly. All four retained checksums passed. The release verifier
+passed 57 cases and all four profiles. The runtime-span case exercises
+bounded decimal parsing, preserved output on failure and whole-word spans.
+The external-application case checks a missing dotted unit and distinguishes
+it from an unknown function in a selected unit.
+
+Additional comparisons matched 110 binaries and 59 unchanged rejection
+cases. Tests covered 8,208 decimal inputs, 12 selected-unit cases across
+four profiles, 56 full versus incremental builds and 16 invalid cache
+layouts with cold rebuild and subsequent reuse. The local Playground
+passed 27 results, 20 rejections, nine runtime checks and 47 native
+comparisons.
+
+For each row the ab44f15 OS compiler built generation one in networkless
+AArch64 QEMU. The next two generations and the first matched the native
+freestanding image. All nine sessions ended with guest shutdown and zero
+emulator exit status. No AArch64 QEMU remained. This verifies the NVDLA
+resident image build only.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   ce615161101c4cf1bd2820a1c14d6e2f50564299be693c111b507615bf969a2a
+virt-net               143360   2795ab0b293029395fc5d0b90c6c81d7defa806f6eaedfb219a5d536f622e999
+nvdla-vp/resident      143360   eafc8e3d78b2dda8baa4e154149aa64bf2b3909106d772dc1f9f93815da50814
+
 Named offsets, shared decimal operations and GAUTIN14 (2026-12-27)
 
 The preserved a85f8f4 compiler built the revised macOS compiler, which

@@ -22,6 +22,15 @@ now keeps other modules eligible for reuse when a declaring module changes
 but its constants stay identical. Measure real value edits before considering
 per-user dependency tracking.
 
+## Draft 0.6 validation and diagnostics
+
+[Checked decimal input and aligned spans](HOST-TOOLS.md#checked-inputs-in-ordinary-gaut)
+are ordinary functions. Cache replay now checks the placement of each
+unit's tables. The native project reader identifies duplicate selected
+names. Call diagnostics distinguish an absent source unit from a missing
+function in a selected unit. Source selection stays explicit. The language,
+primitive inventory, effect inventory and cache format are unchanged.
+
 ## Application trial with draft 0.5
 
 The trial started at `858b8fd` and held the [language](GAUT-SPEC.md),

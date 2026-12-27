@@ -20,19 +20,18 @@ fn span_equal(left, left_length, right, right_length) {
   return equal;
 }
 
-fn span_has_dot(address, length) {
-  let index = 0;
-  let found = 0;
-
-  while bitand(eq(found, 0), lt(index, length)) {
-    if eq(load8(add(address, index)), 46) {
-      found = 1;
-    }
-    index = add(index, 1);
+# Split at the last dot so the module itself may contain dots.
+fn member_start(address, length) {
+  let split = length;
+  let scanning = 1;
+  while bitand(scanning, lt(0, split)) {
+    if eq(load8(sub(add(address, split), 1)), 46) { scanning = 0; }
+    else { split = sub(split, 1); }
   }
-
-  return found;
+  return split;
 }
+
+fn span_has_dot(address, length) { return lt(0, member_start(address, length)); }
 
 fn main_name(name, length) {
   return span_equal(name, length, main_spelling, main_spelling.size);
@@ -177,14 +176,8 @@ fn function_resolve(state, address, length, current_module) {
   return resolve(state, address, length, current_module, function_link);
 }
 
-# Split at the last dot so the module itself may contain dots.
 fn resolve(state, address, length, current_module, link) {
-  let split = length;
-  let scanning = 1;
-  while bitand(scanning, lt(0, split)) {
-    if eq(load8(sub(add(address, split), 1)), 46) { scanning = 0; }
-    else { split = sub(split, 1); }
-  }
+  let split = member_start(address, length);
   let module = add(current_module, 1);
   if split { module = module_find(state, address, sub(split, 1)); }
   let result = 0;

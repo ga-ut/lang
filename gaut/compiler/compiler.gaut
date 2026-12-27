@@ -87,6 +87,8 @@ const bounds_error = ": fixed-block access is out of bounds\n";
 const alignment_error = ": fixed-block access is misaligned for its width\n";
 const lifetime_error = ": fixed-block access after return\n";
 const module_prefix = ": module ";
+const missing_unit = ": missing source unit ";
+const for_call = " for ";
 const unknown_prefix = ": unknown function ";
 const arity_prefix = ": wrong argument count for ";
 const expected_prefix = " (expected ";
@@ -644,7 +646,14 @@ fn fail_call(state, token, size, expected, actual) {
     if bitand(lt(0, load64(add(unit, 32))), bitand(eq(lt(token, source), 0), lt(token, end))) {
       drop write_source_location(unit, token);
       if eq(expected, 0xffffffffffffffff) {
-        drop diagnostic_write(unknown_prefix, unknown_prefix.size);
+        let split = symbols.member_start(token, size);
+        let missing = 0;
+        if split { missing = eq(symbols.module_find(state, token, sub(split, 1)), 0); }
+        if missing {
+          drop diagnostic_write(missing_unit, missing_unit.size);
+          drop diagnostic_write(token, sub(split, 1));
+          drop diagnostic_write(for_call, for_call.size);
+        } else { drop diagnostic_write(unknown_prefix, unknown_prefix.size); }
         drop diagnostic_write(token, size);
         drop diagnostic_write(newline, newline.size);
       } else {

@@ -9,7 +9,8 @@
 const capacity = 4194304;
 const magic = 0x34314e4954554147; # GAUTIN14
 const code_start = 8192;
-fn data_start() { return add(code_start, 262144); }
+const code_capacity = 262144;
+fn data_start() { return add(code_start, code_capacity); }
 fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
 fn function_record(bank, module, local_id) {
   return add(add(bank, load64(add(module, 32))), mul(local_id, 64));
@@ -98,9 +99,8 @@ fn valid_accesses(bank, bytes, module) {
   let offset = load64(add(module, 96));
   let count = load64(add(module, 104));
   let source_size = load64(add(module, 24));
-  let ok = bitand(eq(lt(offset, data_start()), 0), eq(bitand(offset, 7), 0));
-  if ok { ok = eq(lt(shr(bytes, 5), count), 0); }
-  if ok { ok = span.contains(bytes, offset, mul(count, 32)); }
+  let ok = eq(lt(shr(bytes, 5), count), 0);
+  if ok { ok = span.words(bytes, offset, mul(count, 32)); }
   let owner = 0;
   let results = 0;
   let returned = 0;
@@ -179,8 +179,7 @@ fn valid_accesses(bank, bytes, module) {
 fn valid_loops(bank, bytes, module) {
   let offset = load32(add(module, 112));
   let count = load32(add(module, 116));
-  let ok = bitand(eq(lt(offset, data_start()), 0), eq(bitand(offset, 7), 0));
-  if ok { ok = span.contains(bytes, offset, mul(count, 16)); }
+  let ok = span.words(bytes, offset, mul(count, 16));
   let last = 0;
   let used = 0;
   while bitand(ok, lt(0, count)) {
@@ -196,53 +195,55 @@ fn valid_loops(bank, bytes, module) {
 }
 
 fn valid(bank, bytes, compiler_id) {
-  let ok = bitand(lt(0, bank), bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity, bytes), 0)));
+  let ok = bitand(lt(0, bank), span.contains(capacity, 0, bytes));
+  if lt(bytes, data_start()) { ok = 0; }
   let module_count = 0;
   let image_end = 0;
+  let cursor = data_start();
   if ok {
-    # The minimum extent above covers these fixed header fields.
     module_count = load64(add(bank, 56));
     image_end = load64(add(bank, 64));
-    ok = bitand(eq(load64(bank), magic),
-      bitand(eq(load64(add(bank, 8)), compiler_id),
-      bitand(eq(load64(add(bank, 16)), bytes),
-      bitand(eq(lt(64, module_count), 0), eq(lt(262144, image_end), 0)))));
-    if ok { ok = span.contains(bytes, data_start(), load64(add(bank, 80))); }
-    # data_start and the 64-module cap cover the fixed directory at bank+128.
-    if ok { ok = eq(request.checksum(add(bank, 32), sub(bytes, 32)), load64(add(bank, 24))); }
+    let declarations_size = load64(add(bank, 80));
+    ok = eq(load64(bank), magic);
+    ok = bitand(ok, eq(load64(add(bank, 8)), compiler_id));
+    ok = bitand(ok, eq(load64(add(bank, 16)), bytes));
+    if bitor(lt(64, module_count), lt(code_capacity, image_end)) { ok = 0; }
+    if eq(span.words(bytes, cursor, declarations_size), 0) { ok = 0; }
+    if ok {
+      cursor = add(cursor, declarations_size);
+      ok = eq(request.checksum(add(bank, 32), sub(bytes, 32)), load64(add(bank, 24)));
+    }
   }
   let index = 0;
   while bitand(ok, lt(index, module_count)) {
     let module = module_record(bank, index);
-    ok = span.contains(bytes, load64(module), load64(add(module, 8)));
-    if ok { ok = span.contains(bytes, load64(add(module, 16)), load64(add(module, 24))); }
-    let records = 0;
-    let function_count = 0;
-    let calls = 0;
-    let call_offset = 0;
-    let code_offset = 0;
-    let code_length = 0;
+    # Check each role against the writer's cursor. A valid span in another
+    # record must not be mistaken for this unit's source or function table.
+    let name_bytes = load64(add(module, 8));
+    let source_bytes = load64(add(module, 24));
+    let calls = load64(add(module, 72));
+    let call_offset = load64(add(module, 64));
+    let function_count = load64(add(module, 40));
+    ok = bitand(eq(load64(module), cursor), span.contains(bytes, cursor, name_bytes));
     if ok {
-      records = load64(add(module, 32));
-      function_count = load64(add(module, 40));
-      ok = bitand(eq(lt(records, data_start()), 0), eq(bitand(records, 7), 0));
-      if ok {
-        if lt(shr(bytes, 6), function_count) { ok = 0; }
-        else { ok = span.contains(bytes, records, mul(function_count, 64)); }
-      }
+      cursor = add(cursor, name_bytes);
+      ok = bitand(eq(load64(add(module, 16)), cursor), span.contains(bytes, cursor, source_bytes));
     }
     if ok {
-      calls = load64(add(module, 72));
-      call_offset = load64(add(module, 64));
-      ok = bitand(eq(lt(call_offset, data_start()), 0), eq(bitand(call_offset, 7), 0));
-      if ok { ok = eq(lt(capacity, calls), 0); }
-      if ok { ok = span.contains(bytes, call_offset, mul(calls, 24)); }
+      cursor = compiler.aligned(add(cursor, source_bytes));
+      ok = bitand(eq(call_offset, cursor), eq(lt(capacity, calls), 0));
     }
+    if ok { ok = span.words(bytes, cursor, mul(calls, 24)); }
     if ok {
-      code_offset = load64(add(module, 80));
-      code_length = load64(add(module, 88));
-      ok = span.contains(image_end, code_offset, code_length);
+      cursor = add(cursor, mul(calls, 24));
+      ok = bitand(eq(load64(add(module, 32)), cursor), eq(lt(shr(bytes, 6), function_count), 0));
     }
+    if ok { ok = span.words(bytes, cursor, mul(function_count, 64)); }
+    if ok {
+      cursor = add(cursor, mul(function_count, 64));
+      ok = eq(load64(add(module, 96)), cursor);
+    }
+    if ok { ok = span.contains(image_end, load64(add(module, 80)), load64(add(module, 88))); }
     let i = 0;
     while bitand(ok, lt(i, function_count)) {
       let function = function_record(bank, module, i);
@@ -259,10 +260,17 @@ fn valid(bank, bytes, compiler_id) {
       i = add(i, 1);
     }
     if ok { ok = valid_accesses(bank, bytes, module); }
-    if ok { ok = valid_loops(bank, bytes, module); }
+    if ok {
+      # Optional 16-byte scaled origins sit between accesses and loop literals.
+      cursor = add(cursor, mul(load64(add(module, 104)), 32));
+      let loops = load32(add(module, 112));
+      ok = bitand(eq(lt(loops, cursor), 0), eq(bitand(sub(loops, cursor), 15), 0));
+      if ok { ok = valid_loops(bank, bytes, module); }
+      if ok { cursor = add(loops, mul(load32(add(module, 116)), 16)); }
+    }
     index = add(index, 1);
   }
-  return ok;
+  return bitand(ok, eq(cursor, bytes));
 }
 
 # Session words hold the previous bank, candidate, used bytes, current module
@@ -324,17 +332,15 @@ fn begin(session, project, prefix, effect_override, state) {
   let prior = load64(session);
   let profile = load64(project);
   if prior {
-    if bitor(eq(eq(load64(add(prior, 32)), profile), 0),
-       bitor(eq(eq(load64(add(prior, 40)), prefix), 0), eq(eq(load64(add(prior, 48)), effect_override), 0))) {
-      store64(0, session);
+    let same = eq(load64(add(prior, 32)), profile);
+    same = bitand(same, eq(load64(add(prior, 40)), prefix));
+    same = bitand(same, eq(load64(add(prior, 48)), effect_override));
+    same = bitand(same, eq(load64(add(prior, 72)), mask));
+    if same {
+      same = symbols.span_equal(add(prior, data_start()), load64(add(prior, 80)), add(next, data_start()), size);
     }
-  }
-  if prior {
-    if eq(eq(mask, load64(add(prior, 72))), 0) { store64(0, session); }
+    if eq(same, 0) { store64(0, session); }
     let index = 0;
-    if eq(symbols.span_equal(add(prior, data_start()), load64(add(prior, 80)), add(next, data_start()), size), 0) {
-      store64(0, session);
-    }
     let remaining = mask;
     while bitand(lt(0, remaining), lt(0, load64(session))) {
       if bitand(remaining, 1) {

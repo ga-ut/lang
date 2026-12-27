@@ -1,5 +1,61 @@
 # Gaut performance and capacity baseline
 
+## Checked input, cache layout and source diagnostics in Gaut 0.6
+
+The 2026-12-27 comparison uses `ab44f15` as the starting point on Apple
+M4, macOS 27.2.1. Each condition had six warmup pairs followed by 80 pairs
+per build or 50 per program. Launch order alternated. Medians below include
+CPU (user plus system), elapsed time (process launch through exit and file
+I/O) and process peak RSS from `wait4`. There were 3,060 measured launches.
+
+The self-build rows use each revision's own compiler source. All other
+compilation comparisons use identical inputs with byte-for-byte output
+checks. Each compiler has a separate warm cache. The edit alternates one
+comment in the revised compiler source. Disk Map has native bindings and
+builds in full. The CLI runs one worker on the same `tests/fixtures` tree
+with `du` and a limit of 50. This measures a directory scan, not the GUI.
+
+| Input | CPU ms | Elapsed ms | Peak RSS KiB |
+|---|---:|---:|---:|
+| Each compiler builds itself · full | 13.737 → 14.102 (+2.7%) | 14.183 → 14.554 (+2.6%) | 3,040 → 3,040 |
+| Each compiler builds itself · warm | 7.518 → 7.585 (+0.9%) | 8.091 → 8.202 (+1.4%) | 4,464 → 4,464 |
+| Revised compiler · full | 14.037 → 14.326 (+2.1%) | 14.543 → 14.845 (+2.1%) | 3,040 → 3,040 |
+| Revised compiler · warm | 7.541 → 7.574 (+0.4%) | 7.990 → 8.025 (+0.4%) | 4,464 → 4,464 |
+| Original compiler · full | 13.733 → 14.067 (+2.4%) | 14.192 → 14.507 (+2.2%) | 3,040 → 3,040 |
+| Original compiler · warm | 7.490 → 7.545 (+0.7%) | 7.922 → 8.024 (+1.3%) | 4,464 → 4,464 |
+| Gaut OS · full | 10.381 → 10.673 (+2.8%) | 10.825 → 11.104 (+2.6%) | 2,976 → 2,976 |
+| Gaut OS · warm | 4.205 → 4.259 (+1.3%) | 4.665 → 4.698 (+0.7%) | 4,400 → 4,400 |
+| Disk Map · full | 6.979 → 7.093 (+1.6%) | 7.400 → 7.505 (+1.4%) | 2,752 → 2,752 |
+| Guide generator · full | 9.186 → 9.367 (+2.0%) | 9.603 → 9.782 (+1.9%) | 2,944 → 2,944 |
+| Guide generator · warm | 5.911 → 5.947 (+0.6%) | 6.354 → 6.393 (+0.6%) | 4,080 → 4,080 |
+| Host tools · full | 8.290 → 8.445 (+1.9%) | 8.699 → 8.855 (+1.8%) | 2,800 → 2,800 |
+| Host tools · warm | 5.712 → 5.764 (+0.9%) | 6.122 → 6.164 (+0.7%) | 3,872 → 3,872 |
+| Constants fixture · full | 1.609 → 1.611 (+0.1%) | 2.034 → 2.031 (-0.2%) | 2,016 → 2,016 |
+| Constants fixture · warm | 2.438 → 2.434 (-0.2%) | 2.832 → 2.824 (-0.3%) | 2,592 → 2,592 |
+| Comment edit · incremental | 8.384 → 8.454 (+0.8%) | 9.047 → 9.127 (+0.9%) | 4,464 → 4,464 |
+| Integer · run | 76.533 → 76.694 (+0.2%) | 77.140 → 77.273 (+0.2%) | 1,648 → 1,648 |
+| Hash · run | 35.288 → 35.281 (-0.0%) | 35.927 → 35.885 (-0.1%) | 1,712 → 1,712 |
+| Mixed · run | 40.017 → 40.033 (+0.0%) | 40.577 → 40.641 (+0.2%) | 1,648 → 1,648 |
+| Disk CLI · run | 2.795 → 2.816 (+0.7%) | 3.293 → 3.300 (+0.2%) | 2,448 → 2,448 |
+| Decimal input · run | 6.818 → 8.271 (+21.3%) | 7.317 → 8.772 (+19.9%) | 1,648 → 1,648 |
+
+The three arithmetic programs were byte-identical. Every measured pair
+produced matching output. The decimal benchmark reads a 20-digit maximum
+word and parses it 500,000 times per process. The baseline reads a prefix
+and allows arithmetic to wrap. The revised version validates all 20 bytes,
+checks for overflow and writes a word on success. These are different
+contracts. The timing difference includes the additional checks and output
+handling. The prefix reader is still available.
+
+The 19-unit macOS compiler grew from 5,577 to 5,611 nonblank noncomment
+lines and from 321 to 324 functions. Source including comments grew from
+233,011 to 234,993 bytes. The resident project grew from 5,957 to 5,986
+code lines. Across the nine changed implementation files, code lines grew
+from 3,181 to 3,215. The four retained file sizes stayed the same (macOS
+168,401 bytes, Linux hosted 135,168, ELF 114,688 and OS 139,264). The
+cache format remains `GAUTIN14`. Compiler identity still invalidates a cache
+produced by a different compiler build.
+
 ## Named state offsets and incremental reuse in Gaut 0.6
 
 On 2026-12-27 an Apple M4 running macOS 27.2.1 compared `a85f8f4` with

@@ -4,6 +4,33 @@ fn contains(extent, offset, length) {
   return bitand(eq(lt(extent, offset), 0), eq(lt(sub(extent, offset), length), 0));
 }
 
+# A region of whole words relative to an aligned base.
+fn words(extent, offset, length) {
+  let aligned = eq(bitand(bitor(offset, length), 7), 0);
+  return bitand(aligned, contains(extent, offset, length));
+}
+
+# Parse exactly size decimal bytes into one caller-owned word. Reject an
+# empty span or overflow before multiplying. Failure leaves out unchanged.
+fn parse(data, size, out) {
+  # The largest word ends in 5. At its prefix, only digits 0..5 fit.
+  let cutoff = 1844674407370955161;
+  let value = 0;
+  let ok = lt(0, size);
+  let i = 0;
+  while bitand(ok, lt(i, size)) {
+    let digit = sub(load8(add(data, i)), 48);
+    ok = lt(digit, 10);
+    if eq(lt(value, cutoff), 0) {
+      ok = bitand(eq(value, cutoff), lt(digit, 6));
+    }
+    if ok { value = add(mul(value, 10), digit); }
+    i = add(i, 1);
+  }
+  if ok { store64(value, out); }
+  return ok;
+}
+
 # Unsigned long division, including values above the signed word range.
 fn quotient(value, divisor) {
   let bit = 64;

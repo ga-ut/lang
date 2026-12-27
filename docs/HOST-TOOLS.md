@@ -55,12 +55,20 @@ platform = ../../adapters/linux/native.gaut
   lines beginning with `#` after whitespace are ignored. LF and CRLF work.
 - Selected entries reach the compiler in file order. A section can be
   reopened to place a target-specific module between common modules. Each
-  selected module name must occur once. The compiler opens files in selected
-  sections only. An unknown section, target or malformed entry fails the build.
+  selected module name must occur once. The compiler reports the path, line
+  and name of a second active binding before trying to open its file.
+  Bindings in different mutually exclusive targets can share a name.
+  The compiler opens files in selected sections only. An unknown section,
+  target or malformed entry fails the build.
 - Declare text in a regular module such as `text = strings.gaut`. The file
   can contain `const hello = "Hello, Gaut!\n";`. Refer to the address as
   `text.hello` and the UTF-8 byte count as `text.hello.size`. The count
   excludes the terminating zero byte. The module name is your choice.
+
+Keep shared helpers such as `span` in one `[modules]` section. Use the
+same adapter name in each applicable target section, as in the copy project.
+The selected units are explicit. The compiler does not search directories
+or add a dependency on behalf of another source file.
 
 The project file is limited to 16 KiB. Native `build` and `run` open each
 selected source once and keep its bytes and origin in a separate process-owned
@@ -318,6 +326,13 @@ This lets it emit an unchanged caller again when a different module
 moves a call target. The 64 headers still fit before the code at byte
 8192. Each selected word uses 24 bytes in the compiler workspace.
 
+Before replay the reader also checks the writer's record order. A cursor
+advances over declarations, each unit's name and source, alignment padding,
+calls, functions, access facts, optional scaled origins and loop records.
+Each unit must start where the preceding one ends. The last loop array
+must end at the file length. This catches misplaced records whose individual
+spans would otherwise fit. The on-disk representation remains `GAUTIN14`.
+
 The cache holds up to 4 MiB, including its tables, machine code and source.
 A missing, damaged or incompatible cache starts a cold build. Changing
 the target or compiler also starts a cold build. If the project outgrows
@@ -382,8 +397,13 @@ client/receipt.gaut:5:24: module settings.receipt: wrong argument count for exch
 `build` and `run` report the opened path, one-based line and byte column of
 the first character of the callee, and the calling module's manifest name.
 LF starts a line, CRLF counts as one line break, and a tab occupies one byte.
-An unresolved call ends with `unknown function NAME`. Arity errors include the
-expected and supplied counts, including for forward references. Other invalid
+For a qualified call the last dot separates the source unit and function.
+For example, `missing source unit helper.io for helper.io.read` means the
+selected project has no `helper.io` binding. Check the requested target,
+the spelling and the manifest. With a matching unit and a missing function,
+the message ends with `unknown function helper.io.read`. An unqualified
+missing function also uses `unknown function NAME`. Arity errors include
+the expected and supplied counts, including for forward references. Other invalid
 source continues to use the general compiler diagnostic. A rejected build
 preserves the previous output. Restore the zero-argument call, repeat the build
 and run the same test to receive `gaut-os: test passed` for all three requests.
@@ -444,3 +464,36 @@ In the service case, `service CUT BUSY MARKER` numbers frames starting at 1.
 Independent FIFO writers stop during the selected CUT frame. When the BUSY
 cell emits MARKER, the runner submits the following healthy frame before
 the stalled cell returns. It checks both verdicts and the final shutdown.
+
+
+## Checked inputs in ordinary Gaut
+
+List `span = path/to/gaut/compiler/span.gaut` once under `[modules]`.
+The following helpers operate on caller-supplied storage.
+
+- `span.parse(data, size, out)` reads at most `size` bytes. It requires a
+  nonempty sequence of ASCII decimal digits representing a value from zero
+  through 18446744073709551615. Leading zeros are allowed. No terminator is
+  required. On success it stores one word in `out` and returns 1. On failure
+  it returns 0 and leaves the output untouched. Provide readable input and
+  an aligned, writable eight-byte result. The case runner and Disk CLI now
+  use this routine. The older `span.number(cursor)` retains prefix parsing
+  and wrapping arithmetic for callers that specifically want that behavior.
+- `span.words(extent, offset, length)` requires the offset and length to be
+  multiples of eight and checks that the byte range fits. The base must
+  already be aligned. A zero-length range at an aligned end is valid.
+  The caller still chooses the field and owns the storage lifetime.
+  Use `span.contains` when unaligned byte spans are expected.
+
+```gaut
+const input = "42";
+
+fn main() {
+  memory result 8;
+  let status = 1;
+  if span.parse(input, input.size, result) {
+    status = sub(load64(result), 42);
+  }
+  return status;
+}
+```

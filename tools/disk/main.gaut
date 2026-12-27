@@ -16,15 +16,10 @@ fn usage() {
 }
 
 fn parse_limit(value) {
-  let number = 0;
-  while load8(value) {
-    let digit = sub(load8(value), 48);
-    if lt(9, digit) { drop usage(); }
-    number = add(mul(number, 10), digit);
-    if lt(rank.max_rows(), number) { drop usage(); }
-    value = add(value, 1);
-  }
-  if eq(number, 0) { drop usage(); }
+  memory out 8;
+  if eq(span.parse(value, sys.length(value), out), 0) { drop usage(); }
+  let number = load64(out);
+  if bitor(eq(number, 0), lt(rank.max_rows(), number)) { drop usage(); }
   return number;
 }
 
