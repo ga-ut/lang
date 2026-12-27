@@ -1,0 +1,33 @@
+fn main() {
+  let start = api.time();
+  memory args 48;
+  let offset = 0;
+  while lt(offset, 48) {
+    store64(0, add(args, offset));
+    offset = add(offset, 8);
+  }
+  # Compare the external getpid result to Darwin's direct syscall.
+  if eq(eq(api.pid(), host.trap(20, args)), 0) { host.exit(1); }
+
+  memory source 8;
+  memory dest 8;
+  store64(0x1122334455667788, source);
+  if api.compare(source, api.copy(dest, source, 8), 8) { host.exit(2); }
+  if api.clear(dest, 8) { host.exit(3); }
+  if load64(dest) { host.exit(4); }
+  # A negative C int occupies the low 32 bits of the returned word.
+  if eq(eq(shr(api.compare(dest, source, 8), 31), 1), 0) { host.exit(5); }
+
+  # A CGRect with origin (1, 2), width 3 and height 4, passed by value.
+  memory rect 32;
+  store64(0x3ff0000000000000, rect);
+  store64(0x4000000000000000, add(rect, 8));
+  store64(0x4008000000000000, add(rect, 16));
+  store64(0x4010000000000000, add(rect, 24));
+  if eq(eq(api.width(rect), 0x4008000000000000), 0) { host.exit(6); }
+  if eq(eq(api.max_y(rect), 0x4018000000000000), 0) { host.exit(7); }
+  if api.empty(rect) { host.exit(8); }
+  store64(0, add(rect, 24));
+  if eq(eq(api.empty(rect), 1), 0) { host.exit(9); }
+  return bitor(eq(start, 0), lt(api.time(), start));
+}

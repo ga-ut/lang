@@ -1,0 +1,25 @@
+fn main() {
+  let saved = exchange.state();
+  let failed = 0;
+  if eq(exchange.status(), 0) {
+    # Check the installation's cleared arena at both ends of ordinary storage.
+    let first = add(exchange.record(), 48);
+    let last = add(exchange.record(), 917496);
+    failed = bitor(load64(saved), load64(add(saved, 8)));
+    failed = bitor(failed, bitor(load64(first), load64(last)));
+    store64(1, first);
+    store64(2, last);
+    store64(exchange.target(), saved);
+    store64(exchange.version(), add(saved, 8));
+    drop exchange.request(exchange.target(), exchange.version(), step.amount());
+  } else {
+    failed = bitxor(exchange.status(), 1);
+    failed = bitor(failed, bitxor(exchange.target(), load64(saved)));
+    failed = bitor(failed, bitxor(exchange.version(), add(load64(add(saved, 8)), 1)));
+    failed = bitor(failed, lt(9, exchange.value()));
+    store8(add(48, exchange.value()), saved);
+    store8(10, add(saved, 1));
+    drop host.write(1, saved, 2);
+  }
+  return failed;
+}

@@ -8,7 +8,7 @@
 - RAM: 128 MiB beginning at `0x40000000`
 - console: PL011 UART at `0x09000000`
 - build input: command lines, multiline source, and checked binary requests over PL011
-- network device: absent
+- network device: absent on the default board, two local ports on [virt-net](#local-ethernet)
 - persistent workspace: optional 64 MiB backing file on the second CFI flash
   bank beginning at `0x04000000`
 - general disk and filesystem: absent
@@ -138,6 +138,13 @@ The EL1 exception continuation uses a separate protected stack, never the top
 of the child's arena. A fault returns the all-ones word, removes the cell record,
 and leaves the serial supervisor ready for the following request.
 
+A child can pass a quoted constant directly to `host.write`. When a child
+has static bytes, the word at image offset 52 has high half `0x434e` and
+low half equal to the packed byte count minus one. The payload starts at
+offset 56. The platform supplies its exact virtual range alongside the data
+arena for the active slot. One output buffer must stay within one range.
+The compiler emits no header for children without a byte payload.
+
 ## Uniform cell lifecycle v0a
 
 The common `cell` module uses caller-supplied fixed 32-byte records. A record
@@ -168,9 +175,16 @@ records start zeroed at cold boot and survive compiler rejection and re-entry.
 All are privileged-only. Normal serial execution selects slot 0;
 `platform.run_slot` verifies the same path for slot 1. Compiler-generation
 handoff continues through `call_image` with the original supervisor contract.
-Installation clears the selected data arena. Compilation clears the unused
-executable tail so a new cell cannot read the previous cell's retained bytes.
-This does not initialize function-local regions on each function invocation.
+Installation clears the full 1 MiB data arena and replaces all 256 KiB of
+code, including the tail zeroed by the compiler. Thus a shorter replacement
+cannot read the previous image. This does not initialize function-local
+regions on each function invocation.
+
+Cell installation and compiler handoff copy ordinary RAM. When both addresses
+are eight-byte aligned, `platform.copy_image` transfers complete words and
+then the remaining bytes. Unaligned copies use byte accesses throughout.
+The handoff copies only the compiled size. Device accesses keep the widths
+and order written in their drivers.
 
 Profile-3 `host.write` uses a CPU exception instead of direct device access.
 The adapter checks the complete buffer against platform-supplied data bounds
@@ -180,7 +194,7 @@ source spelling, returned byte count, and serial output stay unchanged.
 ## Bounded cell requests
 
 In one resident boot, send a `cell-owner-v2` frame to compile and install the
-owner in slot 1. Each `cell-request-v2` frame compiles a sender into slot 0,
+owner in slot 1. Each `cell-request-v2` frame installs a sender in slot 0,
 runs one synchronous exchange, then removes the sender. Each cell sees the
 same virtual addresses in its private arena. The adapter copies message words
 between these arenas while the cells are stopped.
@@ -235,6 +249,111 @@ platform can select the default adapter with
 `devices = .../gaut/adapters/gaut-os/devices.gaut` or supply their own
 module. [NVDLA application interface](NVDLA.md#resident-application-interface)
 
+### Consecutive sender requests
+
+The Gaut OS supervisor can reuse its padded compiler output between two
+successive command-10 dispatches. It compares the complete original frame
+before normalizing the command word. Profile, lengths, command, module
+order, names and every source byte must match. A request still goes through
+frame decoding, fresh installation, both entry steps on successful prepare,
+device or owner handling and retirement. Each exchange produces its own
+reply. No sender memory, handle or reply is reused.
+
+The supervisor stores the last successfully compiled frame in the first
+131072 bytes of the idle incremental input bank at `0x46000000`. The output
+remains at `0x47f30000`. A local byte count starts at zero on each compiler
+entry, including diagnostic recovery. Another dispatched command invalidates
+the match before any build or storage operation. Command 19 reloads the
+input bank from flash and writes candidates from the separate second bank.
+The sender path never modifies the candidate bank or writes flash. Profiles
+without cache RAM compile each sender normally.
+[Build counts and recovery](../tests/cases/sender-reuse.case)
+
+## Local Ethernet
+
+The [virt-net project](../os/boards/virt-net/gaut.project) selects a resident
+Gaut OS compiler with two modern virtio-mmio network devices. Both live on
+one single-CPU AArch64 `virt` machine. A QEMU hub connects the ports only
+to each other. QEMU reports that the hub has no host network connection.
+
+```text
+./dist/gaut build os/boards/virt-net /tmp/virt-net.img gaut-os
+./dist/gaut run . test ethernet
+```
+
+The regression builds the project with the retained guest compiler, boots
+that output to build it again, compares the two files and boots the second
+generation twice, once with delayed replies. A trusted console can submit command 10
+cells using `exchange`, [`protocol`](../os/boards/virt-net/abi.gaut) and
+[`link`](../os/boards/virt-net/client.gaut). Each call prepares one request.
+Return zero from the first entry. Inspect the reply on the second entry.
+
+| Request | Successful result |
+| --- | --- |
+| `link.send(port, frame, length)` | Transmit the supplied bytes. Raw TX accepts 1–1514 bytes, including short test frames. |
+| `link.receive(port, frame, capacity)` | Copy one complete frame into the caller's window. Capacity is 1–1514 bytes. |
+| `link.reflect(port)` | Swap the two six-byte addresses of a received frame and return it on the same port. |
+| `link.try_receive(port, frame, capacity)` | Check the receive queue once and copy a ready frame using the same bounds. |
+
+The version 1 target is `0x54454e`. The value word holds a byte offset
+from the exchange record in bits 0–31, the count in 32–47, the operation
+in 48–55 and port 0 or 1 in 56–63. Reflection uses zero offset and count.
+The supervisor checks the whole window against the sender's 917504 bytes
+and excludes the 48-byte prefix. A submitted window belongs to the cell
+exchange across these two entries. On receive the supervisor initializes
+exactly the returned bytes before re-entry. Errors preserve the window.
+The cell must keep the window clear of other live storage. The [test
+cell](../tests/fixtures/ethernet/frames.gaut) uses an unaligned window with
+guards on both sides.
+
+`exchange.status()` is 1 for success, 2 for an invalid request, 3 for a
+dropped frame, 4 for an idle receive timeout, 5 for a device failure or
+6 for an empty nonblocking receive.
+`exchange.value()` is the Ethernet byte count on success and zero on error.
+A receive waits up to two PL031 ticks. An empty port leaves its buffer posted
+and preserves pending data on the other port. A failed transmit or an invalid
+completion requires a device reset before the supervisor reuses DMA storage.
+
+After device setup, `try_receive` checks the used index once. When the queue
+is empty it returns control to the caller with the RX descriptor still posted.
+The operator can run another cell before checking again. Two identical
+polls install fresh senders and inspect the device twice. The Ethernet
+regression receives 60 bytes on the first poll and reports empty on the
+second. [Measured request cost](PERFORMANCE.md#consecutive-sender-requests)
+
+| Port | MMIO base | RX page | TX page | MAC |
+| --- | --- | --- | --- | --- |
+| 0 | `0x0a003e00` | `0x47810000` | `0x47811000` | `52:54:00:00:00:01` |
+| 1 | `0x0a003c00` | `0x47812000` | `0x47813000` | `52:54:00:00:00:02` |
+
+The [board module](../os/boards/virt-net/board.gaut) keeps the ready word
+at `0x47808200` and supplies four EL1-only pages. Each page contains one
+descriptor at offset 0, an available ring at 16, a used ring at 24 and
+packet storage at 64. The [driver](../os/drivers/virtio-net/driver.gaut)
+checks the returned index, descriptor ID and length before reading a frame.
+It accepts 26–1526 device bytes including the 12-byte virtio header.
+Reflection lends the completed RX buffer to TX and reposts it only after
+TX completes. The supervisor polls TX completion with a deadline and
+operates with translation and data caches off during device I/O.
+Ordering on a physical DMA bus requires its own
+board validation. [Virtio 1.2, section 5.1](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+
+### Interrupt-driven receive
+
+When a blocking receive finds a pending descriptor, the [board interrupt
+handler](../os/boards/virt-net/interrupt.gaut) enables the selected port's
+rising-edge interrupt (GICv2 ID 79 or 78) and arms PL031 (ID 34) for two
+ticks. It temporarily masks the UART interrupt (ID 33) at the distributor.
+Bytes already waiting in PL011 stay in its FIFO.
+
+EL1 leaves IRQ exceptions masked. It clears the previous pending edge,
+acknowledges the device and checks both the used ring and the timer before
+calling `cpu.wait();`. An interrupt arriving between the check and sleep
+remains pending. Every wake goes through the same checks. Completion,
+timeout and device error all disable the selected interrupt, clear its
+pending state, disarm the alarm and restore the UART interrupt.
+[Wait effect](GAUT-SPEC.md#10-platform-boundary) · [CPU measurements](PERFORMANCE.md#blocking-ethernet-receive)
+
 ## Three-cell approval
 
 Installing `cell-approver` (command 11) in slot 2 makes approval mandatory
@@ -283,8 +402,12 @@ The reference adapter stores its latest
 successful build cache in sectors 80–96 of the second CFI bank, beginning
 at `0x05400000`. The adapter verifies the written payload and writes its
 commit word last. The source catalog and durable settings occupy independent
-sectors. A missing commit or a damaged cache causes a cold build from the
-stored sources. A flash backing file retains this cache across boots.
+sectors. A missing commit, a damaged cache or an older format causes a cold
+build from the stored sources. A flash backing file retains this cache
+across boots. The resident compiler uses the same
+[GAUTIN14 records](HOST-TOOLS.md#incremental-builds) as the native compiler.
+It checks cached callers against the current callees' block lifetimes
+before publishing an image. Rejection preserves the last successful cache.
 
 The optional repository terminal command preloads its source arguments and
 sends text lines directly to the UART. At EOF it finishes a partial line and

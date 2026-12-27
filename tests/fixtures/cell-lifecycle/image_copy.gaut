@@ -1,0 +1,85 @@
+# Check every byte around a short transfer, including zero and partial words.
+fn short_copies(source_offset, destination_offset) {
+  memory source 80;
+  memory destination 80;
+  let i = 0;
+  while lt(i, 80) {
+    store8(add(i, 1), add(source, i));
+    i = add(i, 1);
+  }
+  let failed = 0;
+  let size = 0;
+  while lt(size, 66) {
+    i = 0;
+    while lt(i, 80) {
+      store8(0xa5, add(destination, i));
+      i = add(i, 1);
+    }
+    drop platform.copy_image(add(source, source_offset), add(destination, destination_offset), size);
+    i = 0;
+    while lt(i, 80) {
+      let expected = 0xa5;
+      let index = sub(i, destination_offset);
+      if lt(index, size) { expected = add(add(source_offset, index), 1); }
+      failed = bitor(failed, bitxor(expected, load8(add(destination, i))));
+      i = add(i, 1);
+    }
+    size = add(size, 1);
+  }
+  return failed;
+}
+
+# The compiler pads the full source image before handing it to the supervisor.
+fn install(image, size) {
+  let code = platform.code_arena(1);
+  let data = platform.data_arena(1);
+  let i = 0;
+  while lt(i, 262144) {
+    let value = 0;
+    if lt(i, size) {
+      let pattern = bitxor(add(i, size), bitxor(shr(i, 7), shr(i, 14)));
+      value = bitor(128, pattern);
+    }
+    store8(value, add(image, i));
+    i = add(i, 1);
+  }
+  i = 0;
+  while lt(i, 1048576) {
+    store64(0xffffffffffffffff, add(data, i));
+    i = add(i, 8);
+  }
+  store64(0x1111111111111111, sub(code, 8));
+  store64(0x2222222222222222, add(code, 262144));
+  store64(0x3333333333333333, sub(data, 8));
+  store64(0x4444444444444444, add(data, 1048576));
+  let handle = platform.install_slot(image, 1);
+  let failed = eq(handle, 0);
+  failed = bitor(failed, eq(verification.bytes_equal(image, code, 262144), 0));
+  i = 0;
+  while lt(i, 1048576) {
+    failed = bitor(failed, load64(add(data, i)));
+    i = add(i, 8);
+  }
+  failed = bitor(failed, bitxor(0x1111111111111111, load64(sub(code, 8))));
+  failed = bitor(failed, bitxor(0x2222222222222222, load64(add(code, 262144))));
+  failed = bitor(failed, bitxor(0x3333333333333333, load64(sub(data, 8))));
+  failed = bitor(failed, bitxor(0x4444444444444444, load64(add(data, 1048576))));
+  return bitor(failed, eq(platform.retire_cell(handle), 0));
+}
+
+fn main() {
+  memory image 262144;
+  memory message 8;
+  let failed = short_copies(8, 8);
+  failed = bitor(failed, short_copies(9, 8));
+  failed = bitor(failed, short_copies(8, 9));
+  failed = bitor(failed, short_copies(9, 9));
+  failed = bitor(failed, short_copies(9, 11));
+  failed = bitor(failed, install(image, 262144));
+  failed = bitor(failed, install(image, 37));
+  if eq(failed, 0) {
+    store64(0x0a6b6f2079706f63, message);
+    drop host.write(1, message, 8);
+  }
+  return failed;
+}

@@ -1,0 +1,50 @@
+# Check the same loops and ordered writes on the native host and in a child.
+expect	ABC
+run-source	tests/fixtures/loop-constants/values.gaut
+request	linux	tests/fixtures/loop-constants/values.gaut
+artifact	linux
+request	macos	tests/fixtures/loop-constants/values.gaut
+artifact	macos
+request	gaut-os	tests/fixtures/loop-constants/values.gaut
+artifact	board
+request	test	tests/fixtures/loop-constants/values.gaut
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\nABCgaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Repeated addresses must still observe each new byte in order.
+request	gaut-os	tests/fixtures/loop-constants/uart.gaut
+artifact	uart
+kernel	uart
+console	xyaBcD
+expect	XYAbCd
+boot
+
+# The bound, the stride and the repeated XOR each need a different
+# number of high chunks. All six MOVK instructions precede both loops.
+kernel	resident
+request	gaut-os	tests/support/codegen_metrics.gaut
+artifact	metrics
+begin	linux
+source	mix
+line	fn main() {
+line	  let x = 37;
+line	  let i = 0;
+line	  while lt(i, 0x300000030) {
+line	    let j = 2;
+line	    while j {
+line	      x = bitxor(x, 0x123456789abcdef0);
+line	      x = bitxor(x, 0x123456789abcdef0);
+line	      j = sub(j, 1);
+line	    }
+line	    i = add(i, 0x100010010);
+line	  }
+line	  return bitxor(x, 37);
+line	}
+end-source
+emit
+artifact	mix
+kernel	metrics
+binary	5	mix
+expect	2\t6\t0\n
+boot

@@ -1,7 +1,10 @@
-# Gaut specification - draft 0.5
+# Gaut specification - 0.6
 
 Gaut is the one semantic layer shared by the compiler, future kernel, and
 later frontends. It is deliberately small, unsafe, and direct.
+
+The 0.6 grammar, word semantics, primitive inventory and platform-effect
+inventory are frozen. The first public release of this baseline is v0.6.0.
 
 ## 1. One behavior, one primitive
 
@@ -58,9 +61,9 @@ its use site.
 
 ## 4. Lexical format
 
-Source is ASCII. Other input bytes are rejected. Space, tab, LF, and CR are
+Source outside quoted bytes is ASCII, including comments. Space, tab, LF, and CR are
 equivalent whitespace and separate tokens. A `#` begins a comment through LF
-or end of file.
+or end of file outside a quoted literal.
 
 - A decimal literal is one or more digits from `0` through `9`.
 - A hexadecimal literal starts with lowercase `0x` and contains one or more
@@ -73,7 +76,13 @@ Whitespace is ignored outside tokens; indentation and line breaks have no
 meaning. Decimal and hexadecimal literals produce the same `word`; the notation
 does not select a type. A value above the maximum 64-bit unsigned word or any
 malformed literal is rejected rather than truncated. Uppercase `0X` and `A-F`
-are not alternative spellings. There are no strings or escapes.
+are not alternative spellings.
+
+A double quote opens a byte literal only in a constant initializer. Its
+contents must be valid UTF-8. Unescaped ASCII control bytes (0–31 and 127),
+embedded zero, invalid encodings and unterminated literals are errors.
+The five escapes are `\n`, `\r`, `\t`, `\"` and `\\` for LF, CR,
+tab, double quote and backslash respectively. Spaces and `#` are data.
 
 ## 5. The only runtime type
 
@@ -93,7 +102,7 @@ second value type to select.
 - Allocation and conversion never happen implicitly.
 
 The compiler still distinguishes name categories at compile time. A value
-name, fixed-memory name, function name, primitive name, and effect name
+name, constant name, fixed-memory name, function name, primitive name, and effect name
 cannot be redeclared or used in a position that requires another category.
 This is name and arity validation, not a source-visible type system.
 
@@ -102,10 +111,12 @@ compiler or kernel failure that it prevents.
 
 ## 6. Canonical grammar and small-parser boundary
 
-The grammar below is the entire maintained source surface for draft 0.5.
+The grammar below is the entire maintained source surface for 0.6.
 
 ```text
-program    := function+
+unit       := constant+ function* | function+
+constant   := "const" name "=" (literal | quoted-bytes) ";"
+extent     := literal | name
 function   := "fn" name "(" parameters? ")" function-body
 parameters := name ("," name)*
 function-body := "{" statement* "return" expression ";" "}"
@@ -113,7 +124,7 @@ block      := "{" statement* "}"
 
 statement  := "let" name "=" expression ";"
             | name "=" expression ";"
-            | "memory" name literal ";"
+            | "memory" name extent ";"
             | "drop" expression ";"
             | call ";"
             | "if" expression block ("else" block)?
@@ -126,11 +137,11 @@ call       := name "(" arguments? ")"
 arguments  := expression ("," expression)*
 ```
 
-The lexer has ten token kinds: name, unsigned literal, left/right parenthesis,
-left/right brace, comma, equals, semicolon, and end-of-file. Keywords are
-ordinary names interpreted by statement position. Expression parsing needs one
-token of lookahead and three cases: literal, name, or call. There is no Pratt
-parser, precedence table, newline state, or backtracking.
+The lexer recognizes a name, unsigned literal, opening quote, left/right
+parenthesis, left/right brace, comma, equals, semicolon and end-of-file.
+The declaration reader consumes quoted bytes. Keywords are ordinary names
+interpreted by position. Expression parsing still uses one token of
+lookahead for literal, name or call.
 
 `let` introduces one initialized local. Plain assignment changes an existing
 local. Parameters and locals share one namespace; shadowing, redeclaration, and
@@ -139,7 +150,7 @@ assignment before declaration are errors.
 Every function ends with exactly one `return` and returns one word. `return`
 is not a general statement and therefore cannot occur inside `if`, `while`, or
 another nested block. Early return, void functions, and recursion are outside
-draft 0.5. Calls may name functions declared later in the same build request.
+0.6. Calls may name functions declared later in the same build request.
 Every call must resolve after all source units are parsed and must match
 parameter count. A direct or indirect call cycle is rejected.
 
@@ -152,7 +163,7 @@ a bare statement.
 ### 6.1 Named source units
 
 A build request contains one or more externally named source units. Each unit
-uses the grammar above and contains one or more function declarations. Source
+uses the grammar above and must contain at least one declaration. Source
 does not contain `module` or `import` declarations.
 
 - A module name is one or more ordinary name segments separated by dots.
@@ -173,10 +184,56 @@ compiler takes explicit module names and paths from the
 [project file](HOST-TOOLS.md#project-files) and supplies the selected units
 in the same build-request format.
 
+### 6.2 Module constants
+
+```gaut
+const stdout = 1;
+const greeting = "안녕, Gaut!\n";
+
+fn main() {
+  drop host.write(stdout, greeting, greeting.size);
+  return 0;
+}
+```
+
+Declare constants before the first function. An initializer is a single
+unsigned literal or quoted byte sequence. No expression is evaluated and
+no initializer runs at startup. The declaration name is one segment.
+It must be distinct from canonical names and from every other constant,
+function, parameter, local or fixed block in the same module. Assignment
+to a constant and calling it as a function are errors. A module may consist
+entirely of constants. Declaration order between modules has no effect on
+name resolution. An unqualified reference selects the current module.
+A qualified reference such as `ui.labels.greeting` selects module
+`ui.labels`. Ambiguous uses of a qualified name and a byte length are errors.
+
+- An unsigned constant has exactly the meaning of its literal. It can also
+  supply a positive fixed-memory extent.
+- A quoted constant is a word containing the byte address of static,
+  read-only storage. Its bytes remain live for the lifetime of the image.
+  Each declaration contributes its decoded UTF-8 bytes followed by one zero.
+  The suffix `.size` gives the byte count excluding that zero. For the
+  example above, the count is 14. An empty literal occupies one byte and
+  has size zero. The size can be used wherever a numeric constant is legal
+  in a function. Numeric constants have no size suffix.
+- The compiler rejects writes through known static addresses, including
+  stores and input buffers, and checks known spans including the terminator.
+  The ordinary limits on static analysis apply to aliases, conditional calls
+  and computed addresses. Maintaining valid addresses, alignment and read-only
+  access remains the programmer's responsibility. Only byte alignment is
+  guaranteed. Copy bytes into explicit `memory` for mutable storage.
+
+The current compiler packs at most 65536 bytes per build including terminators
+in declaration order. AArch64 uses a PC-relative address in the image.
+There is no per-call allocation. The ordinary image and source limits apply.
+The project reader handles these modules in the same way as functions.
+The [primitive inventory](PRIMITIVES.gaut) and [effect inventory](EFFECTS.gaut)
+use these declarations and ordinary calls to emit their rows.
+
 ## 7. Canonical value primitives
 
 Each name below has one arity, one meaning, and one primitive ID.
-`PRIMITIVES.tsv` is the machine-readable authoritative inventory. Compiler
+`PRIMITIVES.gaut` is the machine-readable authoritative inventory. Compiler
 dispatch, lowering coverage, and conformance coverage must be checked against
 that file; a backend must not maintain a second handwritten inventory.
 
@@ -204,7 +261,7 @@ human author must simulate.
 
 ## 8. Canonical memory primitives
 
-`memory name literal;` declares one fixed byte region. Its size is a positive
+`memory name extent;` declares one fixed byte region. Its size is a positive
 compile-time constant. The compiler aligns the region's base to eight
 bytes and decides its physical placement; no allocator is called at runtime.
 
@@ -250,6 +307,149 @@ Stores keep the low 8, 32, or 64 bits. Loads zero-extend 8- and 32-bit values.
 Misaligned or invalid addresses violate the Gaut program contract and may
 produce a target fault; no hidden check is inserted.
 
+For a named fixed block, the compiler checks a load or store when the
+address expression identifies that block and a constant byte offset. A bare
+block starts at offset zero. Nested `add` and `sub` of literals compute
+word constants. Adding a constant on either side of a block address or
+subtracting a constant from it preserves the block and updates the offset
+modulo 2^64. The entire access width must fit inside the declared size and
+the offset must be aligned to the width. Bounds take priority over alignment.
+Computing an end address is allowed. A scalar initialized or assigned from a
+known block address or word constant carries that information until its next
+assignment. At an `if` join, the compiler retains an offset and extent only
+when both paths agree, including the path which skips a branch. Equal
+extents and offsets suffice even when the two blocks have different names.
+Before checking a `while` condition or body, it forgets the incoming values
+of scalars assigned anywhere in the body. A definite assignment can establish
+a value again within the body. The loop exit also includes the path with
+zero iterations. Calls preserve the caller's scalars.
+
+A parameter can carry an address relative to the caller's block. The compiler
+records unconditional reads and writes at constant offsets from that parameter.
+Passing the parameter on to another function at a constant offset carries the
+same requirements back through the resolved, acyclic call graph. Each call
+with a known fixed-block argument must satisfy every required byte range and
+alignment. Diagnostics point to that call. Adding or subtracting a constant
+can bring an end address back inside its block before an access.
+
+The address may also combine two parameters with `add` or subtract an
+index parameter from a base with `sub`. A function can supply its own
+fixed block and take just the index. The compiler substitutes arguments
+from the same call, including constant displacements and aliases, until
+the result identifies a block and a constant byte offset. Width and
+alignment apply to the resulting address. For example, `load32(add(p, i))`
+can read the last four bytes of an eight-byte block when the arguments
+are its base plus one and the index three. An index of four would put
+the last byte outside the block. These rules also apply when the
+computed address is passed on to a helper.
+
+The index may be multiplied on either side by a constant word, or
+shifted left by a constant count. These operations apply to the index
+and its existing displacement. For instance, `mul(add(i, 1), 3)`
+contributes `3 * i + 3` bytes. Products and additions wrap as words.
+The low six bits of a shift count select the power of two. Scales
+can compose through unconditional calls. With a 16-byte block,
+`load64(add(p, shl(i, 3)))` accepts index one and rejects index two.
+Multiplication by a runtime stride still requires explicit validation.
+
+When a function returns a known constant or a supported expression of
+its parameters, the caller substitutes the arguments from that call.
+This applies through forward references, module boundaries and aliases.
+Two separately computed results at a branch join can agree after
+substitution. The same arithmetic rules apply to returned addresses,
+indices and transfer counts. For example, with the following helper an
+eight-byte block may supply the end address to a caller.
+
+```gaut
+fn end(p) { return add(p, 8); }
+
+fn main() {
+  memory block 8;
+  let edge = end(block);
+  store8(42, sub(edge, 1));
+  return load8(sub(edge, 1));
+}
+```
+
+The example returns 42. Replacing the last expression with `load8(edge)`
+is a compile error at the load. The caller owns `block` throughout both
+calls. A helper can also return a word read from its own live block.
+
+When the compiler can establish that the invocation owning a block
+has returned, it rejects a load, store, `host.read` or `host.write` using
+that address. The diagnostic identifies the access or the call that
+establishes the violation. For example, the following load is invalid
+even though all eight bytes fit the original declaration.
+
+```gaut
+fn main() {
+  return load64(make());
+}
+
+fn make() {
+  memory block 8;
+  store64(42, block);
+  return block;
+}
+```
+
+The check follows returned addresses through aliases and forwarding
+calls across modules. Returning a parameter preserves its caller's
+ownership. An unknown byte displacement can lose the exact range while
+preserving the owner. At a branch join, two expired addresses remain
+expired. If one path supplies a local block and the other an expired
+block, both have expired once this function returns. A transfer still
+requires a live buffer when its count is zero or known only at runtime.
+These are compile-time checks. The program contract also applies when
+the compiler cannot establish ownership, for example after storing an
+address in memory and loading it back.
+
+An access or forwarding call inside a conditional or loop body does not
+impose an unconditional requirement on its function's parameters. The
+caller must validate any unresolved range or lifetime, including accesses
+through raw addresses and indices loaded at runtime.
+
+The same block and offset rules apply to `host.read` and `host.write`.
+A transfer may start at any byte through the end of a live block. The
+compiler rejects a known offset greater than the block size even when
+the count is only available at runtime. The count must fit in the
+remaining bytes. At the end of a block only a count of zero fits. Even
+an empty transfer evaluates its arguments and invokes the selected adapter.
+An unconditional transfer carries this requirement back through callers
+even when the address and count arrive in different parameters. Each
+call supplies its own arguments. Constant additions and subtractions on
+either parameter wrap as words before the range check. The compiler checks
+the start as soon as the fixed range is known and checks the entire
+transfer when the count is also known. A callee can supply its own
+block. A constant multiplication or left shift can scale the count.
+The count and address may use different scales. Both wrap as words
+before the compiler compares the count with the remaining block size.
+For example, passing an eight-byte block and `9` to
+`send(base, count)` is invalid if it always
+executes `host.write(1, base, count)`. With the same block,
+`host.write(1, add(base, 9), load8(base))` fails for every possible
+count. At offset eight the caller must ensure a runtime count is zero.
+These checks emit no instructions and preserve the order of effects.
+
+For a buffer whose length arrives at runtime, a project can include
+the ordinary Gaut module `span = path/to/span.gaut`. Its function
+`span.contains(extent, offset, length)` returns one if the entire
+byte range fits and zero otherwise. All three arguments are unsigned
+words. A zero-length range fits at the end. The function only compares
+words. The caller supplies the actual extent of live storage and the
+length of the intended access. After a successful check, the caller
+forms the address explicitly. Wider accesses also require alignment.
+
+```gaut
+fn byte_or_zero(base, extent, offset) {
+  let value = 0;
+  if span.contains(extent, offset, 1) { value = load8(add(base, offset)); }
+  return value;
+}
+```
+
+[Range predicate](../gaut/compiler/span.gaut)
+
 ## 9. Control and function behavior
 
 `if` evaluates its condition once and executes exactly one explicit branch.
@@ -263,7 +463,10 @@ this compile-time reuse changes neither value lifetime nor call behavior. Slot
 selection is not source syntax and adds no runtime allocation or release step.
 The AArch64 backend may keep scalar parameters and locals in registers across
 loop iterations and function calls. It may also retain expression operands in
-temporary registers. Operands are evaluated left to right. An explicit load
+temporary registers. Each use of a local on the right of an assignment
+reads its value before the assignment, even across nested calls. The final
+operation may write its result directly to that local's register.
+Operands are evaluated left to right. An explicit load
 observes memory at that point, including when a later operand calls a function
 that writes to the same address. Calls preserve pending values, and each branch
 executes the memory accesses and platform effects of its selected path in order.
@@ -419,6 +622,14 @@ lowerings may differ only where the selected machine boundary requires it:
   `3`, the development board policy invokes PSCI `SYSTEM_OFF` for every
   status. In the settings service deployment any status aborts the cell entry
   and returns failure to the supervisor.
+- `cpu.wait();` issues an ordered interrupt wait at EL1 on profile `2`.
+  The AArch64 lowering completes preceding memory accesses with `DSB SY`
+  and issues `WFI`. It has no inputs or result. The caller configures
+  wake sources, checks the condition before sleeping and rechecks it after
+  each return, including immediate or unrelated wakeups. The effect leaves
+  interrupt masks, device acknowledgements and input queues to the caller.
+  A supplied module named `cpu` takes precedence in any unit order.
+  Profiles `1`, `3` and `4` resolve `cpu.wait` only as an ordinary module call.
 - `call_image(address)` is the irreducible profile `2` control-transfer
   operation. It preserves the resident supervisor continuation and runtime
   registers and calls a generated raw-image entry. A retained profile `2`
@@ -445,7 +656,7 @@ profile `3` request receives no implicit `platform`, `cell`, or `verification`
 module. Version 2 exchange builds explicitly supply `exchange` through their
 build request. All of these names follow ordinary module resolution.
 
-The complete effect IDs and arities are in `EFFECTS.tsv`. These are ordered,
+The complete effect IDs and arities are in `EFFECTS.gaut`. These are ordered,
 observable effects, not value primitives. The current freestanding adapter
 accepts a bounded serial request stream and one generated-image transfer at a
 time; it is not a file system.
@@ -456,7 +667,8 @@ enters an image at EL0, and restores the EL1 caller on return or access fault.
 An access fault returns the all-ones word. Table layout and cell policy belong
 to the supplied Gaut platform module. Profile-3 output uses the same
 `host.write` spelling through a checked exception adapter; the buffer must be
-inside the current cell data arena. The service adapter also returns the
+entirely inside the current cell data arena or its immutable byte payload.
+The service adapter also returns the
 all-ones word when an entry exceeds its board-clock budget or invokes
 `host.exit`. [Service deployment](OS.md#settings-service-availability-contract)
 
@@ -486,11 +698,36 @@ There is no second source-to-instruction route. Compiler, kernel, and user
 programs use the same primitive inventory and lowering. Container headers,
 entry setup, and image metadata remain separate platform construction.
 
-The reference parser passes primitive IDs and control-flow operations to
-`gaut/compiler/emitter.gaut`. This Gaut module selects AArch64 instructions
-for arithmetic, memory access, calls, branches and returns. It also lowers
-platform effects according to the build profile. The build request module
-writes the ELF or Mach-O header once it knows the final image size.
+The reference parser passes arithmetic and memory primitive IDs to
+`gaut/compiler/operands.gaut`. It can defer the final address addition
+or subtraction until the enclosing load or store has been checked.
+The access still occurs at its original position and width. The selector
+uses the existing operand registers and instruction writer in
+`gaut/compiler/emitter.gaut`, which also lowers calls, branches, returns
+and platform effects. The build request module writes the ELF or Mach-O
+header once it knows the final image size.
+
+When the entire condition of an `if` or `while` is `eq` or `lt`, the
+branch can consume the comparison directly. Both operands are still
+evaluated once in source order. A nested comparison, a stored result or
+a returned result still produces the word zero or one. Any other
+condition tests the entire word for zero.
+
+An arithmetic result, materialized comparison, block address, load or
+returned effect word can carry its final instruction site and template
+in the current operand. Only the immediately consuming assignment may
+change that instruction's destination. A pending shift first consumes
+its input and can itself write the destination. Stores have no result
+to redirect. Analysis counts each eliminated frame access when it
+computes the function size used for call placement.
+
+For a `while` and its nested loops, the AArch64 emitter may build
+literal words once before the outer condition. It does this only
+when the entire nest contains no user call or platform effect. A loop
+that executes zero times can still prepare those literal words.
+Preparing an address literal never reads the device or memory at that
+address. The load or store still occurs only when execution reaches
+that expression, with its original width and ordering.
 
 Each platform owns exactly one lowering function for each supported primitive.
 An unsupported primitive is a compile error. On a clean build, after every
@@ -540,7 +777,8 @@ Mach-O selected by the external build profile. The resident compiler accepts con
 children with non-overlapping compiler and child arenas and can hand control to
 one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
-source units without adding module or import syntax.
+source units without adding module or import syntax. Gaut 0.6 adds module
+constants and byte lengths while retaining the same runtime word and effects.
 
 ### AArch64 host programs
 
@@ -549,8 +787,9 @@ The host adapter uses the existing word grammar. Profiles `1` and `4` bind
 `host.startup()` and `host.trap(number, arguments)`. An externally supplied module named
 `host` takes precedence for these two names in every unit order. The first
 three startup words hold argc, argv and envp. On macOS the fourth points to
-15360 read-only application bytes in the Mach-O header page. The packager
-can fill those bytes before ad-hoc signing. The trap takes a buffer of six
+offset 1024 of the Mach-O header page. The compiler uses this stable address
+to find its executable section for cache identity. String constants live
+in the executable section after the entry stub. The trap takes a buffer of six
 argument words, writes the secondary result to its second word, and returns
 the primary word or negated Darwin errno. On Linux the fourth startup word
 is zero, and the trap returns the kernel's signed result. The static Linux

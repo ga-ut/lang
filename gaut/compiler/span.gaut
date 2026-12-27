@@ -1,0 +1,71 @@
+# An offset may equal the end only when the range is empty. Subtracting
+# first keeps the test valid for arguments up to the largest word.
+fn contains(extent, offset, length) {
+  return bitand(eq(lt(extent, offset), 0), eq(lt(sub(extent, offset), length), 0));
+}
+
+# A region of whole words relative to an aligned base.
+fn words(extent, offset, length) {
+  let aligned = eq(bitand(bitor(offset, length), 7), 0);
+  return bitand(aligned, contains(extent, offset, length));
+}
+
+# Parse exactly size decimal bytes into one caller-owned word. Reject an
+# empty span or overflow before multiplying. Failure leaves out unchanged.
+fn parse(data, size, out) {
+  # The largest word ends in 5. At its prefix, only digits 0..5 fit.
+  let cutoff = 1844674407370955161;
+  let value = 0;
+  let ok = lt(0, size);
+  let i = 0;
+  while bitand(ok, lt(i, size)) {
+    let digit = sub(load8(add(data, i)), 48);
+    ok = lt(digit, 10);
+    if eq(lt(value, cutoff), 0) {
+      ok = bitand(eq(value, cutoff), lt(digit, 6));
+    }
+    if ok { value = add(mul(value, 10), digit); }
+    i = add(i, 1);
+  }
+  if ok { store64(value, out); }
+  return ok;
+}
+
+# Unsigned long division, including values above the signed word range.
+fn quotient(value, divisor) {
+  let bit = 64;
+  let q = 0;
+  let remainder = 0;
+  while bit {
+    bit = sub(bit, 1);
+    remainder = bitor(shl(remainder, 1), bitand(shr(value, bit), 1));
+    if eq(lt(remainder, divisor), 0) { remainder = sub(remainder, divisor); q = bitor(q, shl(1, bit)); }
+  }
+  return q;
+}
+
+# Write backwards from the zero terminator. A full word needs at most
+# 20 digits and the caller supplies at least 21 bytes including the zero.
+fn decimal(end, value) {
+  store8(0, end);
+  let more = 1;
+  while more {
+    let part = quotient(value, 10);
+    end = sub(end, 1);
+    store8(add(48, sub(value, mul(part, 10))), end);
+    value = part;
+    more = lt(0, value);
+  }
+  return end;
+}
+
+# Read a decimal prefix terminated by a nondigit. As in other word
+# arithmetic, the result wraps. Source literal checks stay in the lexer.
+fn number(cursor) {
+  let value = 0;
+  while bitand(lt(47, load8(cursor)), lt(load8(cursor), 58)) {
+    value = add(mul(value, 10), sub(load8(cursor), 48));
+    cursor = add(cursor, 1);
+  }
+  return value;
+}

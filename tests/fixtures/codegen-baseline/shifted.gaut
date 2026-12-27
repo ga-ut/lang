@@ -1,0 +1,5 @@
+fn main() {
+  let value = 13;
+  value = add(value, shl(value, 8));
+  return bitxor(sub(value, 4096), 0xfffffffffffffd0d);
+}

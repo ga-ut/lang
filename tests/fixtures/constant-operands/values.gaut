@@ -1,0 +1,92 @@
+# Compare literal right operands with the same operations on parameters.
+fn check(sum, difference, same, below, x, n) {
+  let failed = bitor(bitxor(sum, add(x, n)), bitxor(difference, sub(x, n)));
+  failed = bitor(failed, bitxor(same, eq(x, n)));
+  return bitor(failed, bitxor(below, lt(x, n)));
+}
+
+fn constants(x) {
+  let failed = check(add(x, 0), sub(x, 0), eq(x, 0), lt(x, 0), x, 0);
+  failed = bitor(failed, check(add(x, 4095), sub(x, 4095), eq(x, 4095), lt(x, 4095), x, 4095));
+  failed = bitor(failed, check(add(x, 4096), sub(x, 4096), eq(x, 4096), lt(x, 4096), x, 4096));
+  failed = bitor(failed, check(add(x, 4097), sub(x, 4097), eq(x, 4097), lt(x, 4097), x, 4097));
+  failed = bitor(failed, check(add(x, 0xfff000), sub(x, 0xfff000),
+                               eq(x, 0xfff000), lt(x, 0xfff000), x, 0xfff000));
+  failed = bitor(failed, check(add(x, 0xffffffffffffffff), sub(x, 0xffffffffffffffff),
+                               eq(x, 0xffffffffffffffff), lt(x, 0xffffffffffffffff), x, 0xffffffffffffffff));
+  return failed;
+}
+
+fn neighbors(n) {
+  return bitor(constants(sub(n, 1)), bitor(constants(n), constants(add(n, 1))));
+}
+
+fn check_shift(left, right, x, n) {
+  return bitor(bitxor(left, shl(x, n)), bitxor(right, shr(x, n)));
+}
+
+fn shifts(x) {
+  let failed = check_shift(shl(x, 0), shr(x, 0), x, 0);
+  failed = bitor(failed, check_shift(shl(x, 63), shr(x, 63), x, 63));
+  failed = bitor(failed, check_shift(shl(x, 64), shr(x, 64), x, 64));
+  failed = bitor(failed, check_shift(shl(x, 65), shr(x, 65), x, 65));
+  return bitor(failed, check_shift(shl(x, 0xffffffffffffffff), shr(x, 0xffffffffffffffff),
+                                   x, 0xffffffffffffffff));
+}
+
+# Independent word results also check operand order and zero extension.
+fn combined(x, y) {
+  let failed = bitxor(add(x, shl(y, 13)), 0x187654320fededef);
+  failed = bitor(failed, bitxor(sub(x, shr(y, 7)), 0x7f258bf258bf258b));
+  failed = bitor(failed, bitxor(sub(shl(y, 1), x), 0x7c962fc962fc9633));
+  failed = bitor(failed, bitxor(bitand(x, shr(y, 4)), 0x0121412181214121));
+  failed = bitor(failed, bitxor(bitor(x, shl(y, 17)), 0xf533edefedabcdef));
+  failed = bitor(failed, bitxor(bitxor(x, shr(y, 7)), 0x80defc12b947658b));
+  failed = bitor(failed, bitxor(bitxor(x, shl(x, 13)), 0xe98fb452f0162def));
+  failed = bitor(failed, lt(x, shr(y, 1)));
+  return bitor(failed, bitxor(lt(x, shl(y, 1)), 1));
+}
+
+fn update(cell) {
+  let old = load64(cell);
+  if lt(old, 4096) { store64(add(old, 4096), cell); }
+  else { store64(sub(old, 4097), cell); }
+  return old;
+}
+
+# Seven left operands survive while the innermost call changes the cell.
+fn deep(x, cell) {
+  return sub(shl(x, 13), sub(shr(x, 7), sub(add(x, 4096), sub(shl(x, 63),
+         sub(shr(x, 65), sub(sub(x, 4097), sub(shl(x, 64), update(cell))))))));
+}
+
+fn register_shifts() {
+  let value = 3;
+  let total = 0;
+  let rounds = 2;
+  while rounds {
+    total = add(total, shl(value, 2));
+    value = shl(value, 1);
+    rounds = sub(rounds, 1);
+  }
+  return bitor(bitxor(total, 36), bitxor(value, 12));
+}
+
+fn main() {
+  let failed = bitor(neighbors(0), neighbors(4095));
+  failed = bitor(failed, register_shifts());
+  failed = bitor(failed, neighbors(0x1000000));
+  failed = bitor(failed, bitxor(shr(shl(0xffffffffffffffff, 1), 1), 0x7fffffffffffffff));
+  failed = bitor(failed, shl(shl(3, 63), 1));
+  failed = bitor(failed, bitor(neighbors(4096), neighbors(4097)));
+  failed = bitor(failed, bitor(neighbors(0xfff000), neighbors(0xffffffffffffffff)));
+  let x = 0x8123456789abcdef;
+  failed = bitor(failed, shifts(x));
+  failed = bitor(failed, combined(x, 0xfedcba9876543211));
+  memory cell 8;
+  store64(4095, cell);
+  failed = bitor(failed, bitxor(deep(x, cell), 0xa95f92c5f92c4d4d));
+  failed = bitor(failed, bitxor(deep(x, cell), 0xa95f92c5f92c3d4d));
+  failed = bitor(failed, bitxor(load64(cell), 4094));
+  return eq(eq(failed, 0), 0);
+}

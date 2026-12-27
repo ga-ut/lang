@@ -1,0 +1,203 @@
+# Pass tools/disk/check/sample and optionally a stable, wide tree.
+fn require(ok, code) {
+  if eq(ok, 0) { host.exit(code); }
+  return 0;
+}
+
+fn check_scan(state, mode, query, limit, matches) {
+  memory plan 48;
+  drop task.detect(plan, 0);
+  let status = scan.run(state, sys.arg(1), mode, query, limit, plan);
+  drop require(eq(status, 0), 10);
+  drop require(eq(load64(state), 3), 11);
+  drop require(eq(load64(add(state, 8)), 1), 12);
+  drop require(eq(load64(add(state, 16)), 14), 13);
+  drop require(eq(load64(add(state, 72)), matches), 14);
+  return load64(add(state, 120));
+}
+
+fn check_budget() {
+  memory plan 48;
+  drop task.plan(plan, 10, 4, 0);
+  drop require(eq(load64(add(plan, 16)), 4), 60);
+  drop require(eq(load64(add(plan, 24)), 8), 61);
+  drop task.plan(plan, 3, 4, 8);
+  drop require(eq(load64(add(plan, 16)), 3), 62);
+  drop task.plan(plan, 0, 4, 8);
+  drop require(eq(load64(add(plan, 16)), 1), 63);
+  drop task.plan(plan, 64, 64, 0);
+  drop require(eq(load64(add(plan, 16)), ranges.max_jobs()), 64);
+  return 0;
+}
+
+# Several name lengths exercise the packed queue. The dominant folder
+# can appear anywhere. Unknown or nearly balanced counts keep the split.
+fn enqueue(frame, end, name, count) {
+  memory item 56;
+  let at = load64(add(frame, 32));
+  store64(name, item);
+  store64(sys.length(name), add(item, 8));
+  store64(count, add(item, 32));
+  drop scan.queue(frame, item, end);
+  return at;
+}
+
+fn check_balance() {
+  memory frame 256;
+  memory state 144;
+  memory buffer 262144;
+  let end = add(frame, 256);
+  store64(0, add(state, 16));
+  store64(0, add(state, 24));
+  drop scan.push(frame, 0, 0, 0, state);
+  let a = enqueue(frame, end, text.du, 2);
+  let b = enqueue(frame, end, text.allocated, 2);
+  let c = enqueue(frame, end, text.summary, 2);
+  drop require(eq(task.dominant(frame), 0), 80);
+  store32(14, add(b, 4));
+  drop require(eq(task.dominant(frame), 0), 81);
+  store32(99, add(b, 4));
+  drop require(eq(task.dominant(frame), b), 82);
+  store32(0xffffffff, add(c, 4));
+  drop require(eq(task.dominant(frame), 0), 83);
+  store32(2, add(b, 4));
+  store32(99, add(c, 4));
+  drop require(eq(task.dominant(frame), c), 84);
+  store32(2, add(c, 4));
+  store32(99, add(a, 4));
+  drop require(eq(task.dominant(frame), a), 85);
+  let fd = disk.root(sys.arg(1));
+  let dev = disk.device(fd);
+  drop require(disk.can_split(fd, text.dot, dev, 1, buffer), 86);
+  drop require(eq(disk.can_split(fd, text.dot, dev, 2, buffer), 0), 87);
+  drop platform.close(fd);
+  return 0;
+}
+
+# The matching name in the second range cannot claim the first one's
+# allocation. Every multiply linked file participates, even a non-match.
+fn check_links() {
+  memory state 144;
+  memory slot 256;
+  memory list 16432;
+  let i = 0;
+  while lt(i, 144) { store64(0, add(state, i)); i = add(i, 8); }
+  store64(1, list);
+  store64(0, add(list, 8));
+  store64(list, add(state, 120));
+  store64(task.journal_start(slot), add(slot, 136));
+  drop task.record(slot, 42, 10, 4096, 0);
+  drop task.replay(state, slot);
+  store64(task.journal_start(slot), add(slot, 136));
+  drop task.record(slot, 42, 10, 4096, text.file);
+  drop task.replay(state, slot);
+  drop require(eq(load64(add(state, 24)), 4096), 65);
+  drop require(eq(load64(add(state, 40)), 1), 66);
+  drop require(eq(load64(add(list, 8)), 1), 67);
+  drop require(eq(load64(load64(rank.row(list, 0))), 0), 68);
+  drop process.release(load64(add(state, 88)), 4194304);
+  return 0;
+}
+
+fn same(left, right, size) {
+  let pos = 0;
+  while lt(pos, size) {
+    drop require(eq(load8(add(left, pos)), load8(add(right, pos))), 70);
+    pos = add(pos, 1);
+  }
+  return 0;
+}
+
+fn compare(root, mode) {
+  memory plan 48;
+  memory serial 144;
+  memory split 144;
+  let query = 0;
+  if eq(mode, 3) { query = text.file; }
+  drop task.detect(plan, 1);
+  drop require(eq(scan.run(serial, root, mode, query, 7, plan), 0), 71);
+  drop task.detect(plan, 4);
+  drop require(eq(scan.run(split, root, mode, query, 7, plan), 0), 72);
+  if lt(1, load64(add(plan, 16))) {
+    drop require(lt(1, load64(add(plan, 32))), 73);
+  }
+  drop same(serial, split, 80);
+  if mode {
+    let a = load64(add(serial, 120));
+    let b = load64(add(split, 120));
+    drop same(a, b, 16);
+    let count = load64(add(a, 8));
+    let i = 0;
+    while lt(i, count) {
+      let left = load64(rank.row(a, i));
+      let right = load64(rank.row(b, i));
+      drop same(left, right, add(25, sys.length(add(left, 24))));
+      i = add(i, 1);
+    }
+  }
+  drop scan.finish(serial);
+  drop scan.finish(split);
+  return 0;
+}
+
+fn main() {
+  memory state 144;
+  let argc = load64(host.startup());
+  drop require(bitor(eq(argc, 2), eq(argc, 3)), 2);
+  drop check_budget();
+  drop check_balance();
+  drop check_links();
+  if eq(argc, 3) {
+    let mode = 0;
+    while lt(mode, 4) { drop compare(sys.arg(2), mode); mode = add(mode, 1); }
+  }
+  drop require(eq(check_scan(state, 0, 0, 0, 0), 0), 15);
+  drop scan.finish(state);
+
+  # The three direct children must add up to the full scan, including
+  # the nested file. Filesystem allocation units may vary.
+  let list = check_scan(state, 1, 0, 3, 3);
+  drop require(eq(load64(add(list, 8)), 3), 20);
+  let i = 0;
+  let allocated = 0;
+  let logical = 0;
+  let folders = 0;
+  while lt(i, 3) {
+    let row = load64(rank.row(list, i));
+    allocated = add(allocated, load64(row));
+    logical = add(logical, load64(add(row, 8)));
+    if eq(load64(add(row, 16)), 2) {
+      folders = add(folders, 1);
+      drop require(eq(load64(add(row, 8)), 7), 21);
+    }
+    i = add(i, 1);
+  }
+  drop require(eq(folders, 1), 22);
+  drop require(eq(logical, 14), 23);
+  drop require(eq(allocated, load64(add(state, 24))), 24);
+  drop scan.finish(state);
+
+  list = check_scan(state, 2, 0, 2, 3);
+  drop require(eq(load64(add(list, 8)), 2), 30);
+  drop scan.finish(state);
+
+  # Prefix and suffix matches both count even with one slot.
+  list = check_scan(state, 3, text.file, 1, 2);
+  drop require(eq(load64(add(list, 8)), 1), 40);
+  drop require(eq(rank.contains(text.file, text.file.size, text.files, text.files.size), 0), 41);
+  drop scan.finish(state);
+
+  # Tie-break by bytewise path. Reuse the discarded row on insertion.
+  list = check_scan(state, 3, text.usage, 2, 0);
+  drop rank.offer(list, text.find, 1, 9, 100);
+  drop rank.offer(list, text.du, 1, 10, 100);
+  drop rank.offer(list, text.file, 1, 9, 100);
+  drop rank.offer(list, text.big, 1, 11, 99);
+  let first = load64(rank.row(list, 0));
+  let second = load64(rank.row(list, 1));
+  drop require(eq(load64(add(first, 8)), 10), 50);
+  drop require(eq(load64(add(second, 8)), 9), 51);
+  drop require(rank.contains(add(second, 24), text.file.size, text.file, text.file.size), 52);
+  drop scan.finish(state);
+  return 0;
+}

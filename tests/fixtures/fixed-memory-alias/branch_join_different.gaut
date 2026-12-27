@@ -1,0 +1,11 @@
+fn main() {
+  memory block 24;
+  let address = add(block, 24);
+  if eq(1, 0) {
+    address = add(block, 8);
+  } else {
+    address = add(block, 16);
+  }
+  store64(43, address);
+  return sub(load64(address), 43);
+}

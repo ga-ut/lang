@@ -1,0 +1,3 @@
+fn pick(base, index) {
+  return add(independent.tail(base), mul(index, 2));
+}

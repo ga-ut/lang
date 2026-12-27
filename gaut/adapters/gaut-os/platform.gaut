@@ -58,6 +58,15 @@ fn cell_tables(slot) {
   store64(0x47e00000, add(root, 24576));
   store64(0x47f00000, add(root, 24584));
   store64(service_mode(), add(root, 24592));
+  # The optional child header at byte 52 describes only the immutable
+  # payload. Code and padding remain outside both output buffer ranges.
+  let header = load32(add(code_base, 52));
+  store64(0xffffffffffffffff, add(root, 24600));
+  if eq(shr(header, 16), 0x434e) {
+    let start = 0x47c00038;
+    store64(start, add(root, 24600));
+    store64(add(start, add(bitand(header, 65535), 1)), add(root, 24608));
+  }
   store64(bitor(ram, 3), add(root, 8));
   index = 0;
   while lt(index, 64) {
@@ -99,6 +108,15 @@ fn maximum_image_size() {
 
 fn copy_image(source, destination, size) {
   let index = 0;
+
+  # Both images are ordinary RAM. Copy only complete, aligned words.
+  if eq(bitand(bitor(source, destination), 7), 0) {
+    let whole = sub(size, bitand(size, 7));
+    while lt(index, whole) {
+      store64(load64(add(source, index)), add(destination, index));
+      index = add(index, 8);
+    }
+  }
 
   while lt(index, size) {
     store8(load8(add(source, index)), add(destination, index));

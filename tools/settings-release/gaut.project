@@ -1,5 +1,6 @@
 [modules]
-@text = strings.tsv
+span = ../../gaut/compiler/span.gaut
+text = strings.gaut
 
 [targets.macos]
 os = ../host/darwin.gaut

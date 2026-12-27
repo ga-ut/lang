@@ -1,0 +1,26 @@
+# Compare the portable public helper with a flat equivalent on each target.
+project	macos	tests/fixtures/runtime-span/gaut.project	tests/fixtures/runtime-span/one.units
+project	linux	tests/fixtures/runtime-span/gaut.project	tests/fixtures/runtime-span/one.units
+project	gaut-os	tests/fixtures/runtime-span/gaut.project	tests/fixtures/runtime-span/one.units
+project	child	tests/fixtures/runtime-span/gaut.project	tests/fixtures/runtime-span/one.units
+
+# Malformed unit headers and spans must reject and leave the guest ready for the next child.
+raw	3	16	04000000000000000100000000000000
+request	test	tests/fixtures/runtime-span
+raw	3	32	0400000000000000010000000000000011000000000000000000000000000000
+request	test	tests/fixtures/runtime-span
+raw	3	35	0400000000000000010000000000000003000000000000000800000000000000617070
+request	test	tests/fixtures/runtime-span
+raw	3	32	040000000000000001000000000000000000000000000000ffffffffffffffff
+request	test	tests/fixtures/runtime-span
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

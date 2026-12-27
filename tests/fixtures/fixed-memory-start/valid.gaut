@@ -1,0 +1,18 @@
+fn main() {
+  memory buffer 8;
+  store8(0, buffer);
+  store8(65, add(buffer, 7));
+  let end = add(buffer, 8);
+  let failed = send(end, load8(buffer));
+  store8(1, buffer);
+  failed = bitor(failed, bitxor(send(sub(end, 1), load8(buffer)), 1));
+  # With flag one the guarded helper performs no transfer.
+  return bitor(failed, guarded(add(end, 1), load8(buffer)));
+}
+
+fn send(address, count) { return host.write(1, address, count); }
+fn guarded(address, flag) {
+  let result = 0;
+  if eq(flag, 0) { result = send(address, 1); }
+  return result;
+}

@@ -1,0 +1,20 @@
+fn read(uart, reg) { return load32(add(uart, shl(reg, 2))); }
+fn echo(uart, packet, index) {
+  while bitand(read(uart, 6), 16) {}
+  let byte = bitand(read(uart, 0), 255);
+  store8(byte, add(packet, mul(index, 2)));
+  store32(byte, uart);
+  return byte;
+}
+
+fn send(packet, index) { return host.write(1, add(packet, mul(2, index)), 1); }
+
+fn main() {
+  memory packet 5;
+  let uart = 0x09000000;
+  let pair = bitor(shl(echo(uart, packet, 1), 8), echo(uart, packet, 0));
+  if eq(pair, 0x6162) { drop send(packet, 0); }
+  if eq(echo(uart, packet, 2), 99) { drop send(packet, 1); }
+  store32(33, uart);
+  return 0;
+}

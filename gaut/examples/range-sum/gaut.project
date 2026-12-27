@@ -1,0 +1,9 @@
+[modules]
+span = ../../compiler/span.gaut
+text = strings.gaut
+task = sum.gaut
+ranges = ../../native/ranges.gaut
+sys = ../../native/sys.gaut
+
+[targets.macos]
+process = ../../adapters/macos/process.gaut

@@ -1,0 +1,15 @@
+[modules]
+span = ../../../gaut/compiler/span.gaut
+text = ../strings.gaut
+app = check.gaut
+scan = ../scan.gaut
+ranges = ../../../gaut/native/ranges.gaut
+task = ../parallel.gaut
+rank = ../rank.gaut
+report = ../report.gaut
+sys = ../../../gaut/native/sys.gaut
+
+[targets.macos]
+process = ../../../gaut/adapters/macos/process.gaut
+disk = ../darwin.gaut
+platform = ../../../gaut/adapters/macos/native.gaut

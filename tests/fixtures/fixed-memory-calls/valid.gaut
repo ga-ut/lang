@@ -1,0 +1,32 @@
+# An end pointer is a valid argument. Only the preceding word is accessed.
+fn main() {
+  memory small 8;
+  memory large 24;
+  let end = add(small, 8);
+  drop write_last(17, end);
+  drop write_last(25, add(large, 24));
+  let sum = add(read(small), read(add(large, 16)));
+  let failed = bitor(bitxor(distance(small, end), 8), bitxor(sum, 42));
+  store64(17, add(large, 8));
+  failed = bitor(failed, bitxor(pair(add(large, 16)), 42));
+  failed = bitor(failed, bitxor(rebased(add(large, 1)), 17));
+  failed = bitor(failed, read_if_present(end, 0));
+  return bitor(failed, bitxor(read_if_present(small, 8), 17));
+}
+
+fn distance(first, end) { return sub(end, first); }
+fn write_last(value, end) {
+  store64(value, sub(end, 8));
+  return 0;
+}
+fn read(address) { return load64(address); }
+fn pair(base) { return add(load32(base), load64(sub(base, 8))); }
+fn rebased(address) {
+  address = add(address, 7);
+  return read(address);
+}
+fn read_if_present(address, length) {
+  let value = 0;
+  if length { value = bitor(load64(address), read(address)); }
+  return value;
+}

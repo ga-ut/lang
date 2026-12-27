@@ -1,0 +1,179 @@
+# Paths are owned by the event loop. Never retain a name borrowed from a
+# scan mapping or a file panel after its lifetime. Only commit a path once
+# its entire snapshot is available.
+fn copy_path(to, value) {
+  let length = sys.length(value);
+  let ok = bitand(lt(0, length), lt(length, rank.path_capacity()));
+  if ok {
+    drop sys.copy(to, value, add(length, 1));
+    while bitand(lt(1, length), eq(load8(add(to, sub(length, 1))), 47)) {
+      length = sub(length, 1);
+      store8(0, add(to, length));
+    }
+  }
+  return ok;
+}
+
+fn parent(to, path) {
+  let length = sys.length(path);
+  while bitand(lt(1, length), eq(eq(load8(add(path, sub(length, 1))), 47), 0)) {
+    length = sub(length, 1);
+  }
+  if lt(1, length) { length = sub(length, 1); }
+  store8(0, sys.copy(to, path, length));
+  return to;
+}
+
+fn start(target, controls, both) {
+  let message = text.loading;
+  if both { message = text.comparing; }
+  let pending = worker.start(target, both);
+  if pending { drop ui.note(controls, report.str(message), ui.mint()); }
+  else { drop ui.note(controls, report.str(text.failure), ui.orange()); }
+  return pending;
+}
+
+fn details(controls, item) {
+  let name = report.filename(add(item, 24));
+  let info = report.join(report.suffix(name, text.bar), report.size(load64(item)));
+  info = report.join(report.suffix(info, text.bar), report.str(text.logical_title));
+  info = report.join(report.suffix(info, text.space), report.size(load64(add(item, 8))));
+  return ui.note(controls, info, ui.white());
+}
+
+# AppKit can deliver an accessibility action while waiting for an event.
+# Bound that wait to 1/16 s while idle. During a scan, process queued
+# input first and wait on the reader only when there is no input.
+fn dispatch(app, win, controls, busy) {
+  let date = api.class_named(text.date_class);
+  let interval = 0x3fb0000000000000;
+  if busy { interval = 0; }
+  let limit = api.get_scalar(date, api.selector(text.after), interval);
+  let mode = report.str(text.mode);
+  let event = api.next_event(app, api.selector(text.next_event), sub(0, 1), limit, mode, 1);
+  let action = 0;
+  if event {
+    let kind = appkit.get(event, text.kind);
+    if eq(kind, 10) {
+      if bitand(appkit.get(event, text.flags), shl(1, 20)) {
+        let code = bitand(appkit.get(event, text.key), 65535);
+        if bitor(eq(code, 12), eq(code, 13)) { action = 6; }
+        if eq(code, 31) { action = 1; }
+        if eq(code, 15) { action = 2; }
+        if eq(code, 126) { action = 4; }
+      }
+    }
+    if eq(action, 0) {
+      drop appkit.set(app, text.send_event, event);
+    }
+    if eq(action, 6) { drop appkit.set(win, text.perform_close, 0); }
+  }
+  let sent = ui.read_action(controls);
+  if eq(action, 0) { action = sent; }
+  if busy {
+    if eq(bitor(action, event), 0) { drop worker.wait(busy); }
+  }
+  return action;
+}
+
+# Open, refresh, compare, up and home have ids 1..5. Tile and list id
+# 100 + i always refer to the same row of the currently displayed map.
+fn run(app, win, input) {
+  memory controls 16384;
+  memory current 16384;
+  memory original 16384;
+  memory target 16384;
+  drop ui.bind(controls);
+  store8(0, current);
+  let job = 0;
+  let pending = 0;
+  let depth = 0;
+  let next_depth = 0;
+  drop view.render(win, controls, 0, current, 0);
+  let visible = appkit.show(app, win);
+  if input {
+    let location = appkit.get(ui.url(input), text.filesystem);
+    if location {
+      if copy_path(target, location) { pending = start(target, controls, 0); }
+    }
+    if eq(pending, 0) { drop ui.note(controls, report.str(text.invalid), ui.orange()); }
+  }
+  while bitand(lt(0, visible), appkit.visible(win)) {
+    let pool = appkit.begin_pool();
+    let action = dispatch(app, win, controls, pending);
+    if appkit.visible(win) {
+      if job { drop view.scroll(controls, job); }
+      if pending {
+        let status = worker.poll(pending);
+        if status {
+          if eq(status, 1) {
+            drop worker.release(job);
+            job = pending;
+            depth = next_depth;
+            drop copy_path(current, target);
+            if eq(depth, 0) { drop copy_path(original, current); }
+            drop view.render(win, controls, job, current, depth);
+          } else {
+            drop worker.release(pending);
+            drop ui.note(controls, report.str(text.failure), ui.orange());
+          }
+          pending = 0;
+        }
+      } else {
+        let source = 0;
+        next_depth = depth;
+        if eq(action, 1) {
+          source = ui.choose(current);
+          next_depth = 0;
+        }
+        if job {
+          if bitor(eq(action, 2), eq(action, 3)) { source = current; }
+          if bitand(eq(action, 4), lt(0, depth)) {
+            source = parent(target, current);
+            next_depth = sub(depth, 1);
+          }
+          if eq(action, 5) { source = original; next_depth = 0; }
+          if lt(99, action) {
+            let index = sub(action, 100);
+            let data = worker.state(job);
+            if lt(index, report.items(data)) {
+              let item = report.row(data, index);
+              if eq(load64(add(item, 16)), 2) {
+                source = add(item, 24);
+                next_depth = add(depth, 1);
+              } else { drop details(controls, item); }
+            }
+          }
+        }
+        if source {
+          if copy_path(target, source) { pending = start(target, controls, eq(action, 3)); }
+          else { drop ui.note(controls, report.str(text.invalid), ui.orange()); }
+        }
+      }
+      drop appkit.send(app, text.update);
+    }
+    drop appkit.end_pool(pool);
+  }
+  drop worker.release(pending);
+  drop worker.release(job);
+  return eq(visible, 0);
+}
+
+fn main() {
+  let argc = load64(host.startup());
+  if lt(2, argc) { drop report.fatal(text.usage); }
+  let input = 0;
+  if eq(argc, 2) { input = sys.arg(1); }
+  let pool = appkit.begin_pool();
+  let app = appkit.launch();
+  let status = 1;
+  if app {
+    let win = ui.window();
+    if win {
+      status = run(app, win, input);
+      drop appkit.release_window(win);
+    }
+  }
+  drop appkit.end_pool(pool);
+  return status;
+}

@@ -1,21 +1,104 @@
-# Gaut 0.5 compiler, written in readable Gaut.
+# Gaut 0.6 compiler, written in readable Gaut.
 #
 # This compiler validates Gaut source and directly emits AArch64 executables and freestanding images.
 
-fn state_get(state, offset) {
-  return load64(add(state, offset));
-}
+# Source cursor, output buffer and current token.
+const at_source = 0;
+const at_source_end = 8;
+const at_output = 16;
+const at_image = 24;
+const at_token_kind = 32;
+const at_token_start = 40;
+const at_token_size = 48;
+const at_token_word = 56;
 
-fn state_set(state, offset, value) {
-  store64(value, add(state, offset));
-  return 0;
-}
+# Analysis and emission. The code index counts native words or Wasm functions.
+const at_functions = 64;
+const at_locals = 72;
+const at_slots = 80;
+const at_fixed_bytes = 88;
+const at_builtins = 96;
+const at_has_main = 104;
+const at_block_depth = 112;
+const at_expr_depth = 120;
+const at_output_end = 128;
+const at_code_index = 136;
+const at_main_code = 144;
+const at_code_base = 152;
+const at_target = 160;
+const at_units = 168;
+const at_unit = 176;
+const at_function = 184;
+const at_operand_count = 200;
+const at_pass = 216;
+const at_skip = 224;
+const at_layout_end = 232;
+const at_project = 240;
+const at_session = 248;
+const at_loop_depth = 256;
+const at_slot_base = 264;
+
+# Pending operands, loop literals and result facts.
+const at_operands = 288;
+const at_loop_tail = 384;
+const at_loop_site = 392;
+const at_loop_count = 400;
+const at_loop_saved = 408;
+const at_loop_values = 416;
+const at_results = 456;
+
+# Static declarations and packed bytes.
+const at_constants = 536;
+const at_byte_count = 544;
+const at_byte_base = 560;
+const at_const_mask = 568;
+const at_extent = 576;
+
+# Bump arena and deferred work lists.
+const at_directory = 2048;
+const at_table_next = 2056;
+const at_table_end = 2064;
+const at_calls = 2072;
+const at_last_call = 2080;
+const at_main_id = 2088;
+const at_facts = 2096;
+const at_previous_facts = 2104;
+const at_loops = 2112;
+
+# Fixed tables inside the 64 KiB state block.
+const at_function_index = 8192;
+const at_local_names = 16384;
+const at_blocks = 24576;
+const at_expressions = 32768;
+const at_weights = 36864;
+const at_local_facts = 38912;
+const at_scaled_index = 43008;
+const at_const_index = 45056;
+const at_unit_names = 49152;
+
+const local_only = 0x300000;
+const static_only = 0x300002;
+const expired = 0x300001;
+const syntax_error = "gaut: invalid source\n";
+const readonly_error = ": write to string constant\n";
+
+const workspace_error = "gaut: compiler workspace exhausted";
+const bounds_error = ": fixed-block access is out of bounds\n";
+const alignment_error = ": fixed-block access is misaligned for its width\n";
+const lifetime_error = ": fixed-block access after return\n";
+const module_prefix = ": module ";
+const missing_unit = ": missing source unit ";
+const for_call = " for ";
+const unknown_prefix = ": unknown function ";
+const arity_prefix = ": wrong argument count for ";
+const expected_prefix = " (expected ";
+const actual_prefix = ", got ";
+const arity_end = ")\n";
+const space = " ";
+const newline = "\n";
 
 fn fail(state) {
-  store64(7955925652160733543, add(state, 65000));
-  store64(8030798176169255286, add(state, 65008));
-  store64(44650689141, add(state, 65016));
-  drop host.write(2, add(state, 65000), 21);
+  drop host.write(2, syntax_error, syntax_error.size);
   host.exit(2);
   return 0;
 }
@@ -36,62 +119,395 @@ fn diagnostic_write(data, size) {
 # records. A block takes 5120 bytes, so one directory word per 4096 arena
 # bytes is sufficient even if the entire remaining budget goes to functions.
 fn table_full(state) {
-  memory message 40;
-  # "gaut: compiler workspace exhausted"
-  store64(0x6f63203a74756167, message);
-  store64(0x772072656c69706d, add(message, 8));
-  store64(0x65636170736b726f, add(message, 16));
-  store64(0x7473756168786520, add(message, 24));
-  store8(101, add(message, 32));
-  store8(100, add(message, 33));
-  drop diagnostic_write(message, 34);
-  let project = state_get(state, 240);
-  let index = state_get(state, 176);
+  drop diagnostic_write(workspace_error, workspace_error.size);
+  let project = load64(add(state, at_project));
+  let index = load64(add(state, at_unit));
   if lt(index, load64(add(project, 24))) {
     let unit = request.entry(project, index);
-    store8(32, message);
-    drop diagnostic_write(message, 1);
+    drop diagnostic_write(space, space.size);
     drop diagnostic_write(load64(unit), load64(add(unit, 8)));
   }
-  store8(10, message);
-  drop diagnostic_write(message, 1);
+  drop diagnostic_write(newline, newline.size);
   host.exit(2);
   return 0;
 }
 
 fn open_tables(state, base, bytes) {
   if eq(base, 0) { drop table_full(state); }
-  store64(base, add(state, 2048));
-  store64(add(base, mul(shr(bytes, 12), 8)), add(state, 2056));
-  store64(add(base, bytes), add(state, 2064));
-  store64(0, add(state, 2072));
-  store64(0, add(state, 2080));
-  let bucket = add(state, 8192);
+  store64(base, add(state, at_directory));
+  store64(add(base, mul(shr(bytes, 12), 8)), add(state, at_table_next));
+  store64(add(base, bytes), add(state, at_table_end));
+  store64(0, add(state, at_calls));
+  store64(0, add(state, at_last_call));
+  store64(0, add(state, at_facts));
+  let bucket = add(state, at_function_index);
   let end = add(bucket, 8192);
+  while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
+  # Scaled index chains occupy 43008..45056, constant heads 45056..49152.
+  bucket = add(state, at_scaled_index);
+  end = add(state, at_unit_names);
   while lt(bucket, end) { store64(0, bucket); bucket = add(bucket, 8); }
   return 0;
 }
 
+fn aligned(bytes) { return bitand(add(bytes, 7), 0xfffffffffffffff8); }
+
 fn table_space(state, bytes) {
-  let cursor = load64(add(state, 2056));
-  bytes = bitand(add(bytes, 7), 0xfffffffffffffff8);
-  if lt(sub(load64(add(state, 2064)), cursor), bytes) { drop table_full(state); }
-  store64(add(cursor, bytes), add(state, 2056));
+  let cursor = load64(add(state, at_table_next));
+  bytes = aligned(bytes);
+  if lt(sub(load64(add(state, at_table_end)), cursor), bytes) { drop table_full(state); }
+  store64(add(cursor, bytes), add(state, at_table_next));
   return cursor;
+}
+
+# Each module owns a source-ordered list of (while address, literal) pairs.
+# The cursor appends during analysis and consumes during emission.
+fn loop_words(state, unit) {
+  return add(add(state, at_loops), mul(unit, 8));
+}
+
+fn note_loop_word(state, loop_at, value) {
+  let node = table_space(state, 24);
+  store64(0, node);
+  store64(loop_at, add(node, 8));
+  store64(value, add(node, 16));
+  store64(node, load64(add(state, at_loop_tail)));
+  store64(node, add(state, at_loop_tail));
+  return 0;
+}
+
+# Symbolic origins share one 32-bit field in the parser and cache. The
+# other word holds the entire constant displacement, wrapping modulo 2^64.
+# Zero is unknown, 1..917504 a block extent and 0xffffffff a literal.
+# A parameter carries its slot and the sign with which it is added.
+# Static bytes include their trailing zero and have no invocation owner.
+fn static_bytes(origin) { return lt(sub(origin, 917505), 65536); }
+fn parameter(origin) { return lt(sub(origin, 0x100000), 256); }
+fn negated(origin) { return lt(sub(origin, 0x200000), 256); }
+
+# A result number is local to one function. The parser and cache keep
+# this number, never a pointer to a callee or its previously inferred value.
+fn pending(origin) { return lt(sub(origin, 0xc0000000), 0x100000); }
+
+fn next_result(state, fact) {
+  let number = load64(add(state, at_results));
+  store64(add(0xc0000000, number), fact);
+  store64(0, add(fact, 8));
+  store64(add(number, 1), add(state, at_results));
+  return 0;
+}
+
+# While visiting a function in dependency order, borrow space from the
+# free end of the arena. Only earlier results in this function are visible.
+fn publish(state, origin, offset) {
+  let end = load64(add(state, at_table_end));
+  if lt(sub(end, load64(add(state, at_table_next))), 16) { drop table_full(state); }
+  store64(origin, sub(end, 16));
+  store64(offset, sub(end, 8));
+  store64(sub(end, 16), add(state, at_table_end));
+  return 0;
+}
+
+fn resolve_value(state, event, field) {
+  let origin = load32(add(event, field));
+  if pending(origin) {
+    let index = sub(origin, 0xc0000000);
+    let at = sub(load64(add(state, at_results)), mul(add(index, 1), 16));
+    if lt(at, load64(add(state, at_table_end))) { drop fail(state); }
+    origin = load64(at);
+    store32(origin, add(event, field));
+    store64(add(load64(add(event, 32)), load64(add(at, 8))), add(event, 32));
+  }
+  return origin;
+}
+
+# Concrete block origins belong to the invocation being analyzed.
+# Caller-owned blocks are still symbolic parameters at this point.
+# A join may lose the extent and offset but retain the owner.
+fn owner_parameter(origin) { return lt(sub(origin, 0x300100), 256); }
+
+fn block_owner(state, origin) {
+  let base = origin;
+  if indexed(origin) { base = index_base(origin); }
+  if scaled(origin) { base = load32(add(scale_record(state, origin), 8)); }
+  let result = 0;
+  if lt(sub(base, 1), 917504) { result = local_only; }
+  if bitor(eq(base, local_only), eq(base, expired)) { result = base; }
+  if bitor(static_bytes(base), eq(base, static_only)) { result = static_only; }
+  if parameter(base) { result = add(0x300100, bitand(base, 255)); }
+  if owner_parameter(base) { result = base; }
+  return result;
+}
+
+fn own_block(state, origin) {
+  return eq(block_owner(state, origin), local_only);
+}
+
+fn join_owner(state, left, right) {
+  let a = block_owner(state, left);
+  let b = block_owner(state, right);
+  let common = 0;
+  if eq(a, b) { common = a; }
+  else {
+    # Both paths expire by return, even if only one has expired now.
+    if bitand(lt(sub(a, local_only), 2), lt(sub(b, local_only), 2)) {
+      common = local_only;
+    }
+  }
+  return common;
+}
+
+# An indexed origin contains the base (extent or positive parameter),
+# an eight-bit index slot and its sign. Bit 30 distinguishes the pair.
+fn indexed(origin) { return eq(shr(origin, 30), 1); }
+fn index_base(origin) { return bitand(origin, 0x1fffff); }
+fn index_slot(origin) { return bitand(shr(origin, 21), 255); }
+fn subtract_index(origin) { return bitand(shr(origin, 29), 1); }
+
+# A non-unit stride needs another full word. Intern (base, slot, stride)
+# in the build workspace. Equal expressions then have equal origins at
+# branch joins and share one span when multiple paths reach a caller.
+# Base zero denotes an index term still waiting for an address.
+fn scaled(origin) { return eq(shr(origin, 30), 2); }
+fn scale_record(state, origin) {
+  return add(load64(add(state, at_directory)), sub(origin, 0x80000000));
+}
+
+fn intern_scale(state, base, slot, stride) {
+  let key = bitor(base, shl(slot, 32));
+  let hash = add(bitxor(base, slot), bitxor(stride, shr(stride, 32)));
+  let bucket = add(add(state, at_scaled_index), mul(bitand(hash, 511), 4));
+  let cursor = load32(bucket);
+  let origin = 0;
+  while bitand(lt(0, cursor), eq(origin, 0)) {
+    let entry = scale_record(state, cursor);
+    if bitand(eq(load64(add(entry, 8)), key), eq(load64(add(entry, 16)), stride)) {
+      origin = cursor;
+    }
+    cursor = load32(entry);
+  }
+  if eq(origin, 0) {
+    let record = table_space(state, 24);
+    # Chain link and optional cache offset, followed by the two key words.
+    store64(load32(bucket), record);
+    store64(key, add(record, 8));
+    store64(stride, add(record, 16));
+    origin = add(0x80000000, sub(record, load64(add(state, at_directory))));
+    store32(origin, bucket);
+  }
+  return origin;
+}
+
+fn scaled_term(state, origin) {
+  let term = 0;
+  if scaled(origin) { term = eq(load32(add(scale_record(state, origin), 8)), 0); }
+  return term;
+}
+
+fn count_term(state, origin) {
+  return bitor(bitor(parameter(origin), negated(origin)), scaled_term(state, origin));
+}
+
+fn address_origin(state, origin) {
+  let known = bitand(lt(0, origin), lt(origin, 0xffffffff));
+  let scalar = bitor(negated(origin), scaled_term(state, origin));
+  return bitand(known, eq(bitor(scalar, eq(origin, local_only)), 0));
+}
+
+# Multiplication can turn a non-unit stride back into a constant,
+# a plain parameter or a negated parameter through word wrap.
+fn scaled_parameter(state, slot, factor) {
+  let result = 0xffffffff;
+  if factor {
+    if eq(factor, 1) { result = add(0x100000, slot); }
+    else {
+      if eq(factor, 0xffffffffffffffff) { result = add(0x200000, slot); }
+      else { result = intern_scale(state, 0, slot, factor); }
+    }
+  }
+  return result;
+}
+
+# Apply a constant factor to an index term. Its displacement is
+# multiplied separately. Preserve the compact forms for +1 and -1.
+fn scale_origin(state, origin, factor) {
+  let result = 0;
+  if eq(factor, 1) { result = origin; }
+  else {
+    if bitor(eq(origin, 0xffffffff), eq(factor, 0)) { result = 0xffffffff; }
+    else {
+      if scaled_term(state, origin) {
+        let entry = scale_record(state, origin);
+        factor = mul(factor, load64(add(entry, 16)));
+        origin = add(0x100000, load32(add(entry, 12)));
+      }
+      if negated(origin) {
+        factor = sub(0, factor);
+        origin = sub(origin, 0x100000);
+      }
+      if parameter(origin) { result = scaled_parameter(state, sub(origin, 0x100000), factor); }
+    }
+  }
+  return result;
+}
+
+fn known_sum(state, left, right, difference) {
+  let result = 0;
+  if eq(right, 0xffffffff) { result = left; }
+  else {
+    if difference {
+      # A subtracted block does not identify an address in that block.
+      right = scale_origin(state, right, 0xffffffffffffffff);
+    }
+    if eq(left, 0xffffffff) { result = right; }
+    else {
+      # Give equivalent sums a single order across calls and branch joins.
+      if lt(right, left) { let swap = left; left = right; right = swap; }
+      # Displacements cannot extend a lifetime. A subtraction with an
+      # address on the right has already removed its origin above.
+      if bitor(owner_parameter(left), lt(sub(left, local_only), 3)) {
+        if count_term(state, right) { result = left; }
+      }
+      if bitor(owner_parameter(right), lt(sub(right, local_only), 3)) {
+        if count_term(state, left) { result = right; }
+      }
+      if bitand(lt(0, left), lt(left, 0x100100)) {
+        let negative = negated(right);
+        if bitor(parameter(right), negative) {
+          result = bitor(0x40000000, bitor(left, shl(bitand(right, 255), 21)));
+          result = bitor(result, shl(negative, 29));
+        } else {
+          if scaled_term(state, right) {
+            let entry = scale_record(state, right);
+            result = intern_scale(state, left, load32(add(entry, 12)), load64(add(entry, 16)));
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
+# An unknown displacement loses the exact range. Preserve only the
+# owner of a known address. Subtracting an address is not a displacement.
+fn combine(state, left, right, difference) {
+  let result = 0;
+  if eq(right, 0) { result = block_owner(state, left); }
+  else {
+    if eq(left, 0) {
+      if eq(difference, 0) { result = block_owner(state, right); }
+    } else { result = known_sum(state, left, right, difference); }
+  }
+  return result;
+}
+
+# Tags 0 and 1 denote a call or word access and a byte transfer.
+# Bit 4 marks a write. Bit 3 marks a guarded use. Tag 2 holds a return expression. Tags
+# 3 and 4 hold the two operands of arithmetic waiting on a call.
+# Named calls group arguments by spelling position. A byte transfer with
+# a parameter count records its two operands the same way. Keep source
+# offsets relative to the unit so replay can use its current address.
+fn note_access(state, list, id, source_offset, length, slot, kind, transfer, displacement) {
+  let event = table_space(state, 40);
+  store64(load64(list), event);
+  store32(id, add(event, 8));
+  store32(source_offset, add(event, 12));
+  store32(length, add(event, 16));
+  store32(slot, add(event, 20));
+  store32(kind, add(event, 24));
+  store32(transfer, add(event, 28));
+  store64(displacement, add(event, 32));
+  store64(event, list);
+  return event;
+}
+
+fn note_return(state, fact) {
+  let origin = load64(fact);
+  if origin {
+    drop note_access(state, add(state, at_facts), load64(add(state, at_function)), 0,
+                     0, origin, 0, 2, load64(add(fact, 8)));
+  }
+  return 0;
+}
+
+# Both passes through the analysis use the same word arithmetic.
+# Operation zero is a control-flow join. Its two paths must agree.
+fn binary_fact(state, fact, id, left, a, right, b) {
+  let result = 0;
+  let offset = 0;
+  if eq(id, 0) {
+    if bitand(eq(left, right), eq(a, b)) { result = left; offset = a; }
+    else { result = join_owner(state, left, right); }
+  } else {
+    if lt(id, 18) {
+      result = combine(state, left, right, eq(id, 17));
+      if eq(id, 17) { offset = sub(a, b); } else { offset = add(a, b); }
+    } else {
+      if eq(right, 0xffffffff) {
+        if eq(id, 22) { b = shl(1, b); }
+        result = scale_origin(state, left, b);
+        offset = mul(a, b);
+      } else {
+        if bitand(eq(id, 18), eq(left, 0xffffffff)) {
+          result = scale_origin(state, right, a);
+          offset = mul(a, b);
+        }
+      }
+    }
+  }
+  store64(result, fact);
+  store64(offset, add(fact, 8));
+  return 0;
+}
+
+# Keep simple displacements on the result number. Save both operands
+# together if an operation or a join needs a callee's return value.
+fn combine_facts(state, fact, id, other) {
+  let left = load64(other);
+  let a = load64(add(other, 8));
+  let right = load64(fact);
+  let b = load64(add(fact, 8));
+  let wait = bitand(bitor(pending(left), pending(right)), bitand(lt(0, left), lt(0, right)));
+  if eq(id, 0) {
+    if bitand(eq(left, right), eq(a, b)) { wait = 0; }
+  } else {
+    if lt(id, 18) {
+      if bitor(pending(left), bitand(eq(id, 16), pending(right))) { wait = 1; }
+      if bitor(eq(right, 0xffffffff), bitand(eq(id, 16), eq(left, 0xffffffff))) { wait = 0; }
+    }
+  }
+  if wait {
+    let owner = load64(add(state, at_function));
+    drop note_access(state, add(state, at_facts), owner, 0, 0, left, id, 3, a);
+    drop note_access(state, add(state, at_facts), owner, 0, 0, right, id, 4, b);
+    drop next_result(state, fact);
+  } else { drop binary_fact(state, fact, id, left, a, right, b); }
+  return 0;
+}
+
+fn finish_binary(state, event) {
+  let next = load64(event);
+  let left = resolve_value(state, event, 20);
+  let right = resolve_value(state, next, 20);
+  memory fact 16;
+  drop binary_fact(state, fact, load32(add(event, 24)), left, load64(add(event, 32)),
+                   right, load64(add(next, 32)));
+  drop publish(state, load64(fact), load64(add(fact, 8)));
+  return load64(next);
 }
 
 # Symbol fields +0..31 keep the name, arity and code start. The remainder
 # holds the ID, local count, register plan, call list, incoming count, depth,
 # per-depth frame range, reachability and link in the name lookup bucket.
 fn function_at(state, id) {
-  let blocks = load64(add(state, 2048));
+  let blocks = load64(add(state, at_directory));
   let block = load64(add(blocks, mul(shr(id, 6), 8)));
   return add(block, mul(bitand(id, 63), 80));
 }
 
 fn new_function(state, id) {
   if eq(bitand(id, 63), 0) {
-    let blocks = load64(add(state, 2048));
+    let blocks = load64(add(state, at_directory));
     store64(table_space(state, 5120), add(blocks, mul(shr(id, 6), 8)));
   }
   let record = function_at(state, id);
@@ -103,81 +519,152 @@ fn new_function(state, id) {
   return record;
 }
 
+fn copy_fact(destination, source) {
+  store64(load64(source), destination);
+  store64(load64(add(source, 8)), add(destination, 8));
+  return 0;
+}
+
+# Each block borrows one snapshot from the free end of the table workspace.
+# Slots descend from its original limit, so new locals can extend a snapshot
+# without moving earlier slots. At else, exchange the two paths in place.
+fn save_facts(state, locals, incoming) {
+  let count = load64(add(state, at_slots));
+  let limit = load64(add(state, at_table_end));
+  let prior_count = 0;
+  if incoming {
+    limit = load64(incoming);
+    prior_count = load64(add(incoming, 8));
+  }
+  let bytes = add(16, mul(count, 16));
+  if lt(sub(limit, load64(add(state, at_table_next))), bytes) { drop table_full(state); }
+  let saved = sub(limit, bytes);
+  store64(saved, add(state, at_table_end));
+  let slot = 0;
+  while lt(slot, count) {
+    let previous = sub(limit, mul(add(slot, 1), 16));
+    let current = add(locals, mul(slot, 16));
+    let extent = 0;
+    let offset = 0;
+    if lt(slot, prior_count) {
+      extent = load64(previous);
+      offset = load64(add(previous, 8));
+    }
+    drop copy_fact(previous, current);
+    if incoming {
+      store64(extent, current);
+      store64(offset, add(current, 8));
+    }
+    slot = add(slot, 1);
+  }
+  store64(limit, saved);
+  store64(count, add(saved, 8));
+  return saved;
+}
+
+# A join retains only facts shared by both paths. A later declaration was
+# unknown on the saved path. The block returns its workspace to the compiler.
+fn join_facts(state, locals, saved) {
+  let limit = load64(saved);
+  let count = load64(add(saved, 8));
+  let slot = 0;
+  while lt(slot, load64(add(state, at_slots))) {
+    let current = add(locals, mul(slot, 16));
+    if lt(slot, count) {
+      let previous = sub(limit, mul(add(slot, 1), 16));
+      if eq(bitand(eq(load64(current), load64(previous)),
+                   eq(load64(add(current, 8)), load64(add(previous, 8)))), 0) {
+        drop combine_facts(state, current, 0, previous);
+      }
+    } else { store64(0, current); }
+    slot = add(slot, 1);
+  }
+  store64(limit, add(state, at_table_end));
+  return 0;
+}
+
 fn decimal(value) {
   memory digits 24;
-  let end = add(digits, 24);
-  let cursor = end;
-  let more = 1;
-  while more {
-    let quotient = 0;
-    while lt(9, value) { value = sub(value, 10); quotient = add(quotient, 1); }
-    cursor = sub(cursor, 1);
-    store8(add(48, value), cursor);
-    value = quotient;
-    more = lt(0, value);
+  let end = add(digits, 23);
+  let first = span.decimal(end, value);
+  return diagnostic_write(first, sub(end, first));
+}
+
+# Print the location prefix shared by deferred call and fixed-block
+# diagnostics. Columns count source bytes, matching Gaut's byte lexer.
+fn write_source_location(unit, token) {
+  let source = load64(add(unit, 16));
+  let line = 1;
+  let column = 1;
+  while lt(source, token) {
+    if eq(load8(source), 10) { line = add(line, 1); column = 1; }
+    else { column = add(column, 1); }
+    source = add(source, 1);
   }
-  return diagnostic_write(cursor, sub(end, cursor));
+
+  drop diagnostic_write(load64(add(unit, 32)), load64(add(unit, 40)));
+  drop diagnostic_write(module_prefix, 1);
+  drop decimal(line);
+  drop diagnostic_write(module_prefix, 1);
+  drop decimal(column);
+  drop diagnostic_write(module_prefix, module_prefix.size);
+  drop diagnostic_write(load64(unit), load64(add(unit, 8)));
+  return 0;
+}
+
+# Native project access diagnostics retain the path supplied by the project
+# loader, while the module name disambiguates projects with several units.
+fn fail_at(state, token, message, size) {
+  let unit = request.entry(load64(add(state, at_project)), load64(add(state, at_unit)));
+  if load64(add(unit, 40)) {
+    drop write_source_location(unit, token);
+    drop diagnostic_write(message, size);
+    host.exit(2);
+  }
+  return fail(state);
+}
+
+fn fail_readonly(state, token) {
+  return fail_at(state, token, readonly_error, readonly_error.size);
+}
+
+fn fail_access(state, token, reason) {
+  if eq(reason, 0) { drop fail_at(state, token, bounds_error, bounds_error.size); }
+  if eq(reason, 1) { drop fail_at(state, token, alignment_error, alignment_error.size); }
+  return fail_at(state, token, lifetime_error, lifetime_error.size);
 }
 
 # Match the original call token against the build request. A forward call may
 # be resolved after the parser has left the source file that contains it.
 fn fail_call(state, token, size, expected, actual) {
-  memory text 32;
-  let project = state_get(state, 240);
+  let project = load64(add(state, at_project));
   let index = 0;
   while lt(index, load64(add(project, 24))) {
     let unit = request.entry(project, index);
-    let name = load64(unit);
-    let name_size = load64(add(unit, 8));
     let source = load64(add(unit, 16));
     let end = add(source, load64(add(unit, 24)));
     if bitand(lt(0, load64(add(unit, 32))), bitand(eq(lt(token, source), 0), lt(token, end))) {
-      let line = 1;
-      let column = 1;
-      while lt(source, token) {
-        if eq(load8(source), 10) { line = add(line, 1); column = 1; }
-        else { column = add(column, 1); }
-        source = add(source, 1);
-      }
-      drop diagnostic_write(load64(add(unit, 32)), load64(add(unit, 40)));
-      store8(58, text);
-      drop diagnostic_write(text, 1);
-      drop decimal(line);
-      drop diagnostic_write(text, 1);
-      drop decimal(column);
-      # ": module "
-      store64(0x656c75646f6d203a, text);
-      store64(0x20, add(text, 8));
-      drop diagnostic_write(text, 9);
-      drop diagnostic_write(name, name_size);
+      drop write_source_location(unit, token);
       if eq(expected, 0xffffffffffffffff) {
-        # ": unknown function "
-        store64(0x776f6e6b6e75203a, text);
-        store64(0x6974636e7566206e, add(text, 8));
-        store64(0x206e6f, add(text, 16));
-        drop diagnostic_write(text, 19);
+        let split = symbols.member_start(token, size);
+        let missing = 0;
+        if split { missing = eq(symbols.module_find(state, token, sub(split, 1)), 0); }
+        if missing {
+          drop diagnostic_write(missing_unit, missing_unit.size);
+          drop diagnostic_write(token, sub(split, 1));
+          drop diagnostic_write(for_call, for_call.size);
+        } else { drop diagnostic_write(unknown_prefix, unknown_prefix.size); }
         drop diagnostic_write(token, size);
+        drop diagnostic_write(newline, newline.size);
       } else {
-        # ": wrong argument count for "
-        store64(0x20676e6f7277203a, text);
-        store64(0x746e656d75677261, add(text, 8));
-        store64(0x6620746e756f6320, add(text, 16));
-        store64(0x20726f, add(text, 24));
-        drop diagnostic_write(text, 27);
+        drop diagnostic_write(arity_prefix, arity_prefix.size);
         drop diagnostic_write(token, size);
-        # " (expected " and ", got "
-        store64(0x7463657078652820, text);
-        store64(0x206465, add(text, 8));
-        drop diagnostic_write(text, 11);
+        drop diagnostic_write(expected_prefix, expected_prefix.size);
         drop decimal(expected);
-        store64(0x20746f67202c, text);
-        drop diagnostic_write(text, 6);
+        drop diagnostic_write(actual_prefix, actual_prefix.size);
         drop decimal(actual);
-        store8(41, text);
-        drop diagnostic_write(text, 1);
+        drop diagnostic_write(arity_end, arity_end.size);
       }
-      store8(10, text);
-      drop diagnostic_write(text, 1);
       host.exit(2);
     }
     index = add(index, 1);

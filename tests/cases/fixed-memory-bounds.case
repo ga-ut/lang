@@ -1,0 +1,83 @@
+# Reject invalid fixed-block uses, recover after each rejection, and accept final, one-past, dynamic, and raw address arithmetic.
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_load8.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_store8.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_load32.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_store32.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_load64.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/out_of_range_store64.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/misaligned_load32.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/misaligned_store32.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/misaligned_load64.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/misaligned_store64.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/one_past_arithmetic.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_last_access.gaut
+request	test	tests/fixtures/fixed-memory-bounds/valid_dynamic_raw.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 4\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-bounds/native/gaut.project	-	gaut.project
+stage	tests/fixtures/fixed-memory-bounds/native/good.gaut	-	app.gaut
+stage	tests/fixtures/fixed-memory-bounds/native/out-of-range.gaut	-	out-of-range.gaut
+stage	tests/fixtures/fixed-memory-alias/alias_chain_oob.gaut	-	alias-out-of-range.gaut
+stage	tests/fixtures/fixed-memory-alias/invariant_misaligned.gaut	-	alias-misaligned.gaut
+enter-release
+compile	linux	gaut.project	preserved.img
+stage	preserved.img	-	saved.img
+stage	out-of-range.gaut	-	app.gaut
+expect	app.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	gaut.project	preserved.img
+same	preserved.img	saved.img
+stage	alias-out-of-range.gaut	-	app.gaut
+expect	app.gaut:5:10: module app: fixed-block access is out of bounds\n
+compile	linux	gaut.project	preserved.img
+same	preserved.img	saved.img
+stage	alias-misaligned.gaut	-	app.gaut
+expect	app.gaut:9:10: module app: fixed-block access is misaligned for its width\n
+compile	linux	gaut.project	preserved.img
+same	preserved.img	saved.img

@@ -1,0 +1,9 @@
+fn main() {
+  memory buffer 8;
+  store8(0, buffer);
+  return receive(add(buffer, 6), load8(buffer));
+}
+
+fn receive(address, count) {
+  return host.read(3, add(address, 3), count);
+}

@@ -1,0 +1,93 @@
+# Cross-check constant displacements and register indices at the maximum
+# scaled offset for each width, and one element past it.
+fn edges(base, last) {
+  store8(0x10a, add(base, 4095));
+  store8(11, add(base, 4096));
+  store32(0x1abcdef01, add(base, 16380));
+  store32(13, add(base, 16384));
+  store64(0x800000000000000e, add(base, 32760));
+  store64(15, add(base, 32768));
+  let next = add(last, 1);
+  let failed = bitxor(load8(add(base, last)), 10);
+  failed = bitor(failed, bitxor(load8(add(next, base)), 11));
+  failed = bitor(failed, bitxor(load32(add(base, shl(last, 2))), 0xabcdef01));
+  failed = bitor(failed, bitxor(load32(add(shl(next, 2), base)), 13));
+  failed = bitor(failed, bitxor(load64(add(base, shl(last, 67))), 0x800000000000000e));
+  return bitor(failed, bitxor(load64(add(shl(next, 3), base)), 15));
+}
+
+# Only the final address must be aligned. Check both ends of the signed
+# byte displacement and offsets just outside it.
+fn signed(base) {
+  let middle = add(base, 512);
+  store8(21, sub(middle, 257));
+  store64(22, sub(middle, 256));
+  store32(23, add(add(middle, 1), 255));
+  store64(24, add(add(middle, 7), 257));
+  let failed = bitxor(load8(add(base, 255)), 21);
+  failed = bitor(failed, bitxor(load64(add(base, 256)), 22));
+  failed = bitor(failed, bitxor(load32(add(base, 768)), 23));
+  failed = bitor(failed, bitxor(load64(add(middle, 0xffffffffffffff00)), 22));
+  failed = bitor(failed, bitxor(load32(add(255, add(middle, 1))), 23));
+  return bitor(failed, bitxor(load64(add(base, 776)), 24));
+}
+
+fn change(base, i) {
+  if eq(i, 3) { store64(41, add(base, 8)); }
+  else { store64(42, add(base, 8)); }
+  return i;
+}
+
+fn indexed(base, i, shift) {
+  store8(31, add(base, i));
+  store32(add(load8(add(base, i)), 1), add(base, shl(i, 2)));
+  store64(add(load32(add(base, shl(i, 2))), 1), add(shl(i, 3), base));
+  let failed = bitxor(load8(add(base, 3)), 31);
+  failed = bitor(failed, bitxor(load32(add(base, 12)), 32));
+  failed = bitor(failed, bitxor(load64(add(base, 24)), 33));
+  # The shift differs from the width, goes right or has a variable count.
+  failed = bitor(failed, bitxor(load32(add(base, shl(i, 3))), 33));
+  failed = bitor(failed, bitxor(load64(add(base, shr(192, 3))), 33));
+  failed = bitor(failed, bitxor(load64(add(base, shl(i, shift))), 33));
+  # Five pending words force a spill between the base and index.
+  let deep = add(1, add(2, add(3, add(4, add(5, load64(add(base, shl(i, 3))))))));
+  failed = bitor(failed, bitxor(deep, 48));
+  # Each shift belongs to its own operand even when both use the same index.
+  store64(shl(i, 4), add(base, shl(i, 3)));
+  return bitor(failed, bitxor(load64(add(base, 24)), 48));
+}
+
+fn ordered(base) {
+  let failed = 0;
+  let i = 2;
+  while lt(i, 4) {
+    # Read 40 before the call changes the same word to 42 or 41.
+    store64(40, add(base, 8));
+    store64(add(load64(add(base, 8)), i), add(base, shl(change(base, i), 3)));
+    failed = bitor(failed, bitxor(load64(add(base, 8)), sub(44, i)));
+    i = add(i, 1);
+  }
+  failed = bitor(failed, bitxor(load64(add(base, 16)), 42));
+  return bitor(failed, bitxor(load64(add(base, 24)), 43));
+}
+
+fn products(base, i) {
+  store64(57, add(base, mul(i, 8)));
+  let failed = bitxor(load64(add(mul(i, 8), base)), 57);
+  failed = bitor(failed, bitxor(mul(i, 0), 0));
+  failed = bitor(failed, bitxor(mul(i, 1), i));
+  failed = bitor(failed, bitxor(mul(i, 0x8000000000000000), 0x8000000000000000));
+  failed = bitor(failed, bitxor(mul(shr(i, 1), 8), 8));
+  failed = bitor(failed, bitxor(mul(i, 9), 27));
+  return bitor(failed, bitxor(mul(add(i, 0x8000000000000000), 8), 24));
+}
+
+fn main() {
+  memory block 32776;
+  let failed = edges(block, 4095);
+  failed = bitor(failed, signed(block));
+  failed = bitor(failed, indexed(block, 3, 3));
+  failed = bitor(failed, ordered(block));
+  failed = bitor(failed, products(block, 3));
+  return eq(eq(failed, 0), 0);
+}

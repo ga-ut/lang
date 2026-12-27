@@ -1,0 +1,28 @@
+fn at(base, index) { return load64(add(base, mul(index, 8))); }
+fn shifted(base, index) { return load64(add(base, shl(index, 67))); }
+fn before(end, index) { return load64(sub(end, shl(index, 3))); }
+
+fn record(base, index) {
+  let offset = mul(add(index, 1), 3);
+  let field = add(base, add(offset, 2));
+  return at(field, 0);
+}
+
+fn guarded(base, index) {
+  let value = 0;
+  if lt(index, 2) { value = at(base, index); }
+  return value;
+}
+
+fn main() {
+  memory block 16;
+  store64(1, block);
+  store64(42, add(block, 8));
+  let failed = bitxor(record(block, 1), 42);
+  failed = bitor(failed, bitxor(before(add(block, 16), 1), 42));
+  # Multiplication wraps as a word. The shift uses the low six bits.
+  failed = bitor(failed, bitxor(at(block, 0x2000000000000001), 42));
+  failed = bitor(failed, bitxor(shifted(block, 1), 42));
+  failed = bitor(failed, guarded(block, 2));
+  return bitor(failed, bitxor(guarded(block, load64(block)), 42));
+}

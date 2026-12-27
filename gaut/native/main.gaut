@@ -1,58 +1,26 @@
+const help_text = "usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child] [--incremental]\n       gaut run [SOURCE|DIR [ARG ...]]\n       gaut request SOURCE|DIR\n       gaut workspace PROJECT [PROFILE [--incremental|selfhost]]\n";
+const incremental_option = "--incremental";
+const current_directory = ".";
+const workspace_command = "workspace";
+const cache_suffix = ".gaut-cache";
+
 fn usage(status) {
-  # usage: gaut build SOURCE|DIR OUTPUT [macos|linux|gaut-os|child] [--incremental]
-  #        gaut run [SOURCE|DIR [ARG ...]]
-  #        gaut request SOURCE|DIR
-  #        gaut workspace PROJECT [PROFILE [--incremental|selfhost]]
-  memory text 216;
-  store64(0x67203a6567617375, add(text, 0));
-  store64(0x6c69756220747561, add(text, 8));
-  store64(0x454352554f532064, add(text, 16));
-  store64(0x54554f205249447c, add(text, 24));
-  store64(0x63616d5b20545550, add(text, 32));
-  store64(0x78756e696c7c736f, add(text, 40));
-  store64(0x736f2d747561677c, add(text, 48));
-  store64(0x205d646c6968637c, add(text, 56));
-  store64(0x6572636e692d2d5b, add(text, 64));
-  store64(0xa5d6c61746e656d, add(text, 72));
-  store64(0x6720202020202020, add(text, 80));
-  store64(0x206e757220747561, add(text, 88));
-  store64(0x7c454352554f535b, add(text, 96));
-  store64(0x4752415b20524944, add(text, 104));
-  store64(0x200a5d5d2e2e2e20, add(text, 112));
-  store64(0x6167202020202020, add(text, 120));
-  store64(0x6575716572207475, add(text, 128));
-  store64(0x4352554f53207473, add(text, 136));
-  store64(0x20200a5249447c45, add(text, 144));
-  store64(0x7561672020202020, add(text, 152));
-  store64(0x70736b726f772074, add(text, 160));
-  store64(0x4a4f525020656361, add(text, 168));
-  store64(0x4f52505b20544345, add(text, 176));
-  store64(0x2d2d5b20454c4946, add(text, 184));
-  store64(0x6e656d6572636e69, add(text, 192));
-  store64(0x666c65737c6c6174, add(text, 200));
-  store64(0xa5d5d74736f68, add(text, 208));
   let fd = 1;
   if status { fd = 2; }
-  drop sys.write(fd, text, 215);
+  drop sys.write(fd, help_text, help_text.size);
   host.exit(status);
   return 0;
 }
 
 fn incremental_flag(flag) {
-  let matches = eq(sys.length(flag), 13);
-  if matches {
-    matches = bitand(eq(load64(flag), 0x6d6572636e692d2d), sys.word(add(flag, 8), 5, 0x6c61746e65));
-  }
-  return matches;
+  return symbols.span_equal(flag, sys.length(flag), incremental_option, incremental_option.size);
 }
 
 fn main() {
   memory project 3104;
-  memory image 278528;
+  memory image 327680;
   memory state 65536;
   memory manifest 16385;
-  memory blob 15360;
-  memory blob_size 8;
   memory temporary 24;
   memory cache_path 1024;
   memory session_storage 1064;
@@ -61,16 +29,12 @@ fn main() {
   if eq(argc, 2) { if sys.word(sys.arg(1), 6, 0x706c65682d2d) { drop usage(0); } }
   if lt(argc, 2) { drop usage(2); }
   let command = sys.arg(1);
-  memory here 2;
-  store8(46, here);
-  store8(0, add(here, 1));
-  let path = here;
+  let path = current_directory;
   if lt(2, argc) { path = sys.arg(2); }
   let profile = platform.profile();
   let out = temporary;
   let argv = 0;
-  let workspace = eq(sys.length(command), 9);
-  if workspace { workspace = bitand(eq(load64(command), 0x636170736b726f77), eq(load8(add(command, 8)), 101)); }
+  let workspace = symbols.span_equal(command, sys.length(command), workspace_command, workspace_command.size);
   if bitor(workspace, sys.word(command, 7, 0x74736575716572)) {
     let selection = 1;
     profile = 3;
@@ -87,8 +51,8 @@ fn main() {
         }
       } else { if eq(eq(argc, 4), 0) { drop usage(2); } }
     } else { if eq(eq(argc, 3), 0) { drop usage(2); } }
-    drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
-    if load64(blob_size) { drop sys.message(path); }
+    drop inputs.read_project(project, profile, path, manifest);
+    if load64(add(project, 8)) { drop sys.message(path); }
     host.exit(inputs.send(project, selection, path, image));
   }
   if sys.word(command, 5, 0x646c697562) {
@@ -109,14 +73,17 @@ fn main() {
     argv = add(load64(add(host.startup(), 8)), 8);
     if lt(2, argc) { argv = add(argv, 8); }
   }
-  drop inputs.read_project(project, profile, path, blob, blob_size, manifest);
+  drop inputs.read_project(project, profile, path, manifest);
+  # Imports are resolved as a complete unit on every build. Never reuse
+  # analysis recorded without the current ABI declarations.
+  let bindings = load64(add(project, 8));
+  if bindings { session = 0; }
   if session {
     let length = sys.length(out);
     if lt(984, length) { drop sys.message(out); }
     let suffix = sys.copy(cache_path, out, length);
-    store64(0x61632d747561672e, suffix);
-    store32(0x656863, add(suffix, 8));
-    let capacity = incremental.capacity();
+    drop sys.copy(suffix, cache_suffix, add(cache_suffix.size, 1));
+    let capacity = incremental.capacity;
     let previous = platform.source_memory(add(capacity, 1));
     let next = platform.source_memory(capacity);
     if bitor(sys.error(previous), sys.error(next)) { drop sys.message(cache_path); }
@@ -125,19 +92,13 @@ fn main() {
     drop incremental.open(session, previous, files.cached(cache_path, previous, capacity),
                           next, request.checksum(start, load64(text_size)));
   }
-  let bytes = request.build(project, image, state, 1, 0, session);
+  let bytes = 0;
+  if bindings {
+    bytes = imports.build(project, image, state, bindings);
+  } else { bytes = request.build(project, image, state, 1, 0, session); }
   let mode = 448;
-  if eq(profile, 4) {
-    drop sys.copy(add(image, 1024), blob, load64(blob_size));
+  if bitand(eq(profile, 4), eq(bindings, 0)) {
     bytes = signature.seal(image, bytes);
-  }
-  if bitand(eq(profile, 1), lt(0, load64(blob_size))) {
-    let pos = load64(blob_size);
-    drop sys.copy(add(image, bytes), blob, pos);
-    while lt(pos, 15360) { store8(0, add(add(image, bytes), pos)); pos = add(pos, 1); }
-    bytes = add(bytes, 15360);
-    store64(bytes, add(image, 96));
-    store64(bytes, add(image, 104));
   }
   if bitor(eq(profile, 2), eq(profile, 3)) { mode = 384; }
   let result = files.publish(out, image, bytes, mode, argv);

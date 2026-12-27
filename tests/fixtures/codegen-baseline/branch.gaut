@@ -1,0 +1,12 @@
+fn main() {
+  let n = 0;
+  let score = 0;
+  while lt(n, 3) {
+    if eq(n, 1) { score = add(score, 2); }
+    if eq(n, 0) { score = add(score, 4); }
+    if eq(0, shr(n, 1)) { score = add(score, 8); }
+    if lt(0, n) { score = add(score, 16); }
+    n = add(n, 1);
+  }
+  return bitxor(add(score, add(lt(n, 4), eq(n, 3))), 56);
+}

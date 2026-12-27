@@ -1,0 +1,98 @@
+# One explicitly requested batch of child processes. The project binds
+# task.work and task.merge to ordinary Gaut functions. Each child writes
+# only to its own zero-filled result. A result lives until run returns.
+fn max_jobs() { return 16; }
+
+fn limit(active, requested) {
+  if lt(active, requested) { requested = active; }
+  if lt(max_jobs(), requested) { requested = max_jobs(); }
+  if eq(requested, 0) { requested = 1; }
+  return requested;
+}
+
+# Write up to 16 exclusive ends. For n items and j jobs, end k is
+# floor(k*n/j). Divide once without forming k*n or counting up to n.
+fn partition(count, jobs, ends) {
+  let valid = bitand(lt(0, jobs), eq(lt(max_jobs(), jobs), 0));
+  if lt(count, jobs) { valid = 0; }
+  if valid {
+    let bit = 64;
+    let width = 0;
+    let extra = 0;
+    while bit {
+      bit = sub(bit, 1);
+      extra = add(shl(extra, 1), bitand(shr(count, bit), 1));
+      if eq(lt(extra, jobs), 0) {
+        extra = sub(extra, jobs);
+        width = bitor(width, shl(1, bit));
+      }
+    }
+    let i = 0;
+    let end = 0;
+    let remainder = 0;
+    while lt(i, jobs) {
+      end = add(end, width);
+      remainder = add(remainder, extra);
+      if eq(lt(remainder, jobs), 0) {
+        end = add(end, 1);
+        remainder = sub(remainder, jobs);
+      }
+      store64(end, add(ends, mul(i, 8)));
+      i = add(i, 1);
+    }
+  }
+  return valid;
+}
+
+# Explicit shared bytes per job. Status 0 means success. On 1 no merge
+# ran. On 2 the parent must not replay a potentially committed batch.
+fn run(context, count, jobs, stride) {
+  memory ends 128;
+  memory pids 128;
+  let status = 1;
+  let ok = partition(count, jobs, ends);
+  # Nonempty aligned slots. Even 16 times this bound fits one word.
+  if bitor(eq(stride, 0), bitand(stride, 7)) { ok = 0; }
+  if lt(0x0fffffffffffffff, stride) { ok = 0; }
+  let bytes = 0;
+  let slots = 0;
+  if ok {
+    bytes = mul(jobs, stride);
+    slots = process.shared(bytes);
+    if sys.error(slots) { ok = 0; }
+  }
+  if ok {
+    let first = 0;
+    let started = 0;
+    while bitand(ok, lt(started, jobs)) {
+      let end = load64(add(ends, mul(started, 8)));
+      let slot = add(slots, mul(started, stride));
+      let pid = process.fork();
+      if eq(pid, 0) {
+        # Normalize even errors whose low byte is zero.
+        host.exit(lt(0, task.work(context, first, end, slot)));
+      }
+      if sys.error(pid) { ok = 0; }
+      else {
+        store64(pid, add(pids, mul(started, 8)));
+        started = add(started, 1);
+        first = end;
+      }
+    }
+    # Always wait for all started children, even after a partial launch.
+    while started {
+      started = sub(started, 1);
+      if eq(process.completed(load64(add(pids, mul(started, 8)))), 0) { ok = 0; }
+    }
+    if ok {
+      status = 0;
+      let i = 0;
+      while bitand(eq(status, 0), lt(i, jobs)) {
+        if task.merge(context, add(slots, mul(i, stride))) { status = 2; }
+        i = add(i, 1);
+      }
+    }
+    if process.release(slots, bytes) { status = 2; }
+  }
+  return status;
+}

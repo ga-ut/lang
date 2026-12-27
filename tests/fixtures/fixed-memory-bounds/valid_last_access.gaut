@@ -1,0 +1,11 @@
+fn main() {
+  memory block 16;
+
+  store8(11, add(block, 15));
+  let byte = load8(add(block, 15));
+  store32(22, add(block, 12));
+  let word = load32(add(block, 12));
+  store64(33, add(block, 8));
+  let wide = load64(add(block, 8));
+  return sub(add(byte, add(word, wide)), 66);
+}

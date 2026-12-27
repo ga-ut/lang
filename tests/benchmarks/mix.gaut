@@ -1,0 +1,19 @@
+# Feed each mixed word into the next round. All operations wrap at 64 bits.
+fn main() {
+  memory data 8;
+  let status = 1;
+  if eq(host.read(0, data, 8), 8) {
+    let word = load64(data);
+    let i = 0;
+    while lt(i, 12000000) {
+      word = add(word, 0x9e3779b97f4a7c15);
+      word = mul(bitxor(word, shr(word, 30)), 0xbf58476d1ce4e5b9);
+      word = mul(bitxor(word, shr(word, 27)), 0x94d049bb133111eb);
+      word = bitxor(word, shr(word, 31));
+      i = add(i, 1);
+    }
+    store64(word, data);
+    status = bitxor(host.write(1, data, 8), 8);
+  }
+  return status;
+}

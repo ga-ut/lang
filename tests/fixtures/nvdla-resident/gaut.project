@@ -1,0 +1,16 @@
+[modules]
+span = ../../../gaut/compiler/span.gaut
+text = ../../../tools/host/strings.gaut
+
+[targets.macos]
+os = ../../../tools/host/darwin.gaut
+
+[targets.linux]
+os = ../../../tools/host/linux.gaut
+
+[modules]
+io = ../../../tools/host/io.gaut
+process = ../../../tools/host/process.gaut
+tree = ../../../tools/host/tree.gaut
+requests = ../../../tools/host/requests.gaut
+main = session.gaut

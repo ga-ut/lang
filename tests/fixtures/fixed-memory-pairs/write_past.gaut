@@ -1,0 +1,6 @@
+fn main() {
+  memory message 8;
+  return send(message, 9);
+}
+
+fn send(base, count) { return host.write(1, base, count); }

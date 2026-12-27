@@ -10,11 +10,52 @@ stage	tests/fixtures/incremental-build/app.gaut	-	app.gaut
 stage	tests/fixtures/incremental-build/view.gaut	-	view.gaut
 stage	tests/fixtures/incremental-build/seed.gaut	-	seed.gaut
 stage	tests/fixtures/incremental-build/independent.gaut	-	independent.gaut
+stage	tests/fixtures/incremental-build/access/view.gaut	-	caller.gaut
+stage	tests/fixtures/incremental-build/access/past.gaut	-	past.gaut
+stage	tests/fixtures/incremental-build/access/seed.gaut	-	reader.gaut
+stage	tests/fixtures/incremental-build/access/outside.gaut	-	outside.gaut
+stage	tests/fixtures/incremental-build/io/view.gaut	-	message.gaut
+stage	tests/fixtures/incremental-build/io/seed.gaut	-	writer.gaut
+stage	tests/fixtures/incremental-build/io/runtime.gaut	-	runtime.gaut
+stage	tests/fixtures/incremental-build/io/outside.gaut	-	overrun.gaut
+stage	tests/fixtures/incremental-build/pairs/view.gaut	-	pair.gaut
+stage	tests/fixtures/incremental-build/pairs/long.gaut	-	long.gaut
+stage	tests/fixtures/incremental-build/pairs/short.gaut	-	short.gaut
+stage	tests/fixtures/incremental-build/pairs/seed.gaut	-	relay.gaut
+stage	tests/fixtures/incremental-build/pairs/independent.gaut	-	sink.gaut
+stage	tests/fixtures/incremental-build/pairs/shifted.gaut	-	shifted.gaut
+stage	tests/fixtures/incremental-build/index/view.gaut	-	indexed.gaut
+stage	tests/fixtures/incremental-build/index/past.gaut	-	end.gaut
+stage	tests/fixtures/incremental-build/index/last.gaut	-	last.gaut
+stage	tests/fixtures/incremental-build/index/seed.gaut	-	forward.gaut
+stage	tests/fixtures/incremental-build/index/independent.gaut	-	narrow.gaut
+stage	tests/fixtures/incremental-build/index/wide.gaut	-	wide.gaut
+stage	tests/fixtures/incremental-build/scale/stride.gaut	-	stride.gaut
+stage	tests/fixtures/incremental-build/scale/unaligned.gaut	-	unaligned.gaut
+stage	tests/fixtures/incremental-build/scale/last.gaut	-	stride-last.gaut
+stage	tests/fixtures/incremental-build/returns/view.gaut	-	get.gaut
+stage	tests/fixtures/incremental-build/returns/seed.gaut	-	pick.gaut
+stage	tests/fixtures/incremental-build/returns/independent.gaut	-	tail.gaut
+stage	tests/fixtures/incremental-build/returns/past.gaut	-	tail-past.gaut
+stage	tests/fixtures/incremental-build/returns/last.gaut	-	tail-last.gaut
+stage	tests/fixtures/incremental-build/returns/expired.gaut	-	tail-expired.gaut
 begin	test
 source	fixture
 line	fn value() { return 7; }
 end-source
 save-source	seven.gaut
+begin	test
+source	fixture
+line	fn value() {
+line	  let x = 3;
+line	  while lt(x, 5) {
+line	    if eq(x, 3) { x = add(x, 1); }
+line	    x = add(x, 1);
+line	  }
+line	  return x;
+line	}
+end-source
+save-source	branch.gaut
 begin	test
 source	fixture
 line	fn value() { return add(3, 4); }
@@ -85,7 +126,27 @@ expect	gaut-os: stored seed\ngaut-os: ready\n
 expect	reuse app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
 export	clean.img
 
-# Growing seed moves independent. The branch from app to independent must change.
+# A loop with a conditional register update moves independent. The call
+# from app must move with it, preserving app's two cached loop literals.
+# The call from view to seed stays in place.
+stage	branch.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\nreuse view\ncompile seed\nreuse independent\n
+incremental	-	gaut.project	app
+same	clean	app
+expect	6\n
+execute	./app
+request	gaut-os	gaut.project
+artifact	clean.img
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: stored seed\ngaut-os: ready\n
+expect	compile app\nreuse view\ncompile seed\nreuse independent\ngaut-os: image\n
+export	clean.img
+
+# Shrinking seed must also move the call back.
 stage	longer.gaut	-	seed.gaut
 compile	-	gaut.project	clean
 expect	compile app\nreuse view\ncompile seed\nreuse independent\n
@@ -152,3 +213,506 @@ incremental	-	gaut.project	app
 same	clean	app
 expect	8\n
 execute	./app
+
+# Keep the signature unchanged and move one end of a cross-module load.
+stage	caller.gaut	-	view.gaut
+stage	reader.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	calls
+same	clean	calls
+stage	calls.gaut-cache	-	valid.cache
+expect	8\n
+execute	./calls
+
+# Only the callee changed. The cached caller still supplies eight bytes.
+stage	outside.gaut	-	seed.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	calls
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	calls
+same	clean	calls
+same	valid.cache	calls.gaut-cache
+
+# Restore the callee and move only the caller's address one past the end.
+stage	reader.gaut	-	seed.gaut
+stage	past.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	calls
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	calls
+same	clean	calls
+same	valid.cache	calls.gaut-cache
+
+stage	caller.gaut	-	view.gaut
+compile	-	gaut.project	clean
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	calls
+same	clean	calls
+expect	8\n
+execute	./calls
+
+# Repeat the callee edit in Gaut OS. A rejected build must leave the last
+# good cache on flash so the next boot can reuse every restored module.
+request	gaut-os	gaut.project
+artifact	calls.img
+flash	calls.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	calls.img
+stage	outside.gaut	-	seed.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	reader.gaut	-	seed.gaut
+request	store	seed.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	calls.img
+
+# Four bytes of I/O at offset three must stay byte-aligned after cache replay.
+stage	message.gaut	-	view.gaut
+stage	writer.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	send
+same	clean	send
+stage	send.gaut-cache	-	message.cache
+stage	overrun.gaut	-	seed.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	send
+same	message.cache	send.gaut-cache
+same	clean	send
+stage	writer.gaut	-	seed.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	send
+same	clean	send
+expect	Gaut5\n
+execute	./send
+
+# Carry the byte count through flash, reject an edited caller, then restore it.
+request	gaut-os	gaut.project
+artifact	send.img
+flash	send.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	send.img
+stage	past.gaut	-	view.gaut
+# Send the manifest to retain the original diagnostic path.
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	message.gaut	-	view.gaut
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	send.img
+
+# The cached writer loads its own count. Even zero bytes require a
+# valid start. The original caller gives offset 3 + 5, the edit 8 + 5.
+stage	runtime.gaut	-	seed.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	start
+same	clean	start
+stage	start.gaut-cache	-	start.cache
+flash	start.flash
+compile	gaut-os	gaut.project	start.img
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	start.img
+stage	past.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	start
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	start
+same	start.cache	start.gaut-cache
+same	clean	start
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	message.gaut	-	view.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	start
+same	clean	start
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	start.img
+
+# Offsets 1 + 2 + 1 and count 4 exactly fill eight bytes. The middle
+# module reverses the arguments and remains cached during both edits.
+stage	pair.gaut	-	view.gaut
+stage	relay.gaut	-	seed.gaut
+stage	sink.gaut	-	independent.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	pairs
+same	clean	pairs
+stage	pairs.gaut-cache	-	pairs.cache
+stage	shifted.gaut	-	independent.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	pairs
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	pairs
+same	pairs.cache	pairs.gaut-cache
+same	clean	pairs
+stage	sink.gaut	-	independent.gaut
+stage	long.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	pairs
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	pairs
+same	pairs.cache	pairs.gaut-cache
+same	clean	pairs
+stage	pair.gaut	-	view.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	pairs
+same	clean	pairs
+expect	Gaut5\n
+execute	./pairs
+
+# Replay the cached argument pair from flash with only the sink changed.
+request	gaut-os	gaut.project
+artifact	pairs.img
+flash	pairs.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	pairs.img
+stage	shifted.gaut	-	independent.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	sink.gaut	-	independent.gaut
+request	store	independent.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored independent\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	pairs.img
+
+# A valid change to the count alone rebuilds view. Compare the host and
+# flash results with clean builds, then execute the shorter transfer.
+stage	short.gaut	-	view.gaut
+expect	reuse app\ncompile view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	pairs
+compile	-	gaut.project	clean
+same	clean	pairs
+expect	Gau4\n
+execute	./pairs
+compile	gaut-os	gaut.project	short.img
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\ncompile view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	short.img
+request	workspace-export	-
+shutdown
+expect	gaut-os: ready\ngaut-os: image\n
+export	short.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\nGau4\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A cached relay reverses address and index. Widening the load leaves its
+# range inside the 12-byte block but invalidates the alignment at offset 4.
+stage	indexed.gaut	-	view.gaut
+stage	forward.gaut	-	seed.gaut
+stage	narrow.gaut	-	independent.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	indexed
+same	clean	indexed
+expect	5\n
+execute	./indexed
+stage	indexed.gaut-cache	-	indexed.cache
+stage	wide.gaut	-	independent.gaut
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\n
+compile	-	gaut.project	indexed
+same	indexed.cache	indexed.gaut-cache
+same	clean	indexed
+stage	narrow.gaut	-	independent.gaut
+stage	end.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	indexed
+same	indexed.cache	indexed.gaut-cache
+same	clean	indexed
+stage	indexed.gaut	-	view.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	indexed
+same	clean	indexed
+
+# Neither changed reader nor changed caller can replace the flash cache.
+compile	gaut-os	gaut.project	indexed.img
+flash	indexed.flash
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	indexed.img
+stage	wide.gaut	-	independent.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\ngaut-os: ready\n
+boot
+stage	narrow.gaut	-	independent.gaut
+stage	end.gaut	-	view.gaut
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	indexed.gaut	-	view.gaut
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	indexed.img
+
+# Index 7 selects the last aligned word. The caller alone changes.
+stage	last.gaut	-	view.gaut
+expect	reuse app\ncompile view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	indexed
+compile	-	gaut.project	clean
+same	clean	indexed
+expect	8\n
+execute	./indexed
+compile	gaut-os	gaut.project	last.img
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\ncompile view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	last.img
+request	workspace-export	-
+shutdown
+expect	gaut-os: ready\ngaut-os: image\n
+export	last.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n8\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Reuse the relay and the previous cache. The new reader starts at
+# 1 + (3 - 2) * 3 = 4. Only the reader knows the stride.
+stage	indexed.gaut	-	view.gaut
+stage	stride.gaut	-	independent.gaut
+expect	reuse app\ncompile view\nreuse seed\ncompile independent\n
+incremental	-	gaut.project	indexed
+compile	-	gaut.project	clean
+same	clean	indexed
+expect	5\n
+execute	./indexed
+stage	indexed.gaut-cache	-	stride.cache
+compile	gaut-os	gaut.project	stride.img
+request	store	view.gaut
+request	store	independent.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	reuse app\ncompile view\nreuse seed\ncompile independent\ngaut-os: image\n
+export	stride.img
+
+# Changing just the stride to 4 places the read at byte 5.
+stage	unaligned.gaut	-	independent.gaut
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\n
+compile	-	gaut.project	indexed
+same	stride.cache	indexed.gaut-cache
+same	clean	indexed
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is misaligned for its width\ngaut-os: ready\n
+boot
+
+# With the original stride replayed from cache, index 11 reaches byte 28.
+stage	stride.gaut	-	independent.gaut
+stage	end.gaut	-	view.gaut
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	indexed
+same	stride.cache	indexed.gaut-cache
+same	clean	indexed
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:5:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+stage	indexed.gaut	-	view.gaut
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\n
+incremental	-	gaut.project	indexed
+same	clean	indexed
+request	store	view.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored view\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	stride.img
+
+# Stride 7 selects byte 8. Only the reader should recompile.
+stage	stride-last.gaut	-	independent.gaut
+expect	reuse app\nreuse view\nreuse seed\ncompile independent\n
+incremental	-	gaut.project	indexed
+compile	-	gaut.project	clean
+same	clean	indexed
+expect	8\n
+execute	./indexed
+compile	gaut-os	gaut.project	stride-last.img
+request	store	independent.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored independent\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\ncompile independent\ngaut-os: image\n
+export	stride-last.img
+request	workspace-export	-
+shutdown
+expect	gaut-os: ready\ngaut-os: image\n
+export	stride-last.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n8\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Only the final module changes after this build. The caller reads
+# offset 6 through two returns and a scaled index in the cached relay.
+stage	get.gaut	-	view.gaut
+stage	pick.gaut	-	seed.gaut
+stage	tail.gaut	-	independent.gaut
+expect	compile app\ncompile view\ncompile seed\ncompile independent\n
+incremental	-	gaut.project	indexed
+compile	-	gaut.project	clean
+same	clean	indexed
+expect	7\n
+execute	./indexed
+stage	indexed.gaut-cache	-	tail.cache
+compile	gaut-os	gaut.project	tail.img
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	compile app\ncompile view\ncompile seed\ncompile independent\ngaut-os: image\n
+export	tail.img
+
+# The same cached load now starts at byte 8. Keep both approved outputs.
+stage	tail-past.gaut	-	independent.gaut
+expect	view.gaut:4:10: module view: fixed-block access is out of bounds\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:4:10: module view: fixed-block access is out of bounds\n
+compile	-	gaut.project	indexed
+same	tail.cache	indexed.gaut-cache
+same	clean	indexed
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:4:10: module view: fixed-block access is out of bounds\ngaut-os: ready\n
+boot
+
+# The new byte offset fits, but the helper now returns its own block.
+# Recheck the cached reader and relay before replacing a good output.
+stage	tail-expired.gaut	-	independent.gaut
+expect	view.gaut:4:10: module view: fixed-block access after return\n
+incremental-reject	-	gaut.project	indexed
+expect	view.gaut:4:10: module view: fixed-block access after return\n
+compile	-	gaut.project	indexed
+same	tail.cache	indexed.gaut-cache
+same	clean	indexed
+request	incremental-build	gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: stored app\ngaut-os: ready\n
+expect	gaut-os: stored view\ngaut-os: ready\ngaut-os: stored seed\ngaut-os: ready\n
+expect	gaut-os: stored independent\ngaut-os: ready\n
+expect	view.gaut:4:10: module view: fixed-block access after return\ngaut-os: ready\n
+boot
+
+# A workspace export compiles the stored sources. Restore the prior
+# source and prove that its successful cache survived the failed build.
+stage	tail.gaut	-	independent.gaut
+request	store	independent.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored independent\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\nreuse independent\ngaut-os: image\n
+export	tail.img
+
+# Byte 7 fits. Only independent should compile on either machine.
+stage	tail-last.gaut	-	independent.gaut
+expect	reuse app\nreuse view\nreuse seed\ncompile independent\n
+incremental	-	gaut.project	indexed
+compile	-	gaut.project	clean
+same	clean	indexed
+expect	8\n
+execute	./indexed
+compile	gaut-os	gaut.project	tail-last.img
+request	store	independent.gaut
+request	incremental-build	-
+shutdown
+expect	gaut-os: ready\ngaut-os: stored independent\ngaut-os: ready\n
+expect	reuse app\nreuse view\nreuse seed\ncompile independent\ngaut-os: image\n
+export	tail-last.img
+request	workspace-test	-
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n8\ngaut-os: test passed\ngaut-os: ready\n
+boot

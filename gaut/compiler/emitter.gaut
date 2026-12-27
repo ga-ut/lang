@@ -1,28 +1,28 @@
 fn emit_word(state, value) {
-  let cursor = compiler.state_get(state, 136);
+  let cursor = load64(add(state, compiler.at_code_index));
 
   # Analysis counts every function. Layout counts only reachable functions.
   # The final pass is the only pass that writes bytes.
-  if bitand(eq(eq(compiler.state_get(state, 216), 1), 0), compiler.state_get(state, 224)) {
+  if bitand(eq(eq(load64(add(state, compiler.at_pass)), 1), 0), load64(add(state, compiler.at_skip))) {
   } else {
-    cursor = compiler.state_get(state, 16);
-    if eq(compiler.state_get(state, 216), 3) {
-      if lt(sub(compiler.state_get(state, 128), cursor), 4) {
+    cursor = load64(add(state, compiler.at_output));
+    if eq(load64(add(state, compiler.at_pass)), 3) {
+      if lt(sub(load64(add(state, compiler.at_output_end)), cursor), 4) {
         drop compiler.fail(state);
       }
       store32(value, cursor);
     }
 
-    drop compiler.state_set(state, 16, add(cursor, 4));
-    cursor = compiler.state_get(state, 136);
-    drop compiler.state_set(state, 136, add(cursor, 1));
+    store64(add(cursor, 4), add(state, compiler.at_output));
+    cursor = load64(add(state, compiler.at_code_index));
+    store64(add(cursor, 1), add(state, compiler.at_code_index));
   }
   return cursor;
 }
 
 fn patch_word(state, index, value) {
-  if bitand(eq(compiler.state_get(state, 216), 3), eq(compiler.state_get(state, 224), 0)) {
-    store32(value, add(compiler.state_get(state, 152), mul(index, 4)));
+  if bitand(eq(load64(add(state, compiler.at_pass)), 3), eq(load64(add(state, compiler.at_skip)), 0)) {
+    store32(value, add(load64(add(state, compiler.at_code_base)), mul(index, 4)));
   }
   return 0;
 }
@@ -44,6 +44,7 @@ fn emit_jump(state) {
 }
 
 fn emit_call(state) {
+  store64(0, add(state, compiler.at_loop_site));
   drop spill_operands(state);
   return emit_word(state, 0x94000000);
 }
@@ -59,18 +60,15 @@ fn emit_return(state) {
   return emit_word(state, 0xd65f03c0);
 }
 
-fn emit_zero_branch(state) {
-  let source = take_operand(state, 0, 1);
-  let index = emit_word(state, bitor(0xb4000000, source));
-  # Retain the condition register with the patch site until its block closes.
-  return bitor(shl(index, 5), source);
+# CBZ, CBNZ and B.cond share a signed 19-bit displacement. Keep the
+# opcode and its register or condition together until the block closes.
+fn emit_condition(state, instruction) {
+  let index = emit_word(state, instruction);
+  return bitor(shl(index, 32), instruction);
 }
 
-fn patch_zero_branch(state, site, destination) {
-  let index = shr(site, 5);
-  let delta = bitand(sub(destination, index), 0x7ffff);
-  drop patch_word(state, index, bitor(bitor(0xb4000000, bitand(site, 31)), shl(delta, 5)));
-  return 0;
+fn patch_condition(state, site, destination) {
+  return patch_short_branch(state, shr(site, 32), destination, bitand(site, 0xffffffff));
 }
 
 fn patch_short_branch(state, index, destination, instruction) {
@@ -96,40 +94,14 @@ fn emit_move(state, register, value) {
   return 0;
 }
 
-fn frame_access(state, slot, register, reading) {
-  let opcode = 0xf9000260;
-  if reading { opcode = 0xf9400260; }
-  let physical = add(compiler.state_get(state, 264), slot);
-  if eq(lt(physical, 512), 0) { drop compiler.fail(state); }
-  return emit_word(state, bitor(opcode, bitor(shl(physical, 10), register)));
-}
-
-# In analysis each slot counts loop uses and the reads whose consumer can use
-# a register directly. Final emission reads its selected register, or zero.
-fn scalar_register(state, slot, flexible) {
-  let entry = add(add(state, 36864), mul(slot, 8));
-  let assigned = 0;
-  if eq(compiler.state_get(state, 216), 1) {
-    store64(add(load64(entry), add(compiler.state_get(state, 256), shl(flexible, 32))), entry);
-  } else { assigned = load32(entry); }
-  return assigned;
-}
-
-fn copy_register(state, target, source) {
-  if eq(eq(target, source), 0) {
-    drop emit_word(state, bitor(0xaa0003e0, bitor(shl(source, 16), target)));
-  }
-  return 0;
-}
-
 fn exchange_locals(state, plan) {
   let register = 25;
   while plan {
     let slot = sub(bitand(plan, 0xffff), 1);
-    store32(register, add(add(state, 36864), mul(slot, 8)));
+    store32(register, add(add(state, compiler.at_weights), mul(slot, 8)));
     # Exchange with the original slot on entry and return, even for a skipped let.
-    drop frame_access(state, slot, 9, 1);
-    drop frame_access(state, slot, register, 0);
+    drop operands.frame_access(state, slot, 9, 1);
+    drop operands.frame_access(state, slot, register, 0);
     drop emit_word(state, bitor(0xaa0903e0, register));
     plan = shr(plan, 16);
     register = add(register, 1);
@@ -137,63 +109,39 @@ fn exchange_locals(state, plan) {
   return 0;
 }
 
-# Six value descriptors at 288 hold a literal, a private scalar slot, or a
-# computed word in x10..x15. Explicit loads execute as soon as they are parsed.
-fn operand_register(state, index, fallback, flexible) {
-  let entry = add(add(state, 288), mul(index, 16));
-  let kind = load64(entry);
-  let value = load64(add(entry, 8));
-  let result = fallback;
-  if eq(kind, 1) {
-    drop emit_move(state, fallback, value);
-  } else {
-    if eq(kind, 2) {
-      result = scalar_register(state, value, flexible);
-      if eq(result, 0) {
-        drop frame_access(state, value, fallback, 1);
-        result = fallback;
-      }
-    } else { result = add(10, index); }
-  }
-  if eq(flexible, 0) {
-    drop copy_register(state, fallback, result);
-    result = fallback;
-  }
-  return result;
-}
-
 fn spill_operands(state) {
-  let count = compiler.state_get(state, 200);
+  let count = load64(add(state, compiler.at_operand_count));
   let index = 0;
   while lt(index, count) {
-    let source = operand_register(state, index, 0, 1);
+    let source = operands.operand_register(state, index, 0, 1);
     drop emit_word(state, bitor(0xf9000280, source));
     drop emit_word(state, 0x91002294);
     index = add(index, 1);
   }
-  return compiler.state_set(state, 200, 0);
+  store64(0, add(state, compiler.at_operand_count));
+  return 0;
 }
 
 fn remember(state, kind, value) {
-  let index = compiler.state_get(state, 200);
+  let index = load64(add(state, compiler.at_operand_count));
   if eq(index, 6) {
     drop spill_operands(state);
     index = 0;
   }
-  let entry = add(add(state, 288), mul(index, 16));
+  let entry = add(add(state, compiler.at_operands), mul(index, 16));
   store64(kind, entry);
   store64(value, add(entry, 8));
-  drop compiler.state_set(state, 200, add(index, 1));
+  store64(add(index, 1), add(state, compiler.at_operand_count));
   return add(10, index);
 }
 
 fn take_operand(state, fallback, flexible) {
-  let count = compiler.state_get(state, 200);
+  let count = load64(add(state, compiler.at_operand_count));
   let result = fallback;
   if count {
     count = sub(count, 1);
-    drop compiler.state_set(state, 200, count);
-    result = operand_register(state, count, fallback, flexible);
+    store64(count, add(state, compiler.at_operand_count));
+    result = operands.operand_register(state, count, fallback, flexible);
   } else {
     drop emit_word(state, 0xd1002294);
     drop emit_word(state, bitor(0xf9400280, fallback));
@@ -205,90 +153,82 @@ fn emit_pop(state, register) {
   return take_operand(state, register, 0);
 }
 
+# Only producers with an independent low five-bit destination use this
+# path. Keep their exact site and template in the computed operand until
+# it is consumed. Recording the site after reservation accounts for spills.
+fn finish_result(state, target, instruction) {
+  let index = emit_word(state, bitor(instruction, target));
+  let entry = add(add(state, compiler.at_operands), mul(sub(load64(add(state, compiler.at_operand_count)), 1), 16));
+  store64(bitor(shl(index, 32), instruction), add(entry, 8));
+  return index;
+}
+
+# ADR addresses the packed bytes after the entry stub. The entire image
+# fits in 256 KiB, within the signed 21-bit byte displacement.
+fn emit_static(state, offset) {
+  let target = remember(state, 3, 0);
+  let delta = sub(add(load64(add(state, compiler.at_byte_base)), offset), mul(load64(add(state, compiler.at_code_index)), 4));
+  let bits = bitor(shl(bitand(delta, 3), 29), shl(bitand(shr(delta, 2), 0x7ffff), 5));
+  return finish_result(state, target, bitor(0x10000000, bits));
+}
+
+fn emit_result(state, instruction) {
+  return finish_result(state, remember(state, 3, 0), instruction);
+}
+
 fn keep_effect_result(state) {
-  return copy_register(state, remember(state, 3, 0), 0);
+  return emit_result(state, 0xaa0003e0);
 }
 
 fn emit_local_set(state, slot) {
-  let count = compiler.state_get(state, 200);
+  let count = load64(add(state, compiler.at_operand_count));
   let same = 0;
+  let flexible = 1;
+  # Stack reloads, literals and pending shifts accept a destination.
+  # For a plain scalar copy only the source may claim a saved frame load.
+  let direct = eq(count, 0);
+  let instruction = 0;
   if count {
-    let top = add(add(state, 288), mul(sub(count, 1), 16));
-    same = bitand(eq(load64(top), 2), eq(load64(add(top, 8)), slot));
+    let top = add(add(state, compiler.at_operands), mul(sub(count, 1), 16));
+    let kind = load64(top);
+    # A literal assigned directly must initialize the local's own register.
+    if eq(kind, 1) { flexible = 0; }
+    let value = load64(add(top, 8));
+    same = bitand(eq(kind, 2), eq(value, slot));
+    direct = bitor(eq(kind, 1), lt(0, shr(kind, 32)));
+    # Retarget only the final, unshifted producer. All reads of the old
+    # local, including nested calls and explicit loads, have taken place.
+    if bitand(eq(kind, 3), eq(add(shr(value, 32), 1), load64(add(state, compiler.at_code_index)))) {
+      instruction = bitand(value, 0xffffffff);
+      direct = lt(0, instruction);
+    }
   }
-  if same { drop compiler.state_set(state, 200, sub(count, 1)); }
+  if same { store64(sub(count, 1), add(state, compiler.at_operand_count)); }
   else {
-    let value = take_operand(state, 0, 1);
-    let assigned = scalar_register(state, slot, 0);
-    if assigned { drop copy_register(state, assigned, value); }
-    else { drop frame_access(state, slot, value, 0); }
+    let assigned = operands.scalar_register(state, slot, direct);
+    if bitand(direct, lt(0, assigned)) {
+      if instruction {
+        store64(sub(count, 1), add(state, compiler.at_operand_count));
+        drop patch_word(state, sub(load64(add(state, compiler.at_code_index)), 1), bitor(instruction, assigned));
+      } else { drop take_operand(state, assigned, flexible); }
+    } else {
+      let source = take_operand(state, 0, flexible);
+      if assigned { drop operands.copy_register(state, assigned, source); }
+      else { drop operands.frame_access(state, slot, source, 0); }
+    }
   }
   return 0;
 }
 
-fn emit_memory_base(state, offset) {
-  let target = remember(state, 3, 0);
-  drop emit_move(state, target, add(0x10000, offset));
-  return emit_word(state, bitor(0x8b000260, bitor(shl(target, 16), target)));
-}
-
-fn emit_arithmetic(state, id) {
-  let opcode = 0;
-  if eq(id, 16) { opcode = 0x8b000000; }
-  if eq(id, 17) { opcode = 0xcb000000; }
-  if eq(id, 18) { opcode = 0x9b007c00; }
-  if eq(id, 19) { opcode = 0x8a000000; }
-  if eq(id, 20) { opcode = 0xaa000000; }
-  if eq(id, 21) { opcode = 0xca000000; }
-  if eq(id, 22) { opcode = 0x9ac02000; }
-  if eq(id, 23) { opcode = 0x9ac02400; }
-  if eq(id, 24) { opcode = 0x9a9f17e0; }
-  if eq(id, 25) { opcode = 0x9a9f27e0; }
-  if eq(opcode, 0) { drop compiler.fail(state); }
-  return emit_binary(state, opcode, lt(23, id));
-}
-
-fn emit_binary(state, instruction, comparison) {
-  let right = take_operand(state, 1, 1);
-  let left = take_operand(state, 0, 1);
-  let target = remember(state, 3, 0);
-  let inputs = bitor(shl(left, 5), shl(right, 16));
-  if comparison {
-    drop emit_word(state, bitor(0xeb00001f, inputs));
-  } else { instruction = bitor(instruction, inputs); }
-  return emit_word(state, bitor(instruction, target));
-}
-
-fn emit_access(state, id) {
-  let opcode = 0;
-  if eq(id, 32) { opcode = 0x39400000; }
-  if eq(id, 33) { opcode = 0xb9400000; }
-  if eq(id, 34) { opcode = 0xf9400000; }
-  if eq(id, 35) { opcode = 0x39000000; }
-  if eq(id, 36) { opcode = 0xb9000000; }
-  if eq(id, 37) { opcode = 0xf9000000; }
-  if eq(opcode, 0) { drop compiler.fail(state); }
-  if lt(id, 35) { drop emit_load(state, opcode); }
-  else { drop emit_store(state, opcode); }
-  return 0;
-}
-
-fn emit_load(state, instruction) {
-  let address = take_operand(state, 0, 1);
-  let target = remember(state, 3, 0);
-  return emit_word(state, bitor(instruction, bitor(shl(address, 5), target)));
-}
-
-fn emit_store(state, instruction) {
-  let address = take_operand(state, 1, 1);
-  let value = take_operand(state, 0, 1);
-  return emit_word(state, bitor(instruction, bitor(shl(address, 5), value)));
+fn emit_wfi(state) {
+  return emit_word(state, 0xd503207f);
 }
 
 fn emit_effect(state, id) {
+  store64(0, add(state, compiler.at_loop_site));
   # Effects may borrow operand registers. Spill live words in ABI order.
   drop spill_operands(state);
-  let target = compiler.state_get(state, 160);
+  let target = load64(add(state, compiler.at_target));
   if lt(id, 66) {
     if eq(id, 64) {
       if eq(target, 1) { drop emit_qemu_read(state); }
@@ -305,10 +245,14 @@ fn emit_effect(state, id) {
       if eq(target, 1) { drop emit_qemu_exit(state); }
       else { drop emit_pop(state, 0); drop emit_host_exit(state); }
     } else {
-      if bitor(eq(id, 69), eq(id, 70)) {
+      if bitor(bitor(eq(id, 69), eq(id, 70)), eq(id, 73)) {
         if eq(eq(target, 1), 0) { drop compiler.fail(state); }
         if eq(id, 69) { drop emit_pop(state, 0); drop emit_call_image(state); }
-        else { drop emit_enter_image(state); }
+        if eq(id, 70) { drop emit_enter_image(state); }
+        if eq(id, 73) {
+          drop emit_word(state, 0xd5033f9f);  # DSB SY
+          drop emit_wfi(state);
+        }
       } else {
         if eq(id, 71) { drop emit_startup(state); }
         else {
@@ -325,7 +269,7 @@ fn emit_host_call(state, number, outputs) {
   drop emit_pop(state, 2);
   drop emit_pop(state, 1);
   drop emit_pop(state, 0);
-  if eq(compiler.state_get(state, 160), 3) {
+  if eq(load64(add(state, compiler.at_target)), 3) {
     drop emit_move(state, 16, sub(number, 60));
     drop emit_word(state, 0xd4001001);
     drop emit_word(state, 0xda803400);
@@ -340,7 +284,7 @@ fn emit_host_call(state, number, outputs) {
 }
 
 fn emit_host_exit(state) {
-  if eq(compiler.state_get(state, 160), 3) {
+  if eq(load64(add(state, compiler.at_target)), 3) {
     drop emit_move(state, 16, 1);
     drop emit_word(state, 0xd4001001);
   } else {
@@ -351,7 +295,7 @@ fn emit_host_exit(state) {
 }
 
 fn emit_startup(state) {
-  if eq(compiler.state_get(state, 160), 3) {
+  if eq(load64(add(state, compiler.at_target)), 3) {
     drop emit_word(state, 0xaa1803e0);
   } else {
     # Linux initial sp is 0x100000 bytes above the immutable arena base x19.
@@ -371,12 +315,12 @@ fn emit_startup(state) {
 fn emit_host_trap(state) {
   # Both kernels take six argument words. Darwin also returns a word in x1.
   drop emit_pop(state, 9);
-  if eq(compiler.state_get(state, 160), 3) { drop emit_pop(state, 16); }
+  if eq(load64(add(state, compiler.at_target)), 3) { drop emit_pop(state, 16); }
   else { drop emit_pop(state, 8); }
   drop emit_word(state, 0xa9400520);
   drop emit_word(state, 0xa9410d22);
   drop emit_word(state, 0xa9421524);
-  if eq(compiler.state_get(state, 160), 3) {
+  if eq(load64(add(state, compiler.at_target)), 3) {
     drop emit_word(state, 0xd4001001);
     drop emit_word(state, 0xda803400);
     drop emit_word(state, 0xf9000521);
@@ -391,7 +335,7 @@ fn emit_qemu_halt(state) {
 
   drop emit_move(state, 0, 0x84000008);
   drop emit_word(state, 0xd4000002);
-  wait_at = compiler.state_get(state, 136);
+  wait_at = load64(add(state, compiler.at_code_index));
   drop emit_word(state, 0xd503205f);
   branch = emit_jump(state);
   drop patch_branch(state, branch, wait_at, 0);
@@ -410,7 +354,7 @@ fn emit_qemu_exit(state) {
   drop emit_word(state, 0xf100001f);
   shutdown_branch = emit_word(state, 0x54000000);
   drop emit_branch_register(state, 22);
-  drop patch_short_branch(state, shutdown_branch, compiler.state_get(state, 136), 0x54000000);
+  drop patch_short_branch(state, shutdown_branch, load64(add(state, compiler.at_code_index)), 0x54000000);
   drop emit_qemu_halt(state);
   return 0;
 }
@@ -441,7 +385,7 @@ fn emit_qemu_wait_setup(state) {
 }
 
 fn emit_qemu_uart_read_byte(state, timed) {
-  let poll_at = compiler.state_get(state, 136);
+  let poll_at = load64(add(state, compiler.at_code_index));
   let expired = 0;
   let ready_branch = 0;
   let arrived_branch = 0;
@@ -461,11 +405,11 @@ fn emit_qemu_uart_read_byte(state, timed) {
   drop emit_word(state, 0xb940192b);
   drop emit_word(state, 0xa0d016b);
   arrived_branch = emit_word(state, 0x3400000b);
-  drop emit_word(state, 0xd503207f);
+  drop emit_wfi(state);
   repeat_branch = emit_jump(state);
   drop patch_branch(state, repeat_branch, poll_at, 0);
-  drop patch_short_branch(state, ready_branch, compiler.state_get(state, 136), 0x3400000b);
-  drop patch_short_branch(state, arrived_branch, compiler.state_get(state, 136), 0x3400000b);
+  drop patch_short_branch(state, ready_branch, load64(add(state, compiler.at_code_index)), 0x3400000b);
+  drop patch_short_branch(state, arrived_branch, load64(add(state, compiler.at_code_index)), 0x3400000b);
   drop emit_word(state, 0xb940012b);
   return expired;
 }
@@ -497,13 +441,13 @@ fn emit_qemu_read(state) {
   framed = emit_word(state, 0x54000008);
   drop emit_word(state, 0xaa0203ec);
   raw = emit_jump(state);
-  drop patch_short_branch(state, framed, compiler.state_get(state, 136), 0x54000008);
+  drop patch_short_branch(state, framed, load64(add(state, compiler.at_code_index)), 0x54000008);
   # Return all ones before consuming any input if the header cannot fit.
   drop emit_word(state, 0x92800000);
   drop emit_word(state, 0xeb0c005f);
   short_buffer = emit_word(state, 0x54000003);
 
-  header_loop = compiler.state_get(state, 136);
+  header_loop = load64(add(state, compiler.at_code_index));
   drop emit_word(state, 0xeb0c015f);
   header_done = emit_word(state, 0x54000000);
   drop emit_qemu_uart_read_byte(state, 0);
@@ -514,7 +458,7 @@ fn emit_qemu_read(state) {
   drop emit_word(state, 0x9100054a);
   header_repeat = emit_jump(state);
   drop patch_branch(state, header_repeat, header_loop, 0);
-  drop patch_short_branch(state, header_done, compiler.state_get(state, 136), 0x54000000);
+  drop patch_short_branch(state, header_done, load64(add(state, compiler.at_code_index)), 0x54000000);
 
   drop emit_word(state, 0xaa0f03ec);
   # Compare the payload with the remaining capacity before adding the header.
@@ -523,9 +467,9 @@ fn emit_qemu_read(state) {
   oversized = emit_word(state, 0x54000008);
   drop emit_word(state, 0x9100418c);
 
-  drop patch_branch(state, raw, compiler.state_get(state, 136), 0);
+  drop patch_branch(state, raw, load64(add(state, compiler.at_code_index)), 0);
   drop emit_move(state, 16, 0x09010018);
-  body_loop = compiler.state_get(state, 136);
+  body_loop = load64(add(state, compiler.at_code_index));
   drop emit_word(state, 0xeb0c015f);
   body_done = emit_word(state, 0x54000000);
   let expired = emit_qemu_uart_read_byte(state, 1);
@@ -533,12 +477,12 @@ fn emit_qemu_read(state) {
   drop emit_word(state, 0x9100054a);
   body_repeat = emit_jump(state);
   drop patch_branch(state, body_repeat, body_loop, 0);
-  drop patch_short_branch(state, body_done, compiler.state_get(state, 136), 0x54000000);
+  drop patch_short_branch(state, body_done, load64(add(state, compiler.at_code_index)), 0x54000000);
 
-  drop patch_short_branch(state, expired, compiler.state_get(state, 136), 0x3500000b);
+  drop patch_short_branch(state, expired, load64(add(state, compiler.at_code_index)), 0x3500000b);
   drop emit_word(state, 0xaa0a03e0);
-  drop patch_short_branch(state, short_buffer, compiler.state_get(state, 136), 0x54000003);
-  drop patch_short_branch(state, oversized, compiler.state_get(state, 136), 0x54000008);
+  drop patch_short_branch(state, short_buffer, load64(add(state, compiler.at_code_index)), 0x54000003);
+  drop patch_short_branch(state, oversized, load64(add(state, compiler.at_code_index)), 0x54000008);
   drop keep_effect_result(state);
   return 0;
 }
@@ -558,9 +502,9 @@ fn emit_qemu_write(state) {
   drop emit_move(state, 12, 32);
   drop emit_word(state, 0x9100612a);
 
-  loop_at = compiler.state_get(state, 136);
+  loop_at = load64(add(state, compiler.at_code_index));
   empty_branch = emit_word(state, 0xb4000002);
-  poll_at = compiler.state_get(state, 136);
+  poll_at = load64(add(state, compiler.at_code_index));
   drop emit_word(state, 0xb940014b);
   drop emit_word(state, 0x8a0c016b);
   busy_branch = emit_word(state, 0xb500000b);
@@ -571,7 +515,7 @@ fn emit_qemu_write(state) {
   drop emit_word(state, 0xd1000442);
   repeat_branch = emit_jump(state);
   drop patch_branch(state, repeat_branch, loop_at, 0);
-  drop patch_short_branch(state, empty_branch, compiler.state_get(state, 136), 0xb4000002);
+  drop patch_short_branch(state, empty_branch, load64(add(state, compiler.at_code_index)), 0xb4000002);
   drop emit_word(state, 0xaa0d03e0);
   drop keep_effect_result(state);
   return 0;
@@ -661,7 +605,7 @@ fn emit_enter_image(state) {
   drop emit_move(state, 11, 16);
   drop emit_move(state, 12, 0x58000050);
   drop emit_move(state, 13, 0xd61f0200);
-  vector_loop = compiler.state_get(state, 136);
+  vector_loop = load64(add(state, compiler.at_code_index));
   drop emit_word(state, 0xb900012c);
   drop emit_word(state, 0xb900052d);
   drop emit_word(state, 0xf900052a);
@@ -697,7 +641,7 @@ fn emit_enter_image(state) {
   drop emit_word(state, 0xd69f03e0);
 
   # Synchronous EL0 exceptions return, write through a checked adapter, or fail.
-  drop patch_word(state, handler_address, bitor(0x1000000a, shl(sub(compiler.state_get(state, 136), handler_address), 5)));
+  drop patch_word(state, handler_address, bitor(0x1000000a, shl(sub(load64(add(state, compiler.at_code_index)), handler_address), 5)));
   drop emit_word(state, 0xd5385209);
   drop emit_move(state, 10, 0x56000000);
   drop emit_word(state, 0xeb0a013f);
@@ -715,7 +659,14 @@ fn emit_enter_image(state) {
   drop emit_word(state, 0x91401929);
   drop emit_word(state, 0xf940012a);
   drop emit_word(state, 0xeb0a003f);
+  # A lower address must fit the static range supplied by the adapter.
+  # Use the same upper-bound and remaining-length checks for both spans.
+  let in_arena = emit_word(state, 0x54000002);
+  drop emit_word(state, 0x91006129);
+  drop emit_word(state, 0xf940012a);
+  drop emit_word(state, 0xeb0a003f);
   below = emit_word(state, 0x54000003);
+  drop patch_short_branch(state, in_arena, load64(add(state, compiler.at_code_index)), 0x54000002);
   drop emit_word(state, 0xf9400529);
   drop emit_word(state, 0xeb09003f);
   above = emit_word(state, 0x54000008);
@@ -726,9 +677,9 @@ fn emit_enter_image(state) {
   drop emit_move(state, 9, 0x9000000);
   drop emit_move(state, 12, 32);
   drop emit_move(state, 13, 0x09010018);
-  write_loop = compiler.state_get(state, 136);
+  write_loop = load64(add(state, compiler.at_code_index));
   write_done = emit_word(state, 0xb4000002);
-  poll = compiler.state_get(state, 136);
+  poll = load64(add(state, compiler.at_code_index));
   # Time spent inside a checked write is part of the same cell budget.
   drop emit_word(state, 0xb94001aa);
   let write_expired = emit_word(state, 0x3500000a);
@@ -742,28 +693,28 @@ fn emit_enter_image(state) {
   drop emit_word(state, 0xd1000442);
   repeat = emit_jump(state);
   drop patch_branch(state, repeat, write_loop, 0);
-  drop patch_short_branch(state, write_done, compiler.state_get(state, 136), 0xb4000002);
+  drop patch_short_branch(state, write_done, load64(add(state, compiler.at_code_index)), 0xb4000002);
   drop emit_word(state, 0xd69f03e0);
 
-  drop patch_short_branch(state, shutdown, compiler.state_get(state, 136), 0x54000000);
+  drop patch_short_branch(state, shutdown, load64(add(state, compiler.at_code_index)), 0x54000000);
   drop emit_stack_register(state, 9, 144, 1);
   drop emit_word(state, 0xf9700929);
   let cell_exit = emit_word(state, 0xb5000009);
   drop emit_qemu_halt(state);
-  drop patch_word(state, irq_address, bitor(0x1000000a, shl(sub(compiler.state_get(state, 136), irq_address), 5)));
+  drop patch_word(state, irq_address, bitor(0x1000000a, shl(sub(load64(add(state, compiler.at_code_index)), irq_address), 5)));
   # Acknowledge and end the watchdog IRQ before unwinding the EL1 frame.
   drop emit_move(state, 9, 0x08010000);
   drop emit_word(state, 0xb9400d2a);
   drop emit_word(state, 0xb900112a);
-  drop patch_short_branch(state, cell_exit, compiler.state_get(state, 136), 0xb5000009);
-  drop patch_short_branch(state, write_expired, compiler.state_get(state, 136), 0x3500000a);
-  drop patch_short_branch(state, not_svc, compiler.state_get(state, 136), 0x54000001);
-  drop patch_short_branch(state, not_write, compiler.state_get(state, 136), 0x54000001);
-  drop patch_short_branch(state, below, compiler.state_get(state, 136), 0x54000003);
-  drop patch_short_branch(state, above, compiler.state_get(state, 136), 0x54000008);
-  drop patch_short_branch(state, overflow, compiler.state_get(state, 136), 0x54000008);
+  drop patch_short_branch(state, cell_exit, load64(add(state, compiler.at_code_index)), 0xb5000009);
+  drop patch_short_branch(state, write_expired, load64(add(state, compiler.at_code_index)), 0x3500000a);
+  drop patch_short_branch(state, not_svc, load64(add(state, compiler.at_code_index)), 0x54000001);
+  drop patch_short_branch(state, not_write, load64(add(state, compiler.at_code_index)), 0x54000001);
+  drop patch_short_branch(state, below, load64(add(state, compiler.at_code_index)), 0x54000003);
+  drop patch_short_branch(state, above, load64(add(state, compiler.at_code_index)), 0x54000008);
+  drop patch_short_branch(state, overflow, load64(add(state, compiler.at_code_index)), 0x54000008);
   drop emit_move(state, 0, 0xffffffffffffffff);
-  cleanup = compiler.state_get(state, 136);
+  cleanup = load64(add(state, compiler.at_code_index));
   drop patch_short_branch(state, returned, cleanup, 0xb4000008);
   drop emit_word(state, 0xd5033f9f);
   drop emit_stack_register(state, 9, 96, 1);
@@ -797,8 +748,8 @@ fn emit_entry(state, platform) {
   let entry_call = 0;
 
   if eq(platform, 1) {
-    drop compiler.state_set(state, 152, compiler.state_get(state, 24));
-    drop compiler.state_set(state, 16, compiler.state_get(state, 24));
+    store64(load64(add(state, compiler.at_image)), add(state, compiler.at_code_base));
+    store64(load64(add(state, compiler.at_image)), add(state, compiler.at_output));
     drop emit_word(state, 0x10000016);
     drop emit_move(state, 0, 0x48000000);
     drop emit_word(state, 0x9100001f);
@@ -812,8 +763,8 @@ fn emit_entry(state, platform) {
     drop emit_qemu_halt(state);
   } else {
     if eq(platform, 2) {
-      drop compiler.state_set(state, 152, compiler.state_get(state, 24));
-      drop compiler.state_set(state, 16, compiler.state_get(state, 24));
+      store64(load64(add(state, compiler.at_image)), add(state, compiler.at_code_base));
+      store64(load64(add(state, compiler.at_image)), add(state, compiler.at_output));
       drop emit_word(state, 0xaa1e03f7);
       drop emit_move(state, 0, 0x47f00000);
       drop emit_word(state, 0x9100001f);
@@ -827,11 +778,11 @@ fn emit_entry(state, platform) {
       drop emit_word(state, 0xd4000001);
     } else {
       if eq(platform, 3) {
-        drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 16384));
+        store64(add(load64(add(state, compiler.at_image)), 16384), add(state, compiler.at_code_base));
       } else {
-        drop compiler.state_set(state, 152, add(compiler.state_get(state, 24), 120));
+        store64(add(load64(add(state, compiler.at_image)), 120), add(state, compiler.at_code_base));
       }
-      drop compiler.state_set(state, 16, compiler.state_get(state, 152));
+      store64(load64(add(state, compiler.at_code_base)), add(state, compiler.at_output));
       if eq(platform, 3) {
         # Preserve dyld's LC_MAIN arguments outside the Gaut arena.
         drop emit_word(state, 0xd10083ff);

@@ -1,0 +1,173 @@
+# Modern virtio-net, split queues. Each queue has one descriptor in flight.
+# No mergeable buffers, checksum offload, segmentation or event index.
+const header_bytes = 12;
+const frame_capacity = 1526;
+const reg_version = 4;
+const reg_device_id = 8;
+const reg_features = 0x10;
+const reg_features_select = 0x14;
+const reg_driver_features = 0x20;
+const reg_driver_select = 0x24;
+const reg_queue_select = 0x30;
+const reg_queue_max = 0x34;
+const reg_queue_size = 0x38;
+const reg_queue_ready = 0x44;
+const reg_interrupt = 0x60;
+const reg_ack = 0x64;
+const reg_status = 0x70;
+const reg_descriptor = 0x80;
+const reg_available = 0x90;
+const reg_used = 0xa0;
+
+fn frame(queue) { return add(board.buffer(queue), header_bytes); }
+
+fn queue_address(register, address) {
+  store32(address, register);
+  store32(shr(address, 32), add(register, 4));
+  return 0;
+}
+
+fn configure(registers, index, queue) {
+  store32(index, add(registers, reg_queue_select));
+  let ok = eq(load32(add(registers, reg_queue_ready)), 0);
+  if ok { ok = lt(0, load32(add(registers, reg_queue_max))); }
+  if ok {
+    # RX (0) requests completion interrupts. TX (1) sets NO_INTERRUPT.
+    # Both available indices and their descriptor slots start at zero.
+    store64(index, board.available(queue));
+    store64(0, board.used(queue));
+    store32(0, add(board.used(queue), 8));
+    store32(1, add(registers, reg_queue_size));
+    drop queue_address(add(registers, reg_descriptor), board.descriptor(queue));
+    drop queue_address(add(registers, reg_available), board.available(queue));
+    drop queue_address(add(registers, reg_used), board.used(queue));
+    store32(1, add(registers, reg_queue_ready));
+    ok = eq(load32(add(registers, reg_queue_ready)), 1);
+  }
+  return ok;
+}
+
+fn publish(port, index, queue, buffer, bytes, flags) {
+  let descriptor = board.descriptor(queue);
+  let available = board.available(queue);
+  store64(buffer, descriptor);
+  store32(bytes, add(descriptor, 8));
+  store32(flags, add(descriptor, 12));
+  # flags and the wrapping 16-bit producer index share one aligned word.
+  store32(add(load32(available), 0x10000), available);
+  return board.notify(port, index);
+}
+
+fn post_receive(port) {
+  let queue = board.receive_queue(port);
+  return publish(port, 0, queue, board.buffer(queue), frame_capacity, 2);
+}
+
+fn initialize(port) {
+  let registers = board.registers(port);
+  let status = add(registers, reg_status);
+  let ok = eq(load32(registers), 0x74726976);
+  if ok { ok = eq(load32(add(registers, reg_version)), 2); }
+  if ok { ok = eq(load32(add(registers, reg_device_id)), 1); }
+  if ok {
+    # A failed transfer can still own a page. Wait for reset before reuse.
+    store32(0, status);
+    let start = board.now();
+    while bitand(ok, lt(0, load32(status))) { ok = eq(board.expired(start), 0); }
+  }
+  if ok {
+    store32(1, status);                     # ACKNOWLEDGE
+    store32(3, status);                     # DRIVER
+    store32(1, add(registers, reg_features_select));
+    ok = bitand(load32(add(registers, reg_features)), 1);
+  }
+  if ok {
+    store32(0, add(registers, reg_driver_select));
+    store32(0, add(registers, reg_driver_features));
+    store32(1, add(registers, reg_driver_select));
+    store32(1, add(registers, reg_driver_features));        # VIRTIO_F_VERSION_1
+    store32(11, status);                    # FEATURES_OK
+    ok = eq(load32(status), 11);
+  }
+  if ok { ok = configure(registers, 0, board.receive_queue(port)); }
+  if ok { ok = configure(registers, 1, board.transmit_queue(port)); }
+  if ok {
+    store32(15, status);                    # DRIVER_OK
+    ok = eq(load32(status), 15);
+  }
+  if ok { drop post_receive(port); }
+  return ok;
+}
+
+# One outstanding descriptor permits only the old or the next 16-bit index.
+# Return 0 while pending, 1 for descriptor zero, 2 for an invalid completion.
+fn poll(used, expected) {
+  let index = shr(load32(used), 16);
+  let state = 2;
+  if eq(index, bitand(sub(expected, 1), 0xffff)) { state = 0; }
+  if eq(index, expected) {
+    if eq(load32(add(used, 4)), 0) { state = 1; }
+  }
+  return state;
+}
+
+fn completion(queue) {
+  let expected = shr(load32(board.available(queue)), 16);
+  return poll(board.used(queue), expected);
+}
+
+fn acknowledge(port) {
+  let registers = board.registers(port);
+  let pending = bitand(load32(add(registers, reg_interrupt)), 3);
+  if pending { store32(pending, add(registers, reg_ack)); }
+  return 0;
+}
+
+# The caller owns this completed RX descriptor. No header byte can be
+# consulted until the device's entire reported span fits the posted buffer.
+fn frame_length(used_bytes) {
+  let length = 0;
+  if bitand(span.contains(frame_capacity, 0, used_bytes), span.contains(used_bytes, header_bytes, 14)) {
+    length = sub(used_bytes, header_bytes);
+  }
+  return length;
+}
+
+fn copy(destination, source, bytes) {
+  let i = 0;
+  while lt(i, bytes) {
+    store8(load8(add(source, i)), add(destination, i));
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+# A reply can borrow the completed RX buffer until TX returns ownership.
+fn transmit(port, buffer, length) {
+  let queue = board.transmit_queue(port);
+  store64(0, buffer);
+  store32(0, add(buffer, 8));
+  drop publish(port, 1, queue, buffer, add(header_bytes, length), 0);
+  let state = completion(queue);
+  if eq(state, 0) {
+    let start = board.now();
+    while eq(bitor(state, board.expired(start)), 0) {
+      state = completion(queue);
+    }
+  }
+  return eq(state, 1);
+}
+
+fn reflect(port, length) {
+  let queue = board.receive_queue(port);
+  let destination = frame(queue);
+  let source = add(destination, 6);
+  let i = 0;
+  while lt(i, 6) {
+    let byte = load8(add(destination, i));
+    store8(load8(add(source, i)), add(destination, i));
+    store8(byte, add(source, i));
+    i = add(i, 1);
+  }
+  return transmit(port, board.buffer(queue), length);
+}

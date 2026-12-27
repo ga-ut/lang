@@ -1,3 +1,6 @@
+const duplicate_prefix = ": duplicate source unit ";
+const colon = ":";
+
 # Resolve an input relative to the file which declares it.
 fn relative(out, index_path, path, n) {
   let prefix = 0;
@@ -16,13 +19,11 @@ fn relative(out, index_path, path, n) {
 
 # The process owns one anonymous mapping per selected module. Fill its source
 # once, close the file, and retain its name and resolved path beside the body.
-fn unit(project, name, length, file, blob, blob_size, text) {
+fn unit(project, name, length, file) {
   let path_size = sys.length(file);
   let source = platform.source_memory(add(131072, add(length, path_size)));
   if sys.error(source) { drop sys.message(file); }
-  let size = 0;
-  if text { size = resources.unit(source, file, blob, blob_size, load64(project)); }
-  else { size = files.read(file, source, 131072); }
+  let size = files.read(file, source, 131072);
   let saved_name = add(source, 131072);
   let saved_path = sys.copy(saved_name, name, length);
   drop sys.copy(saved_path, file, path_size);
@@ -118,10 +119,11 @@ fn load_list(path, list) {
 }
 
 # A flat list has selected=0. Project rows are appended in declaration order.
-fn entries(project, row, path, selected, resource, resource_size) {
+fn entries(project, row, path, selected) {
   memory resolved 1024;
   let in_section = eq(selected, 0);
   let active = in_section;
+  let section_id = 0;
   let line = 0;
   while load8(row) {
     line = add(line, 1);
@@ -130,6 +132,7 @@ fn entries(project, row, path, selected, resource, resource_size) {
     if bitand(lt(0, load8(row)), eq(eq(load8(row), 35), 0)) {
       if bitand(lt(0, selected), eq(load8(row), 91)) {
         let id = section(row, path, line);
+        section_id = id;
         in_section = 1;
         active = bitor(eq(id, 0), eq(id, selected));
       } else {
@@ -142,23 +145,38 @@ fn entries(project, row, path, selected, resource, resource_size) {
         let value = add(end, 1);
         if selected { row = trim(row); value = trim(value); }
         let length = sys.length(row);
-        let text = sys.word(row, 5, 0x7478657440);
+        # @imports belongs only to the native macOS build request.
+        let foreign = bitand(lt(0, selected), sys.word(row, 8, 0x7374726f706d6940));
+        if bitand(foreign, eq(eq(section_id, 4), 0)) { drop sys.message_line(path, line); }
         if bitor(eq(length, 0), eq(load8(value), 0)) { drop sys.message_line(path, line); }
-        if selected {
-          if eq(bitor(text, symbols.module_name_valid(row, length)), 0) { drop sys.message_line(path, line); }
-        }
+        if eq(bitor(foreign, symbols.module_name_valid(row, length)), 0) { drop sys.message_line(path, line); }
         if active {
           let index = load64(add(project, 24));
           if lt(63, index) { drop sys.message_line(path, line); }
           let path_size = sys.length(value);
           let file = relative(resolved, path, value, path_size);
-          if text {
-            let native = bitor(eq(load64(project), 1), eq(load64(project), 4));
-            if bitor(lt(0, load64(resource_size)), eq(native, 0)) { drop sys.message_line(path, line); }
-            row = add(row, 1);
-            length = 4;
+          if foreign {
+            # A .units forwarder may pin the selected source set to macOS
+            # even when the caller requested an entirely different image.
+            if bitor(eq(eq(load64(project), 4), 0), load64(add(project, 8))) {
+              drop sys.message_line(path, line);
+            }
+            let saved = platform.source_memory(1024);
+            if sys.error(saved) { drop sys.message_line(path, line); }
+            drop sys.copy(saved, file, add(sys.length(file), 1));
+            store64(saved, add(project, 8));
+          } else {
+            if request.has_module(project, row, length) {
+              drop sys.write(2, path, sys.length(path));
+              drop sys.write(2, colon, colon.size);
+              drop sys.decimal(line);
+              drop sys.write(2, duplicate_prefix, duplicate_prefix.size);
+              drop sys.write(2, row, length);
+              drop sys.write(2, compiler.newline, compiler.newline.size);
+              host.exit(1);
+            }
+            drop unit(project, row, length, file);
           }
-          drop unit(project, row, length, file, resource, resource_size, text);
         }
       }
     }
@@ -167,7 +185,7 @@ fn entries(project, row, path, selected, resource, resource_size) {
   return 0;
 }
 
-fn manifest(project, path, selected, resource, resource_size, list) {
+fn manifest(project, path, selected, list) {
   memory referred 1024;
   let size = load_list(path, list);
   # Historical list paths pin their original source selection independently
@@ -187,24 +205,24 @@ fn manifest(project, path, selected, resource, resource_size, list) {
       drop load_list(path, list);
     }
   }
-  return entries(project, list, path, selected, resource, resource_size);
+  return entries(project, list, path, selected);
 }
 
-fn read_project(project, profile, path, resource, resource_size, list) {
+fn read_project(project, profile, path, list) {
   memory name 8;
   memory resolved 1024;
   store32(0x707061, name);
   store64(profile, project);
+  store64(0, add(project, 8));
   store64(0, add(project, 24));
-  store64(0, resource_size);
   if platform.directory(path) { path = in_directory(resolved, path); }
   let n = sys.length(path);
   let flat = 0;
   if lt(5, n) { flat = sys.word(add(path, sub(n, 6)), 6, 0x7374696e752e); }
-  if project_name(path) { drop manifest(project, path, profile, resource, resource_size, list); }
+  if project_name(path) { drop manifest(project, path, profile, list); }
   else {
-    if flat { drop manifest(project, path, 0, resource, resource_size, list); }
-    else { drop unit(project, name, 3, path, resource, resource_size, 0); }
+    if flat { drop manifest(project, path, 0, list); }
+    else { drop unit(project, name, 3, path); }
   }
   return 0;
 }
@@ -227,12 +245,7 @@ fn send(project, command, path, frame) {
     if workspace {
       if bitor(lt(64, length), bitor(eq(size, 0), lt(32680, size))) { drop sys.message(path); }
       if eq(symbols.module_name_valid(load64(item), length), 0) { drop sys.message(path); }
-      let prior = 0;
-      while lt(prior, i) {
-        let other = request.entry(project, prior);
-        if symbols.span_equal(load64(item), length, load64(other), load64(add(other, 8))) { drop sys.message(path); }
-        prior = add(prior, 1);
-      }
+      # entries already checked uniqueness while selecting this profile.
       size = load64(add(item, 40));
       if bitor(eq(size, 0), lt(1023, size)) { drop sys.message(path); }
       size = add(8, size);

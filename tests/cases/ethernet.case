@@ -1,0 +1,294 @@
+# Rebuild through two networkless compiler generations, then attach the pair.
+request	gaut-os	os/boards/virt-net
+artifact	net
+kernel	net
+request	gaut-os	os/boards/virt-net
+artifact	second
+same	net	second
+kernel	second
+
+# An empty nonblocking check at index wrap must not read the privileged RTC.
+# Exercise impossible device reports as well as exact header and buffer ends.
+begin	test
+file	span	gaut/compiler/span.gaut
+file	board	os/boards/virt-net/board.gaut
+file	net	os/drivers/virtio-net/driver.gaut
+source	app
+line	fn main() {
+line	  memory queue 64;
+line	  let used = board.used(queue);
+line	  store32(1, board.available(queue));
+line	  store64(0xffff0000, used);
+line	  let state = net.completion(queue);
+line	  store32(0, used);
+line	  state = bitor(state, bitxor(net.completion(queue), 1));
+line	  store32(1, add(used, 4));
+line	  state = bitor(state, bitxor(net.completion(queue), 2));
+line	  store64(0x00010000, used);
+line	  state = bitor(state, bitxor(net.completion(queue), 2));
+line	  let failed = bitor(net.frame_length(0), net.frame_length(25));
+line	  failed = bitor(failed, bitxor(net.frame_length(26), 14));
+line	  failed = bitor(failed, bitxor(net.frame_length(1526), 1514));
+line	  failed = bitor(failed, net.frame_length(1527));
+line	  return bitor(state, bitor(failed, net.frame_length(0xffffffff)));
+line	}
+end-source
+emit
+
+# A single empty poll must leave the window intact and let another cell run.
+request	cell-owner-v2	os/examples/counter/owner.gaut
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 60, 6, 0, 0); }
+end-source
+emit
+request	cell-request-v2	os/examples/counter/increment.gaut
+
+# Poll twice with identical command-10 bytes. Only the first sees the reply.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(60); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 60); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.poll_reply(); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.poll_reply(); }
+end-source
+emit
+
+# The second EtherType octet is stale. The reported length must win.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(13); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(3, 0); }
+end-source
+emit
+
+# One byte inside the reserved prefix and one byte past the end of storage.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.invalid_offset(47); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.invalid_offset(917445); }
+end-source
+emit
+# A wide action must not overflow into the port field.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() {
+line	  let failed = 0;
+line	  if eq(exchange.status(), 0) { drop link.submit(0x103, 0, 0, 0); }
+line	  else { failed = frames.check(2, 0); }
+line	  return failed;
+line	}
+end-source
+emit
+
+# A successful EL0 read would return zero and incorrectly produce a pass.
+begin	test
+source	app
+line	fn main() { drop load32(0x0a003e00); return 0; }
+end-source
+emit
+begin	test
+source	app
+line	fn main() { drop load8(0x47810040); return 0; }
+end-source
+emit
+
+# Discard a whole frame when the destination is one byte too small.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(60); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(1, 59, 3, 0, 0); }
+end-source
+emit
+
+# Reuse both queue pairs after the drops and faults, at the maximum size.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(1514); }
+end-source
+emit
+# Waiting at the empty endpoint must preserve the other port's queued frame.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 60, 4, 0, 1); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 1514); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 1514, 1, 1514, 1); }
+end-source
+emit
+shutdown
+
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	0x0000000000000001\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	1\ngaut-os: test passed\ngaut-os: ready\n
+expect	6\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test failed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+ethernet
+
+# Reuse the second-generation kernel. Buffer only replies to port zero on
+# a new private hub. Queue the next send on UART before the empty wait ends.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(60); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 60); }
+end-source
+emit
+# W marks a blocking receive before the delayed reply reaches the NIC.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.wait_for_reply(87, 1, 60); }
+end-source
+emit
+# T marks an empty wait. A different payload follows the timer wake.
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.wait_for_reply(84, 4, 0); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.send(128); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.reflect(1, 128); }
+end-source
+emit
+begin	cell-request-v2
+file	protocol	os/boards/virt-net/abi.gaut
+file	link	os/boards/virt-net/client.gaut
+file	frames	tests/fixtures/ethernet/frames.gaut
+source	app
+line	fn main() { return frames.receive(0, 128, 1, 128, 1); }
+end-source
+emit
+shutdown
+
+expect	gaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	W\ngaut-os: test passed\ngaut-os: ready\n
+expect	T\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: test passed\ngaut-os: ready\n
+ethernet-wait

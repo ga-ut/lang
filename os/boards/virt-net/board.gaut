@@ -1,0 +1,30 @@
+# Two modern virtio-mmio devices on QEMU virt, one CPU, caches off.
+# EL1 owns these pages for the entire boot, including across cell exits.
+const device_base = 0x0a003e00;
+const device_stride = 0x200;
+const ready = 0x47808200;
+const queue_base = 0x47810000;
+const port_bytes = 8192;
+const queue_bytes = 4096;
+const rtc_seconds = 0x09010000;
+const available_offset = 16;
+const used_offset = 24;
+const buffer_offset = 64;
+const notify_offset = 0x50;
+
+fn registers(port) { return sub(device_base, mul(port, device_stride)); }
+fn receive_queue(port) { return add(queue_base, mul(port, port_bytes)); }
+fn transmit_queue(port) { return add(receive_queue(port), queue_bytes); }
+
+# Each aligned page holds one split queue and its own packet buffer.
+fn descriptor(queue) { return queue; }
+fn available(queue) { return add(queue, available_offset); }
+fn used(queue) { return add(queue, used_offset); }
+fn buffer(queue) { return add(queue, buffer_offset); }
+fn notify(port, index) {
+  store32(index, add(registers(port), notify_offset));
+  return 0;
+}
+
+fn now() { return load32(rtc_seconds); }
+fn expired(start) { return lt(1, bitand(sub(now(), start), 0xffffffff)); }

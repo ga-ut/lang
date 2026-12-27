@@ -1,5 +1,775 @@
 Gaut verification
-2026-11-30
+2026-12-27
+
+Checked input, cache layout and source diagnostics (2026-12-27)
+
+The ab44f15 macOS compiler built the revised compiler, which reproduced
+itself exactly. All four retained checksums passed. The release verifier
+passed 57 cases and all four profiles. The runtime-span case exercises
+bounded decimal parsing, preserved output on failure and whole-word spans.
+The external-application case checks a missing dotted unit and distinguishes
+it from an unknown function in a selected unit.
+
+Additional comparisons matched 110 binaries and 59 unchanged rejection
+cases. Tests covered 8,208 decimal inputs, 12 selected-unit cases across
+four profiles, 56 full versus incremental builds and 16 invalid cache
+layouts with cold rebuild and subsequent reuse. The local Playground
+passed 27 results, 20 rejections, nine runtime checks and 47 native
+comparisons.
+
+For each row the ab44f15 OS compiler built generation one in networkless
+AArch64 QEMU. The next two generations and the first matched the native
+freestanding image. All nine sessions ended with guest shutdown and zero
+emulator exit status. No AArch64 QEMU remained. This verifies the NVDLA
+resident image build only.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   ce615161101c4cf1bd2820a1c14d6e2f50564299be693c111b507615bf969a2a
+virt-net               143360   2795ab0b293029395fc5d0b90c6c81d7defa806f6eaedfb219a5d536f622e999
+nvdla-vp/resident      143360   eafc8e3d78b2dda8baa4e154149aa64bf2b3909106d772dc1f9f93815da50814
+
+Named offsets, shared decimal operations and GAUTIN14 (2026-12-27)
+
+The preserved a85f8f4 compiler built the revised macOS compiler, which
+rebuilt itself byte for byte. The four distribution hashes matched.
+The release verifier passed 57 cases and four profiles. Extra comparisons
+matched 110 outputs and 59 rejections across the two compilers. Across
+four profiles, 56 full and incremental pairs matched for equivalent
+declarations, changed values, invalid edits, owner names and cache resets.
+The Playground suite passed 27 results, 20 rejections, nine runtime checks
+and 47 comparisons with native compilation.
+
+For each project the a85f8f4 resident compiler built the first generation
+in networkless AArch64 QEMU. The next two generations and the first
+matched the native freestanding image. All nine sessions completed with
+guest shutdown and zero exit status. No AArch64 QEMU remained. These
+builds check the NVDLA resident image, not accelerator execution.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   57d7659d43d0d5526e58f2aedd22a7b58a1cef81e130bbbd3028773e2ac75b5b
+virt-net               143360   3b309e96d45f16368be130d8895a1613b6f6b40319b9879c4c159222dc2835ee
+nvdla-vp/resident      143360   711562b6bd0306d23760bc53300f01c4caf4bcb1410090ee8072577dc148eee1
+
+Shared name resolution and compact constant tables (2026-12-27)
+
+The preserved 4be7f43 macOS compiler built the revised macOS compiler,
+which reproduced itself byte for byte. The retained Linux hosted compiler,
+Linux ELF and freestanding image were rebuilt. All four SHA-256 entries
+matched. The release verification passed all 57 cases and four profiles.
+The constants case now also exercises interleaved records, a dotted module
+with a forward reference and an ambiguous size suffix followed by recovery.
+
+For each row the 4be7f43 resident compiler built the first image in
+networkless AArch64 QEMU. That image and its successor each built the next
+generation from the same sources. All three exports matched the native
+freestanding build byte for byte. All nine build sessions completed with
+guest shutdown and successful emulator exit. No AArch64 QEMU remained.
+
+Image                   Bytes   SHA-256
+gaut-os                147456   ae58a36a575680c547306f387125a47f8e879a7e6c8ad978255167797936bebe
+virt-net               151552   396e439006667b42c3d7ad6aa34497de82ae752669e22106632c86d8d0ca084f
+nvdla-vp/resident      151552   43ea3e29473e011e375662975746d8802db2f5188e3c4b138f26734ca2a0940d
+
+The local Playground passed 27 results, 20 rejections, 9 runtime checks
+and 47 native comparisons. This run did not execute the Linux compiler
+or the separate NVDLA accelerator simulator.
+
+Module constants and Gaut source inventories (2026-12-16)
+
+The preserved e450df5 macOS and resident compilers built a transition
+compiler using the old diagnostic representation. The transition compiled
+the new diagnostic constants. Its macOS result matched dist/gaut. Its three
+freestanding results matched the native build and two following networkless
+resident exports byte for byte. A separate boot of each image produced
+the exact store, ready and fixed-point test transcript, then shut down.
+
+Image                   Bytes   SHA-256
+gaut-os                147456   380997ad139de57a99bbeedc436f1c573c26884307943dbb8f13fb10de2e0ff2
+virt-net               155648   1e367c38bdfbfec5d1a2c23d285b3da491712fd89cc445981a8d98ff2226752f
+nvdla-vp/resident      155648   0b6fc8f0d8c270ef3d9d0591dbd5830d8058d7952c58d83dadb7361b3dac79e6
+
+Early trials stalled during a workspace rebuild with unaligned wide
+source reads. Byte reads restored the fixed point across a flash reboot.
+The first quoted output trial failed in a child. The OS now accepts the
+declared immutable payload as one output range alongside the data arena.
+The constants case checks UTF-8, escapes, the terminator, numeric sizes,
+invalid writes, source recovery and full versus incremental results.
+
+The release verification passed 57 cases and four build profiles, including
+the same constant fixture. All four distribution checksums matched. An
+additional six full and incremental comparisons per profile covered moving
+a caller and changing a later declaration. Removing the constant rejected
+the new build and preserved the last successful image on all four profiles.
+The Linux hosted compiler and Linux example were reproduced byte for byte.
+Linux execution was not measured in this run.
+
+Two networkless x86-64 QEMU boots ran the NVIDIA virtual platform resident
+application and self-host sessions. All four simulator exits were zero.
+Both boots matched the expected UART bytes (562 and 966 respectively),
+including the stores of all 22 compiler modules. Both guests requested
+power down and both emulators exited zero. These checks did not repeat
+the standalone driver and dedicated service workloads.
+
+Hosted macOS function imports (2026-12-16)
+
+The native builder can add a module of fixed-signature imports between
+the two ordinary compiler passes. The resident compiler uses the same
+passes without imports. The source language, primitive and effect lists,
+four profiles and resident request format are unchanged.
+
+In networkless AArch64 QEMU the c834664 resident compiler built each
+transition image. The following two resident generations and the native
+freestanding build matched each transition byte for byte. These checks
+exercise the resident compilers, not the NVDLA accelerator.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   fc16a4e2516cfdc24fdb9111613270646d2ee29faabc31e1715a3c72ad348e73
+virt-net               147456   37d9e274b295b6441e1be6708d7f87a80f8ff8508a64f80d55b2d40e7eb44935
+nvdla-vp/resident      147456   52289ac3495ec867f8c96e8175c8b5b0989a919a675914c8c56be153f367c4c4
+
+The c834664 native compiler reproduced both new hosted compilers. The
+new macOS compiler reproduced the signed window program with PATH set
+to an empty directory throughout all three builds.
+
+Five single-file programs across all four profiles, the macOS and Linux
+copy projects, Gaut Disk and range-sum gave 24 reference images from
+c834664. Each full, cold incremental and warm incremental build reproduced
+the matching reference. The Disk and range-sum checks passed on macOS.
+
+On Apple M4, macOS 27.2.1, the window example called AppKit through
+three Objective-C runtime symbols. The source runner, native executable
+and local application bundle each showed a window and closed it through
+the button action. Two separate launches also closed on a button click
+and another closed on Command-W. No Swift or C shim was involved.
+
+One qualification run stopped after 13 cases at the Ethernet receive
+timing check. The 500 ms idle sample used zero CPU centiseconds. The
+diagnostic did not distinguish early output from excess CPU in the first
+100 ms. No timing bounds were changed.
+
+The full retry with the same compiler and test cases passed all 56 cases
+in one run, reproduced all four retained files, checked their SHA-256
+values and qualified all four profiles. The 500 ms Ethernet sample and
+two-second serial sample each used zero CPU centiseconds. Guests requested
+shutdown, QEMU exited successfully and no AArch64 emulator remained.
+
+Transfer starts with runtime counts (2026-12-13)
+
+The final unmodified release command passed all 55 cases in one run,
+reproduced the retained artifacts and checked all four profiles and
+checksums. QEMU used zero CPU centiseconds during both the 500 ms
+Ethernet idle sample and the two-second serial idle sample. Guests
+requested shutdown, QEMU returned zero and no emulator remained.
+
+The first release run passed 38 cases before QEMU reported no space
+left on the host while writing flash in persistent-self-host-workspace-qemu.
+That case and the following 16 passed on retry with the same artifacts.
+A second run stopped at the Ethernet receive timing check. The idle
+sample used zero CPU centiseconds over 500 ms. The report did not
+distinguish early output from excess CPU in the first 100 ms. The
+unchanged Ethernet case passed on its own immediately afterwards.
+
+In networkless AArch64 QEMU the bb6448e resident compiler built
+each transition image. Both following generations matched the
+transition and the native freestanding build byte for byte. The
+resident compiler also reproduced the hosted Linux ELF.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   e9475e9ac1008890cefc16799cf1d457e643385f93351f5830d8e7cee37f3988
+virt-net               147456   1067ca77e9882123ede84efde606c97f38cb477949093d5501b28adb1faf4fef
+nvdla-vp/resident      147456   647e64ebf6d60bf350850b5f2b7631ac469f7ba65b20e9ed8b5ff48d1248b31e
+
+Under heavy host load the first virt-net build ended with a QEMU
+child-process error. The successful virt-net and NVDLA runs used a
+temporary host runner with the wait limit raised from 2400 to 12000
+polls of 50 ms. The guest, serial protocol and comparisons were unchanged.
+
+All four profiles rejected the write at write.gaut:4:10. The three
+profiles with host.read also rejected the forwarded read at read.gaut:4:10.
+Five rejected image requests and two passing children shared one boot.
+Each child transferred zero bytes at the end and printed A from the
+last byte. For each of the four output profiles, editing the caller of
+a cached writer moved the start from byte 8 to byte 13. Full and
+incremental native builds rejected the call at view.gaut:5:10 and
+preserved the previous output and cache. Restoring the source let the
+incremental build reuse all four modules. The resident compiler reported
+the same location and, after restoration, reused the four modules from
+flash and exported the original image byte for byte.
+
+Two consecutive offline boots of the NVDLA virtual platform passed
+the driver, service, application and 21-module self-build checks.
+UART output matched the expected 166, 13, 562 and 925 bytes in both
+runs. All eight QBox processes exited zero. Both Linux guests powered
+down, both QEMU processes exited zero and no emulator remained.
+
+Fixed-block lifetimes (2026-12-12, release recheck 2026-12-13)
+
+All 54 cases, four profiles and four retained checksums passed again
+on December 13. The release reproduced the retained artifacts and
+passed the guest fixed-point, persistent workspace and serial checks.
+QEMU used zero CPU centiseconds over the two-second serial idle sample.
+The guests requested shutdown, QEMU exited zero and no emulator remained.
+
+The ec5fb09 resident compiler built the transition images in
+networkless AArch64 QEMU. Both following generations matched the
+transition and the native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   279a57b47d521dc305f61194d65d129146577fc393a8c32b4c936d91f999dce3
+virt-net               147456   64ec876e275d43cc48af6847e4c20e6810074bcbe0ce71aaf329fd065428aa83
+nvdla-vp/resident      147456   0e64ae41b21b0c0368a8131f2c24c5b117712052acdd4b58bc0c8627450e6ae2
+
+All four profiles rejected the expired load at read.gaut:2:10.
+The resident lifetime case rejected nine image requests and ran two
+valid children in the same boot. The PL011 program echoed abcd as
+aBcD. In the four-module project a change from a caller-owned block
+to a callee-owned block failed at view.gaut:4:10 on full and cached
+builds. The previous native image and cache survived. After restoring
+the source, Gaut OS reused all four modules and exported the same image.
+
+On December 12, seven projects under both Linux AArch64 HVF and TCG
+produced 70 matching diagnostics in 14 clean boots. The guests rebuilt
+the compiler and all three images. Over 4096 iterations, 98304 effect
+bytes and 32768 result bytes matched an independent calculation.
+Two consecutive NVDLA virtual platform runs passed seven comparisons,
+two timeout recoveries and a 21-module self-build each. The driver,
+service, application and self-build transcripts were 166, 13, 562
+and 925 bytes. All eight QBox processes exited zero.
+
+Fixed-block returns (2026-12-12)
+
+All 53 regression cases, four profiles and four checksums passed.
+In networkless AArch64 QEMU, the ab098a9 resident compiler built the
+transition images. Each of the following two generations matched
+the native freestanding build and the transition byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                139264   f6b13a030c5d676c9c1d0c0b62e8a6e5578a135755b405a4e6ffab4be10053e6
+virt-net               143360   bd43c35e5cad7a285397c16656a01607e577248a067d59f7eed546fc6a18098c
+nvdla-vp/resident      143360   e8c21de1ca61c4d6a3e8457a2f3b0a940927b2dfd313984a14c6f9afeae70e61
+
+The four profiles rejected six previously accepted invalid programs
+each. A single resident session recovered from six rejections and ran
+two valid children. The PL011 handshake echoed abcd as aBcD and WXYZ
+as WxYz. Each byte arrived after the preceding response.
+
+In a four-module project, a cached load at view.gaut:4:10 read byte
+6, rejected byte 8 after a callee edit and accepted byte 7 after a
+correction. Restoring the original source reused all four modules in
+Gaut OS. Only independent recompiled for the correction. Both valid
+exports matched the corresponding clean builds. Linux AArch64 under
+HVF and TCG reproduced both compiler generations, the hosted ELF and
+all three images. Across 4096 iterations the 98304 effect bytes and
+32768 result bytes matched an independent calculation.
+
+Two offline NVDLA virtual platform runs each passed seven CPU
+comparisons, two timeout recoveries and a 21-module self-build.
+Driver, service, application and self-build transcripts matched
+166, 13, 562 and 925 bytes respectively. All eight QBox runs exited
+zero. Guests requested shutdown, QEMU returned zero and no Gaut
+emulator remained.
+
+Loop literals (2026-12-12)
+
+All 52 cases, four release profiles and four dist checksums passed.
+The a7209ce resident compiler built the transition images in offline
+AArch64 QEMU. The next two generations matched each other and the
+native freestanding build byte for byte on all three boards.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   bebdd2992c3864e0560e6ea341d4a6cf2a259997167f616b1bbd9aa23891fed4
+virt-net               139264   2401d8a991bfadb8617f60caf33af1dabe19ea7bf6bd606c46691da0eebba9f6
+nvdla-vp/resident      139264   33f66cb3c79ff2c60df2a5406831da58e4b3da7b800f546b4183cf25c6dab4df
+
+The nested test placed six MOVK instructions before both loops.
+With each PL011 response required before sending the next byte,
+xyaBcD returned XYAbCd and MmZYwx returned mMzyWX. The raw loop
+kept both reads and the write. The loop containing host.write
+retained identical code. On macOS 169 programs produced 6025216 bytes
+matching a7209ce and an independent model. None of the 198 outer loops
+containing calls or platform effects borrowed the literal registers.
+All 176 invalid builds gave the same diagnostics.
+
+The 13760-XOR project ran on macOS, Linux and a Gaut OS child.
+The board image booted and shut down. Changing two operands in m8
+added one four-instruction constant. Seven calls in app moved by
+16 bytes. Only app and m8 recompiled. Each incremental output matched
+its clean build, including the 61440-byte resident export. All 17
+modules were reused on the following build. Version 9 caches and
+five malformed loop tables per profile caused clean rebuilds.
+
+Linux AArch64 under HVF and TCG reproduced two compiler generations,
+the hosted ELF and all board images. A Linux timer warning interrupted
+one TCG log comparison. All six repeat boots passed with exact logs.
+Two offline NVDLA virtual platform runs passed seven CPU comparisons,
+two timeout recoveries and a 21-module self-build. Each driver, service,
+application and self-build UART transcript matched 166, 13, 562 and
+925 bytes respectively. All eight QBox processes exited zero. QEMU
+guests requested shutdown and all emulators returned zero. No Gaut
+QEMU process remained.
+
+Direct writes to register locals (2026-12-12)
+
+All 51 cases, four profiles and four retained checksums passed.
+In networkless AArch64 QEMU the retained 20eb4fa image built each
+transition compiler. The next two generations matched one another
+and the native freestanding image byte for byte on all three boards.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   5e0c0dcaab91c8bf39a515f24bc307eb63815fdcd41f8072d167c64ea3e87fbe
+virt-net               135168   3dded3363b506c8009519e9f1174d0fc0171c8653db52454eacd64fadc9095b9
+nvdla-vp/resident      135168   434237f5c6481eb00fdae1a79484cff0858bd7e0e33445601d8aea51b8937b76
+
+The guest loop check returned zero for the old compiler's output
+and one for the new output. The sum and index both update in place.
+Waiting for each PL011 response before sending the next byte gave
+abcd -> a3c7 and ccae -> c0a4. The two children in the new test also
+passed across nested calls, spills and local slot 255.
+
+On macOS all 21594112 output bytes from 56 programs matched 20eb4fa
+and an independent model. All 144 invalid builds matched the previous
+diagnostics. Linux AArch64 under HVF and TCG reproduced two compiler
+generations, the hosted ELF and all three board images. An additional
+4096 computed words agreed with the model on Linux and macOS.
+
+The 17-module project with 38400 updates ran on macOS, AArch64 Linux
+and a Gaut OS child. Its standalone image booted and shut down.
+An equal-length edit to m8 rebuilt it alone and reused 16 modules.
+All 17 were reused on the next build. Clean and incremental images
+matched, including the resident compiler's 159744-byte export. Version
+8 caches triggered full compilation on all four profiles.
+
+Three of four offline NVDLA virtual platform runs passed. On run two
+the driver emitted all 166 expected bytes before QBox exited with
+status 139. The cause remains unresolved. The same images passed both
+following runs with zero exits, seven CPU comparisons, two timeout
+recoveries and the 21-module self-build. Driver, service, application
+and self-build UART matched 166, 13, 562 and 925 bytes respectively.
+QEMU guests requested shutdown, the emulators returned zero and no
+Gaut QEMU process remained.
+
+Direct comparison branches (2026-12-12)
+
+All 50 cases, four profiles and four dist checksums passed. In
+networkless AArch64 QEMU, the retained bdd4821 compiler built a
+transition compiler for each board. Both subsequent generations
+matched each other and the native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   f5b074013a54c07757ff79279626d4dfde3ebfda344e973e714abdb369c13f10
+virt-net               135168   66617617772becd4c694f9664314e6239ad80a0f28673e0a8661120da261c8d1
+nvdla-vp/resident      135168   8312acd976a5e610ce15d0e50c2c5677a28decbf0332641b1883b3750021f34b
+
+The guest counted five direct branches and two numeric CSET results
+in the 59-instruction fixture. The extended branch test rejected a
+store used as a condition, then passed two children in one boot.
+Both paths of a branch over 35402 instructions passed. The PL011
+test consumed +az+za.bb and emitted exactly +az<+za>.bb=.
+
+Across 69 macOS programs, 46043136 output bytes matched bdd4821 and
+an independent model. This included 1100800 condition evaluations,
+162 loop cases and 64 levels of nesting. Another 176 rejected builds
+gave identical diagnostics. Two programs using comparison values and
+ordinary word conditions retained identical bytes on all four profiles.
+
+AArch64 Linux under HVF and TCG reproduced both compiler generations
+and all board images. The 9440-condition project ran on macOS, Linux
+and a Gaut OS child. The Linux ELF matched all 229376 cross-built
+bytes. Version 7 caches triggered full rebuilds on all four profiles.
+Adding and removing a branch in seed rebuilt app and seed, reused view
+and independent, and matched clean builds as output went from 8 to 6
+and back to 8.
+
+Two offline NVDLA virtual platform boots passed driver, service,
+application and 21-module self-host checks, including recovery after
+timeout. UART matched 166, 13, 562 and 925 bytes respectively. Nine
+INT8 outputs matched an independent calculation. All eight simulator
+runs exited zero. QEMU guests requested shutdown, the emulators
+returned zero and no Gaut QEMU process remained.
+
+AArch64 memory operands (2026-12-12)
+
+All 49 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained c506131 compiler built a
+transition compiler for each board. The two generations after that
+transition matched each other and the native freestanding build byte
+for byte. The default directory and project builds also matched.
+
+Image                   Bytes   SHA-256
+gaut-os                131072   0e638e028a8421d6351518725b11b76d171e8b24822c06def2eed75773038858
+virt-net               139264   20f4a3891b1461fa0f4058ea24d79e298044c67370d72fb7582f6fb132ac0d3b
+nvdla-vp/resident      139264   70b35f0ed483b50bc01345457f72ee09df2b7ed0a5e66536fa67ab1b144edc76
+
+Networkless AArch64 Linux under HVF and TCG reproduced its native
+compiler twice, the hosted ELF and the three board images. After
+4096 indexed updates all 33040 bytes matched the independent model
+on Linux and macOS. Version 6 caches forced a rebuild on all four
+profiles. Version 7 reused the unchanged modules. A rejected edit
+preserved both the last successful image and the cache.
+
+The macOS comparison executed 134 programs with both compilers.
+The 992000 output words and 5113856 final memory bytes matched an
+independent model. Another 270 diagnostic checks agreed on 96 valid
+and 174 rejected builds. The address fixture dropped from 77 to 68
+instructions. The PL011 order test read abc and wrote exactly >bCA.
+
+The expanded address case passed twice. Its 17 modules performed 7680
+word updates and checked all 16 final values on macOS, AArch64 Linux
+and a Gaut OS child. The standalone board image also booted and shut
+down. Linux builds under HVF and TCG matched the 217088-byte ELF from
+macOS. The c506131 compiler rejected this source on all four profiles.
+
+On the first NVDLA virtual platform boot the service emitted its 13
+expected bytes but the simulator exited with status 139. That run
+failed. Two subsequent boots with the same images passed driver,
+service, application and 21-module self-host tests. Each simulator
+returned zero and UART matched all 166, 13, 562 and 925 bytes,
+respectively. The cause of the first exit remains unresolved.
+The QEMU guests requested shutdown, the emulators returned zero
+and no Gaut QEMU process remained.
+
+Scaled indices and byte counts (2026-12-12)
+
+All 48 cases, four release profiles and four dist checksums passed.
+The retained d6bb7eb compiler built the revised compiler in networkless
+AArch64 QEMU. Two following generations matched the first output and
+the corresponding native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                135168   f5c192c8b0bb08cd90a2674417fc23b1671e47578a1a9facfeb26ebe6371894b
+virt-net               139264   900ac0c0aedcf646af484e34adaffaa1fffbb2b5853ba47bc36e592047d51f77
+nvdla-vp/resident      139264   63790d4384984617b7ac7080768434df0bfd0f46c0588c4f44249c40037e389f
+
+AArch64 Linux reproduced its compiler and all three board images. The
+NVDLA checks cover compiler builds and unchanged application and service
+bytes. The PL011 test produced abbca! for abc. The resident compiler
+recovered after each group of invalid requests and passed two children
+in one boot. Guests requested shutdown, QEMU returned zero and no
+emulator remained.
+
+Of 8919 independent input/profile checks, 4418 valid artifacts matched
+d6bb7eb by SHA-256. The other 4121 range and 380 alignment errors had
+previously compiled. All 75 additional macOS programs produced exact
+output with both compilers. Another 60 checks covered the final argument
+slot and maximum block size. Two modules with 97 distinct strides in
+one hash bucket retained the correct facts across edits and cache replay.
+
+On macOS, Linux and Gaut OS an invalid stride and index each identified
+view.gaut:5:10. Restoring the sources reused all four modules. Changing
+the stride from three to seven rebuilt only independent and matched the
+clean build. Output changed from 5 to 8. Version 5 caches triggered a
+cold build on all profiles followed by complete version 6 reuse.
+
+Separate base and byte index arguments (2026-12-12)
+
+All 47 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained 089a577 compiler built the
+revised compiler. Two following generations matched the first output
+and the native freestanding build byte for byte on all three targets.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   440bda5c85c7cf0f7cc8ca49988fd90d27a9124f7596a79a19635ef814c58dc2
+virt-net               135168   de05bd5987dedc7ddcf4a27a69d7d219e58929a850804640edf68bb5f5a42a1c
+nvdla-vp/resident      135168   9df279f192a80cdf003c043782838e89064e4a53b6a4ad00c83d0f4b102d29d1
+
+AArch64 Linux reproduced its compiler and all three board images. The
+NVDLA checks cover compiler builds and unchanged application and service
+bytes. The PL011 test produced abbac! for abc. Two children passed after
+rejections in one boot. Guests requested shutdown, QEMU exited with
+status zero and no emulator remained.
+
+Across 2328 separate compiler inputs, 1356 valid images matched 089a577.
+The 788 bounds errors and 184 alignment errors had previously compiled.
+Nine macOS programs also returned the expected eight output bytes.
+The guest regression covers both index signs, aliases, calls, a local
+block, the highest argument position and a separate I/O count.
+
+After edits on macOS, Linux and Gaut OS the compiler identified the
+misaligned read and the out-of-range index at view.gaut:5:10. Restoring
+the sources reused all four modules. Changing index 3 to 7 recompiled
+only view and matched a clean build. Execution changed from 5 to 8.
+All four profiles rebuilt from a version 4 cache then reused all four
+modules from version 5.
+
+Separate buffer and byte count arguments (2026-12-12)
+
+All 46 cases, four release profiles and four dist checksums passed.
+The retained a93f2f7 compiler built the updated sources in networkless
+AArch64 QEMU. Two following generations matched the first output and
+the corresponding native freestanding build byte for byte.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   67aada5e3b36a10e401aaaea79722026ec2b9049f85714a65a2950f34f10443d
+virt-net               135168   292e772921b7b0d0ef9102b1daf03e0526baef02e878d7ac320bf427efe83a7e
+nvdla-vp/resident      135168   a3e09b5419e4f6267b077e45bec1da6f91e1324e8657aa7608a3ed29565f940e
+
+The NVDLA check covers compiler images and unchanged application and
+service bytes. AArch64 Linux reproduced its compiler and all three board
+images. Guest shutdown completed with QEMU status zero and no emulator
+left running. After rejected requests the resident test printed ABCDCDBCDA
+and LF. The PL011 test read abc and produced ab|c! in order.
+
+The old compiler accepted a count of nine for eight bytes. All four
+profiles now reject the write at write_past.gaut:3:10. All three read
+profiles reject read_past.gaut:4:10. A 60-level branching graph accepts
+four and rejects five on a 64-byte block. In a separate 600-program
+comparison, 300 invalid inputs failed and 300 valid outputs matched
+a93f2f7. At 256 arguments, 20 valid outputs matched and 20 overruns failed.
+
+On macOS and Linux, editing either caller or sink produced the same
+view.gaut:5:10 error in full and incremental builds. The previous cache
+and executable survived both errors. The flash-backed guest rejected the
+edited sink and reused all four modules after restoration. On macOS, Linux
+and Gaut OS, changing only the count from four to three recompiled view,
+reused the other three modules and matched a clean build. Output changed
+from Gaut5 to Gau4. Version 3 caches triggered cold builds on all four
+profiles and the next build reused all four modules.
+
+AArch64 immediate and shifted operands (2026-12-12)
+
+All 45 cases, four release profiles and four dist checksums passed.
+In networkless AArch64 QEMU the retained ed309cc compiler built a
+transition compiler. The next two generations matched byte for byte
+and each matched the corresponding native freestanding build.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   8cae5c082ad8396618c827f560deddb9b24c0b95901d0de086ae6c7faeb9e856
+virt-net               131072   ff6e57fba1dd085d1f4993978784092e4a8f9739a67b1875bf698f4b63b2f6c1
+nvdla-vp/resident      131072   55b4a5758059b3c48858198e58f540e0e6f0d93aecb4296d39d397bd8d368ea1
+
+The five code generation fixtures matched their instruction and stack
+counts. For 2260 expressions over 64 inputs all 144640 words matched
+ed309cc and an independent reference. The guest checked operations
+across calls, spills, branches, page boundaries and the last arena word.
+PL011 input abcd produced abbacd! in order. The 11-module workload with
+8800 updates built on all profiles and passed on macOS, AArch64 Linux
+and Gaut OS. Linux reproduced the native compiler and virt-net image.
+
+On the NVDLA virtual platform the driver, service, application and
+self-build UART transcripts matched all 166, 13, 562 and 885 bytes
+respectively. A request succeeded after timeout. The application ran
+after the compiler rebuilt itself and produced 02 03 06 07. Guests
+requested shutdown, QEMU exited with status zero and no emulator remained.
+
+Single fixed-block analysis before emission (2026-12-12)
+
+All 44 cases, four release profiles and four dist checksums passed.
+The retained compiler built two generations in networkless QEMU.
+Each matched the native freestanding build. Guests requested shutdown,
+QEMU returned status zero and no emulator remained.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   2b1f0cdbc01be35048a177a42a506b66da9488b53a1a81ab833f6c3bff677498
+virt-net               135168   3e8e39ddeae51b918258496632d89fea77adeb43296c60d8774c7432976750a0
+nvdla-vp/resident      135168   9f89edfc11f5457c665ac3f3138fec94dcd0611379db5c7729ab241560cefeab
+
+The NVDLA check covers compiler images only. AArch64 Linux reproduced
+the native compiler and virt-net image, rejected both bad edits and
+reused the restored modules. Unreachable code still failed on a joined
+out-of-bounds I/O address and a name conflict with a later declaration.
+The next guest test passed. All 26 program outputs matched fc8c6da and
+all 240 timed compiler builds matched their full-build references.
+
+Known byte counts for host.read and host.write (2026-12-12)
+
+All 44 cases, four build profiles and four dist checksums passed.
+The retained compiler built two generations in networkless QEMU.
+Each matched the native freestanding build. The guest shut down with
+status zero and no QEMU process remained.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   519e9a205ba890fdb7adaadaa1797c570ef5e68bc29bbdf23cfdec81479d0ff6
+virt-net               135168   26cecf4b31c4cdd7c184d8330d1dae02b103cd98f35a6a2b2b0d5d85fdf724d8
+nvdla-vp/resident      135168   ab2b537cb562ca38e07da8f2650d22cac0b35b5e861340f6c8ba44b17726ba5d
+
+For seven supported profile/effect pairs a separate macOS build matrix
+rejected 196 invalid inputs in both full and incremental modes. The 301
+valid builds matched each other and e67bb23. The child profile rejected
+host.read as before. The NVDLA comparison covers compiler images only.
+
+The guest emitted ABC! and LF after rejected requests. The PL011 test
+emitted [abcDE] with distinct raw and framed empty-read results. The
+maximum block accepted an empty request at its end in both access orders.
+macOS, AArch64 Linux and Gaut OS reported a range error at view.gaut:5:10,
+then reused four restored modules and reproduced the full build. Linux
+also rebuilt its native compiler and virt-net image byte for byte.
+
+Fixed-block arguments across Gaut calls (2026-12-12)
+
+All 43 cases and four release profiles passed. All four dist checksums
+matched. In networkless QEMU, the retained Gaut OS compiler built two
+successive generations. Both matched the freestanding native build.
+
+Image                   Bytes   SHA-256
+gaut-os                126976   0d1dbfe092fb1a498b2c6b952ab24711891580c56fee58f6d95bed83b5fb7056
+virt-net               135168   d537797a448373083d2d3e7bcc0ae18651b295f026ce4fd78afbe1edda27ee7d
+nvdla-vp/resident      135168   1320a9aaff167602633e6549eef63967a57afe607fb1528417f513f0da748d93
+
+The NVDLA check covers compiler images only. AArch64 Linux reproduced
+its native compiler and the virt-net image. Nineteen valid outputs
+matched 308a147 byte for byte. See docs/PERFORMANCE.md for build cost.
+
+Changing only the callee made a cached caller fail at view.gaut:5:10
+on macOS, Linux and Gaut OS. Restoring it reused all four modules,
+including after a Gaut OS reboot. macOS and Linux also rejected an
+edit to the caller alone. In one boot the resident compiler rejected
+seven bad calls and passed a valid test after each. The guest requested
+shutdown, QEMU exited successfully and no emulator was left running.
+
+Consecutive sender compilation (2026-12-12)
+
+All 42 cases and four release profiles passed. All four dist checksums
+matched. The retained compiler built two consecutive generations in
+networkless QEMU. Each matched the macOS compiler's freestanding output.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   925bf166b383e184d55c0b89836ce1806c0837d21fb6f87f1e2ddd1adc339c38
+virt-net               131072   cf44cafc6327a3520d11b821a4cd96902e0a433acd6a75b7c0c83be715cf2ab6
+nvdla-vp/resident      131072   7621fbaae64e7df497a5bf9b3c462f4527dc73c04123e06899e177bd7680e5c3
+
+AArch64 Linux reproduced its native compiler and the virt-net image.
+The NVDLA check covers compiler images only. The Ethernet sender read
+60 bytes and then an empty queue with identical source. Serial and RX
+idle windows each used zero measured CPU centiseconds.
+
+The sender-reuse case caught both unconditional compilation and a
+length-only match in temporary test builds. The correct compiler
+returned 1, 2, 5, 6, 7, 8 and 9 across module edits, another command
+and recovery. Cold and warm workspace exports matched the clean image.
+The 131072-byte frame test changed the final byte, rejected an invalid
+final byte, recovered and accepted a shorter frame. The traced guest
+entered request.build six times including the owner and rejected source.
+The 32-request measurements are in docs/PERFORMANCE.md. Traced guests
+requested PSCI SYSTEM_OFF and exited zero. No QEMU process remained.
+
+Aligned cell installation and compiler handoff (2026-12-12)
+
+All 41 cases and four release profiles passed. All four dist checksums
+matched. The retained compiler built two consecutive generations in
+networkless QEMU. Each also matched the native macOS build.
+
+Image                   Bytes   SHA-256
+gaut-os                122880   5cdfb5af5217b03f0a8e7a1fa46b72823bc06d7527d9333b6752045746d34cb2
+virt-net               131072   033341f1ed0631b674b77e4915b38a715fee92311b96147599d5374ae9ca5cb9
+nvdla-vp/resident      131072   5eef0753f5547fb235d67054248202e1647ec7f95c23bd605074d2fd594fa9b1
+
+AArch64 Linux reproduced its native compiler and the virt-net image.
+Both virtual Ethernet ports passed five delayed exchanges each. The
+NVDLA comparison covers compiler images only.
+
+The cell-lifecycle guest checked 330 short transfers and replaced a full
+slot with a padded 37-byte image. All code bytes, cleared data words and
+four surrounding guards matched. In ten alternating pairs of QEMU boots,
+128 install/retire cycles used 97.27 ms median CPU, down from 197.24 ms.
+The 32 counter replies matched in every boot. See docs/PERFORMANCE.md.
+Traced guests requested PSCI SYSTEM_OFF and exited zero.
+
+Interrupt-driven Ethernet receive (2026-12-12)
+
+The macOS runner passed 41 cases across the four profiles and verified
+all four dist checksums. The previous networkless Gaut OS compiler built
+two consecutive 122880-byte generations matching dist/gaut-os.img.
+SHA-256 615ec97a2c17fcdb9333a4e30c725f13029ffa49c6dda3bf866846736f6fa9a9.
+The macOS, AArch64 Linux and two networkless Gaut OS builds of virt-net
+matched at 131072 bytes, SHA-256
+708a10fc9ad5608ac0b99f9f5169938b8ca970a706e6dec13a5876ebecbfd91d.
+
+The privileged wait compiled to DSB SY and WFI. A cpu module overrode it.
+Clean and incremental builds agreed through both changes of binding.
+All supported builds of the integer and hash workloads retained their bytes.
+
+With a private QEMU hub and a 700 ms filter interval, five delayed replies
+per port arrived 469 to 496 ms after the receive marker. All ten frames
+matched. The regression measured 0 CPU centiseconds over a 500 ms empty
+receive and over a separate two-second idle serial window. The following
+queued sender and 128-byte reply passed after timeout. The traced guests
+requested PSCI SYSTEM_OFF, exited zero and left no QEMU processes.
+
+Nonblocking Ethernet receive (2026-12-12)
+
+All 40 cases and four build profiles passed again. The macOS, AArch64
+Linux and two successive networkless Gaut OS builds of virt-net matched
+at 126976 bytes. SHA-256
+015539cc972512c03aa1c974845c4a96d2f3392a96ed84d1d640e637051aa084.
+The guest checked an empty ring without access to the privileged timer,
+ran a counter cell, then collected the next complete reply. The blocking
+timeout and following maximum-size reply passed in the same boot.
+The traced guest requested PSCI SYSTEM_OFF and QEMU exited zero.
+See docs/PERFORMANCE.md for timing and process CPU measurements.
+
+Local Ethernet on the resident virt-net board at 7c705af (2026-12-12)
+
+The macOS release runner passed all 40 cases, the four profile checks and
+the four retained SHA-256 entries. The macOS compiler, AArch64 Linux compiler
+in a networkless guest and two successive Gaut OS compiler generations
+produced identical 126976-byte virt-net images. SHA-256
+6bd996a296c215aad4f933c86fc316aa95e4687eecad730f1b33c687d89c83c7.
+
+The second generation booted with two virtio-mmio ports on one private
+QEMU 11.1.0 hub. The guest checked 60- and 1514-byte replies, discarded
+a 13-byte header fragment and preserved a guarded 59-byte destination
+when a 60-byte frame arrived. An idle port timed out while the opposite
+port retained the final frame. Both EL0 probes of MMIO and DMA storage
+faulted. The guest also tested receive length limits, 16-bit index wrap,
+invalid completions, invalid cell spans and an overflowing command.
+
+An independent QEMU link capture matched all 3221 bytes of six frames,
+in order at lengths 60, 60, 13, 60, 1514 and 1514. A separate trace showed
+PSCI SYSTEM_OFF (0x84000008). The emulator exited zero and no QEMU process
+remained. Run ./dist/gaut run . test ethernet for the guest regression.
+
+Runtime byte ranges in compiler requests and the NVDLA supervisor (2026-12-10)
+
+The macOS release runner passed all 39 cases and verified all four dist
+checksums. The runtime-span case sends four incomplete module records over
+the serial port. After each rejection, the guest accepts and runs an ordinary
+two-module program in the same boot. Missing records, names, source bytes
+and an all-ones source length exercise separate checks. The existing
+incremental-build case recovered from truncated and damaged caches.
+
+On macOS and in a networkless AArch64 Linux guest, the same range predicate
+matched an arbitrary-precision sum for all 6293 input triples, including
+empty ranges, exact ends and word wraparound. 2960 triples fit. Linux
+also reproduced the native Linux compiler byte for byte.
+
+In networkless AArch64 QEMU the retained virt image from 7119989 compiled
+the new sources. Its output booted and compiled them a second time.
+Both 122880-byte images matched dist/gaut-os.img byte for byte.
+SHA-256 ae0f7ec748c8797db0375bbe4143f13517500bf463d2962f6c4b85b27ad6a698.
+
+The macOS, Linux and resident Gaut OS compilers produced the same
+126976-byte NVDLA board image. In a networkless x86-64 Linux guest the
+pinned NVIDIA QBox simulator ran two separate boots. The 562-byte
+application transcript matched the checked-in UART fixture, including the
+last legal packet, rejected offsets, timeout and subsequent inference.
+The 885-byte compiler transcript matched its fixture after storing all
+20 modules, comparing compiler generations on the board and running the
+accelerator application. Both simulator runs exited zero. Both outer Linux
+guests powered down and the emulators exited zero.
+
+Fixed-block bounds and scalar address tracking (2026-12-10)
+
+The macOS release verifier passed all 38 registered cases across the four
+build profiles. Both native compilers, the framed Linux ELF and the Gaut OS
+image matched dist/SHA256SUMS. The retained resident compiler from the
+direct-block-checking release built the updated Gaut sources in networkless
+QEMU. Booting its output and submitting the sources again produced the
+same 122880 bytes as that first output and the new dist/gaut-os.img.
+SHA-256 565928d22b34d95951d43dce52dddf48e5921c7ba966a0fa85ecabf83ce44618.
+
+In a separate networkless AArch64 Linux boot the Linux compiler reproduced
+its executable, compiled a loop-carried address example to the same ELF as
+the macOS host, and ran it with exit status 42. A build with a one-past
+address on both branches rejected the load at line 5, column 10 and
+preserved the previous executable. The Linux guest powered down.
+
+On macOS, for all four target profiles an incremental build rejected an
+invalid alias that the previous compiler had cached. Repairing the module
+produced the full build's exact bytes. An invalid edit preserved the
+last successful image. Integer, hash, NVDLA board, NVDLA resident and
+NVDLA cell sources produced the same target bytes as the preceding
+direct-block-checking compiler. The two benchmark executables matched the
+ones measured in docs/PERFORMANCE.md.
 
 Resident Gaut OS on NVIDIA QBox (2026-11-30)
 

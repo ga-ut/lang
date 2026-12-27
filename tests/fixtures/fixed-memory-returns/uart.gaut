@@ -1,0 +1,21 @@
+fn main() {
+  let port = 0x09000000;
+  # Each nested call must echo one byte before the caller reads the next.
+  let second = load32(wait(echo(port)));
+  store32(bitxor(second, 32), port);
+  let fourth = load32(wait(echo(port)));
+  store32(bitxor(fourth, 32), port);
+  return 0;
+}
+
+fn echo(port) {
+  store32(load32(wait(port)), port);
+  return port;
+}
+
+fn wait(port) {
+  while bitand(load32(flags(port)), 16) {}
+  return port;
+}
+
+fn flags(port) { return add(port, 24); }

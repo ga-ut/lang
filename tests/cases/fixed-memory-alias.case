@@ -1,0 +1,24 @@
+# Preserve fixed-block facts through aliases, branch joins, and loop reassignments.
+request	test	tests/fixtures/fixed-memory-alias/constant_alias_chain.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	test	tests/fixtures/fixed-memory-alias/branch_join_same_oob.gaut
+request	test	tests/fixtures/fixed-memory-alias/constant_alias_chain.gaut
+request	test	tests/fixtures/fixed-memory-alias/branch_join_different.gaut
+request	test	tests/fixtures/fixed-memory-alias/loop_carried_reassignment.gaut
+request	test	tests/fixtures/fixed-memory-alias/alias_chain_oob.gaut
+request	test	tests/fixtures/fixed-memory-alias/constant_alias_chain.gaut
+request	test	tests/fixtures/fixed-memory-alias/branch_join_same.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 3\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 4\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut-os: test passed\ngaut-os: ready\n
+boot

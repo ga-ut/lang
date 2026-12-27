@@ -1,0 +1,17 @@
+fn echo(uart) {
+  while bitand(load32(add(uart, 24)), 16) {}
+  let byte = bitand(load32(uart), 255);
+  store32(byte, uart);
+  return byte;
+}
+
+fn main() {
+  memory pair 8;
+  let uart = 0x09000000;
+  # Echo a,b first. The little-endian write emits b,a before the next read.
+  store64(bitor(shl(echo(uart), 8), echo(uart)), pair);
+  let packed = add(host.write(1, pair, 2), shl(echo(uart), 72));
+  let difference = sub(echo(uart), shr(packed, 8));
+  if bitand(eq(difference, 1), eq(bitand(packed, 255), 2)) { store32(33, uart); }
+  return 0;
+}

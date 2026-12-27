@@ -2,14 +2,16 @@
 # publishes the candidate only after compilation succeeds.
 # The header holds the compiler identity, request profile and code length.
 # A module record stores name and source spans, function-file offset and count, arena bounds,
-# call range and emitted byte range (each pair occupies two words).
+# call range, emitted byte range, access facts and an optional loop literal list.
 # Each function records its name span, arity, word and local counts, register
 # plan, frame base and reachability. Each call records its spelling span, arity,
 # caller within the module and final target displacement from the caller.
-fn capacity() { return 4194304; }
-fn code_start() { return 8192; }
-fn data_start() { return add(code_start(), 262144); }
-fn module_record(bank, index) { return add(add(bank, 128), mul(index, 96)); }
+const capacity = 4194304;
+const magic = 0x34314e4954554147; # GAUTIN14
+const code_start = 8192;
+const code_capacity = 262144;
+fn data_start() { return add(code_start, code_capacity); }
+fn module_record(bank, index) { return add(add(bank, 128), mul(index, 120)); }
 fn function_record(bank, module, local_id) {
   return add(add(bank, load64(add(module, 32))), mul(local_id, 64));
 }
@@ -21,50 +23,254 @@ fn copy(to, from, size) {
   }
   return to;
 }
-fn within(offset, length, end) {
-  return bitand(eq(lt(end, offset), 0), eq(lt(sub(end, offset), length), 0));
+
+# A 32-byte fact omits the in-memory link. The owning function ID is
+# module-relative. A zero spelling length denotes an access or expression.
+# Named transfers store count then base in the newest-first disk list.
+# Validate the pair together before restoring either half.
+fn valid_base(kind, arity) {
+  let block = bitand(lt(0, kind), lt(kind, 917505));
+  return bitor(compiler.static_bytes(kind), bitor(block, lt(sub(kind, 0x100000), arity)));
+}
+
+fn valid_origin(bank, bytes, kind, arity, argument) {
+  let ok = bitor(valid_base(kind, arity), lt(sub(kind, 0x300100), arity));
+  if eq(kind, compiler.static_only) { ok = 1; }
+  if compiler.indexed(kind) {
+    ok = bitand(valid_base(compiler.index_base(kind), arity), lt(compiler.index_slot(kind), arity));
+  }
+  if compiler.scaled(kind) {
+    # The referenced 16 bytes are a base, an index slot and a word stride.
+    # Only a call argument may contain an index without an address yet.
+    let pos = sub(kind, 0x80000000);
+    ok = bitand(eq(bitand(pos, 7), 0), eq(lt(pos, data_start()), 0));
+    if ok { ok = span.contains(bytes, pos, 16); }
+    if ok {
+      let entry = add(bank, pos);
+      let base = load32(entry);
+      let stride = load64(add(entry, 8));
+      ok = bitor(valid_base(base, arity), bitand(argument, eq(base, 0)));
+      ok = bitand(ok, lt(load32(add(entry, 4)), arity));
+      ok = bitand(ok, bitand(lt(1, stride), lt(stride, 0xffffffffffffffff)));
+    }
+  }
+  return ok;
+}
+
+fn valid_count(bank, bytes, kind, arity) {
+  let ok = bitor(lt(sub(kind, 0x100000), arity), lt(sub(kind, 0x200000), arity));
+  if compiler.scaled(kind) {
+    ok = valid_origin(bank, bytes, kind, arity, 1);
+    if ok { ok = eq(load32(add(bank, sub(kind, 0x80000000))), 0); }
+  }
+  return ok;
+}
+
+# Results must refer to an earlier operation of this function. Validate
+# in evaluation order, walking from the end of the on-disk list.
+fn valid_value(bank, bytes, kind, arity, results, role) {
+  let ok = 0;
+  if compiler.pending(kind) { ok = lt(sub(kind, 0xc0000000), results); }
+  else {
+    if eq(role, 2) { ok = bitor(eq(kind, 0), valid_count(bank, bytes, kind, arity)); }
+    else {
+      ok = valid_origin(bank, bytes, kind, arity, role);
+      if role {
+        ok = bitor(ok, bitor(eq(kind, 0xffffffff), lt(sub(kind, 0x200000), arity)));
+        ok = bitor(ok, eq(kind, compiler.local_only));
+      }
+    }
+  }
+  return ok;
+}
+
+fn valid_pair(bank, bytes, base, arity, results) {
+  let count = sub(base, 32);
+  let ok = eq(load64(count), load64(base));
+  ok = bitand(ok, eq(load32(add(count, 8)), load32(add(base, 8))));
+  ok = bitand(ok, eq(load32(add(count, 12)), 2));
+  ok = bitand(ok, valid_value(bank, bytes, load32(add(count, 16)), arity, results, 2));
+  ok = bitand(ok, eq(load32(add(base, 12)), 1));
+  ok = bitand(ok, valid_value(bank, bytes, load32(add(base, 16)), arity, results, 0));
+  return bitand(ok, eq(load32(add(count, 20)), load32(add(base, 20))));
+}
+
+fn valid_accesses(bank, bytes, module) {
+  let offset = load64(add(module, 96));
+  let count = load64(add(module, 104));
+  let source_size = load64(add(module, 24));
+  let ok = eq(lt(shr(bytes, 5), count), 0);
+  if ok { ok = span.words(bytes, offset, mul(count, 32)); }
+  let owner = 0;
+  let results = 0;
+  let returned = 0;
+  while bitand(ok, lt(0, count)) {
+    count = sub(count, 1);
+    let record = add(add(bank, offset), mul(count, 32));
+    let id = load32(record);
+    let spelling_offset = load32(add(record, 4));
+    let length = load32(add(record, 8));
+    let slot = load32(add(record, 12));
+    let kind = load32(add(record, 16));
+    let tag = load32(add(record, 20));
+    if lt(owner, id) { owner = id; results = 0; returned = 0; }
+    ok = bitand(eq(owner, id), bitand(eq(returned, 0), lt(id, load64(add(module, 40)))));
+    if ok {
+      let arity = load64(add(function_record(bank, module, id), 16));
+      if length {
+        ok = span.contains(source_size, spelling_offset, length);
+        if eq(bitand(tag, 0xffffffe7), 1) {
+          ok = bitand(ok, lt(0, count));
+          if ok { ok = valid_pair(bank, bytes, record, arity, results); count = sub(count, 1); }
+        } else {
+          ok = bitand(ok, eq(bitand(tag, 0xfffffff7), 0));
+          if eq(slot, 256) { ok = bitand(ok, eq(kind, 0)); }
+          else {
+            ok = bitand(ok, bitand(lt(slot, 256), valid_value(bank, bytes, kind, arity, results, 1)));
+          }
+          # The last argument completes exactly one call.
+          let more = 0;
+          if count {
+            let next = sub(record, 32);
+            more = bitand(eq(load64(next), load64(record)), eq(load32(add(next, 20)), tag));
+          }
+          if eq(more, 0) { results = add(results, 1); }
+        }
+      } else {
+        if eq(tag, 2) {
+          ok = bitand(eq(kind, 0), valid_value(bank, bytes, slot, arity, results, 1));
+          returned = 1;
+        } else {
+          if eq(tag, 3) {
+            ok = bitand(lt(0, count), bitor(eq(kind, 0), bitor(lt(sub(kind, 16), 3), eq(kind, 22))));
+            if ok {
+              count = sub(count, 1);
+              let right = sub(record, 32);
+              ok = bitand(eq(id, load32(right)), eq(load32(add(right, 8)), 0));
+              ok = bitand(ok, eq(load64(add(right, 16)), add(shl(4, 32), kind)));
+              # An add or subtract may have a runtime displacement.
+              let other = load32(add(right, 12));
+              let left_unknown = bitand(eq(slot, 0), bitand(eq(kind, 16), compiler.pending(other)));
+              let right_unknown = bitand(eq(other, 0), bitand(lt(sub(kind, 16), 2), compiler.pending(slot)));
+              ok = bitand(ok, bitor(left_unknown, valid_value(bank, bytes, slot, arity, results, 1)));
+              ok = bitand(ok, bitor(right_unknown, valid_value(bank, bytes, other, arity, results, 1)));
+              results = add(results, 1);
+            }
+          } else {
+            ok = bitand(lt(0xfffff, slot), valid_value(bank, bytes, slot, arity, results, 0));
+            if bitand(tag, 1) {
+              # Counts saturate at one past the arena.
+              ok = bitand(ok, bitand(lt(kind, 917506), span.contains(source_size, spelling_offset, 9)));
+            } else {
+              ok = bitand(ok, span.contains(source_size, spelling_offset, 5));
+              ok = bitand(ok, bitor(eq(kind, 1), bitor(eq(kind, 4), eq(kind, 8))));
+            }
+            ok = bitand(ok, lt(bitand(tag, 0xffffffe7), 2));
+          }
+        }
+      }
+    }
+  }
+  return ok;
+}
+
+# Each entry stores a module-relative while position and a full word.
+# Check ordering and the scratch register limit before replay.
+fn valid_loops(bank, bytes, module) {
+  let offset = load32(add(module, 112));
+  let count = load32(add(module, 116));
+  let ok = span.words(bytes, offset, mul(count, 16));
+  let last = 0;
+  let used = 0;
+  while bitand(ok, lt(0, count)) {
+    let at = load64(add(bank, offset));
+    if lt(last, at) { used = 0; }
+    used = add(used, 1);
+    ok = bitand(eq(lt(at, last), 0), bitand(lt(at, load64(add(module, 24))), lt(used, 6)));
+    last = at;
+    offset = add(offset, 16);
+    count = sub(count, 1);
+  }
+  return ok;
 }
 
 fn valid(bank, bytes, compiler_id) {
-  let ok = bitand(eq(lt(bytes, data_start()), 0), eq(lt(capacity(), bytes), 0));
+  let ok = bitand(lt(0, bank), span.contains(capacity, 0, bytes));
+  if lt(bytes, data_start()) { ok = 0; }
+  let module_count = 0;
+  let image_end = 0;
+  let cursor = data_start();
   if ok {
-    ok = bitand(eq(load64(bank), 0x32434e4954554147), eq(load64(add(bank, 8)), compiler_id));
+    module_count = load64(add(bank, 56));
+    image_end = load64(add(bank, 64));
+    let declarations_size = load64(add(bank, 80));
+    ok = eq(load64(bank), magic);
+    ok = bitand(ok, eq(load64(add(bank, 8)), compiler_id));
     ok = bitand(ok, eq(load64(add(bank, 16)), bytes));
-    ok = bitand(ok, eq(lt(64, load64(add(bank, 56))), 0));
-    ok = bitand(ok, eq(lt(262144, load64(add(bank, 64))), 0));
-    if ok { ok = eq(request.checksum(add(bank, 32), sub(bytes, 32)), load64(add(bank, 24))); }
+    if bitor(lt(64, module_count), lt(code_capacity, image_end)) { ok = 0; }
+    if eq(span.words(bytes, cursor, declarations_size), 0) { ok = 0; }
+    if ok {
+      cursor = add(cursor, declarations_size);
+      ok = eq(request.checksum(add(bank, 32), sub(bytes, 32)), load64(add(bank, 24)));
+    }
   }
   let index = 0;
-  while bitand(ok, lt(index, load64(add(bank, 56)))) {
+  while bitand(ok, lt(index, module_count)) {
     let module = module_record(bank, index);
-    ok = within(load64(module), load64(add(module, 8)), bytes);
-    ok = bitand(ok, within(load64(add(module, 16)), load64(add(module, 24)), bytes));
-    let records = load64(add(module, 32));
-    let count = load64(add(module, 40));
-    ok = bitand(ok, bitand(eq(lt(records, data_start()), 0), eq(bitand(records, 7), 0)));
-    ok = bitand(ok, eq(lt(shr(bytes, 6), count), 0));
-    ok = bitand(ok, within(records, mul(count, 64), bytes));
+    # Check each role against the writer's cursor. A valid span in another
+    # record must not be mistaken for this unit's source or function table.
+    let name_bytes = load64(add(module, 8));
+    let source_bytes = load64(add(module, 24));
     let calls = load64(add(module, 72));
-    ok = bitand(ok, eq(lt(capacity(), calls), 0));
-    ok = bitand(ok, within(load64(add(module, 64)), mul(calls, 24), bytes));
-    ok = bitand(ok, within(load64(add(module, 80)), load64(add(module, 88)), load64(add(bank, 64))));
+    let call_offset = load64(add(module, 64));
+    let function_count = load64(add(module, 40));
+    ok = bitand(eq(load64(module), cursor), span.contains(bytes, cursor, name_bytes));
+    if ok {
+      cursor = add(cursor, name_bytes);
+      ok = bitand(eq(load64(add(module, 16)), cursor), span.contains(bytes, cursor, source_bytes));
+    }
+    if ok {
+      cursor = compiler.aligned(add(cursor, source_bytes));
+      ok = bitand(eq(call_offset, cursor), eq(lt(capacity, calls), 0));
+    }
+    if ok { ok = span.words(bytes, cursor, mul(calls, 24)); }
+    if ok {
+      cursor = add(cursor, mul(calls, 24));
+      ok = bitand(eq(load64(add(module, 32)), cursor), eq(lt(shr(bytes, 6), function_count), 0));
+    }
+    if ok { ok = span.words(bytes, cursor, mul(function_count, 64)); }
+    if ok {
+      cursor = add(cursor, mul(function_count, 64));
+      ok = eq(load64(add(module, 96)), cursor);
+    }
+    if ok { ok = span.contains(image_end, load64(add(module, 80)), load64(add(module, 88))); }
     let i = 0;
-    while bitand(ok, lt(i, load64(add(module, 40)))) {
+    while bitand(ok, lt(i, function_count)) {
       let function = function_record(bank, module, i);
-      ok = within(load64(function), load64(add(function, 8)), load64(add(module, 24)));
-      ok = bitand(ok, eq(lt(256, load64(add(function, 32))), 0));
+      ok = span.contains(load64(add(module, 24)), load64(function), load64(add(function, 8)));
+      if ok { ok = eq(lt(256, load64(add(function, 32))), 0); }
+      if ok { ok = eq(lt(load64(add(function, 32)), load64(add(function, 16))), 0); }
       i = add(i, 1);
     }
     i = 0;
     while bitand(ok, lt(i, calls)) {
-      let call = add(add(bank, load64(add(module, 64))), mul(i, 24));
-      ok = within(load32(call), load32(add(call, 4)), load64(add(module, 24)));
-      ok = bitand(ok, lt(load32(add(call, 12)), load64(add(module, 40))));
+      let call = add(add(bank, call_offset), mul(i, 24));
+      ok = span.contains(load64(add(module, 24)), load32(call), load32(add(call, 4)));
+      if ok { ok = lt(load32(add(call, 12)), function_count); }
       i = add(i, 1);
+    }
+    if ok { ok = valid_accesses(bank, bytes, module); }
+    if ok {
+      # Optional 16-byte scaled origins sit between accesses and loop literals.
+      cursor = add(cursor, mul(load64(add(module, 104)), 32));
+      let loops = load32(add(module, 112));
+      ok = bitand(eq(lt(loops, cursor), 0), eq(bitand(sub(loops, cursor), 15), 0));
+      if ok { ok = valid_loops(bank, bytes, module); }
+      if ok { cursor = add(loops, mul(load32(add(module, 116)), 16)); }
     }
     index = add(index, 1);
   }
-  return ok;
+  return bitand(ok, eq(cursor, bytes));
 }
 
 # Session words hold the previous bank, candidate, used bytes, current module
@@ -75,24 +281,81 @@ fn open(session, previous, bytes, next, compiler_id) {
   if valid(previous, bytes, compiler_id) { store64(previous, session); }
   store64(next, add(session, 8));
   store64(data_start(), add(session, 16));
-  store64(0x32434e4954554147, next);
+  store64(magic, next);
   store64(compiler_id, add(next, 8));
   return 0;
 }
 
-fn begin(session, project, prefix, host_module) {
-  let prior = load64(session);
+fn same_name(prior, candidate, unit) {
+  return symbols.span_equal(load64(unit), load64(add(unit, 8)), add(prior, load64(candidate)), load64(add(candidate, 8)));
+}
+
+fn same_unit(prior, candidate, unit) {
+  let match = same_name(prior, candidate, unit);
+  if match {
+    match = symbols.span_equal(load64(add(unit, 16)), load64(add(unit, 24)), add(prior, load64(add(candidate, 16))), load64(add(candidate, 24)));
+  }
+  return match;
+}
+
+# Immediately after collection, the records are contiguous. Compare exact
+# names, owner indices, values and decoded bytes, never process addresses
+# or source trivia. These bytes are only compared, never deserialized.
+fn declarations(state, session) {
+  let item = load64(add(state, compiler.at_constants));
+  let end = load64(add(state, compiler.at_table_next));
+  while lt(item, end) {
+    let name = load64(add(item, 8));
+    let length = bitand(name, 0xffffffff);
+    let bytes = load64(add(item, 24));
+    let data = add(item, constants.record_size);
+    let size = compiler.aligned(add(24, add(length, bytes)));
+    let record = reserve(session, size);
+    if record {
+      store64(name, record);
+      store64(load64(add(item, 16)), add(record, 8));
+      store64(bytes, add(record, 16));
+      let tail = copy(copy(add(record, 24), load64(item), length), data, bytes);
+      while lt(tail, add(record, size)) { store8(0, tail); tail = add(tail, 1); }
+    } else { end = 0; store64(0, session); }
+    item = add(data, compiler.aligned(bytes));
+  }
+  return sub(load64(add(session, 16)), data_start());
+}
+
+fn begin(session, project, prefix, effect_override, state) {
+  let mask = load64(add(state, compiler.at_const_mask));
   let next = load64(add(session, 8));
+  let size = 0;
+  if mask { size = declarations(state, session); }
+  store64(size, add(next, 80));
+  let prior = load64(session);
   let profile = load64(project);
   if prior {
-    if bitor(eq(eq(load64(add(prior, 32)), profile), 0),
-       bitor(eq(eq(load64(add(prior, 40)), prefix), 0), eq(eq(load64(add(prior, 48)), host_module), 0))) {
-      store64(0, session);
+    let same = eq(load64(add(prior, 32)), profile);
+    same = bitand(same, eq(load64(add(prior, 40)), prefix));
+    same = bitand(same, eq(load64(add(prior, 48)), effect_override));
+    same = bitand(same, eq(load64(add(prior, 72)), mask));
+    if same {
+      same = symbols.span_equal(add(prior, data_start()), load64(add(prior, 80)), add(next, data_start()), size);
+    }
+    if eq(same, 0) { store64(0, session); }
+    let index = 0;
+    let remaining = mask;
+    while bitand(lt(0, remaining), lt(0, load64(session))) {
+      if bitand(remaining, 1) {
+        if lt(index, load64(add(prior, 56))) {
+          if eq(same_name(prior, module_record(prior, index), request.entry(project, index)), 0) { store64(0, session); }
+        } else { store64(0, session); }
+      }
+      remaining = shr(remaining, 1);
+      index = add(index, 1);
     }
   }
+  store64(mask, add(next, 72));
   store64(profile, add(next, 32));
   store64(prefix, add(next, 40));
-  store64(host_module, add(next, 48));
+  store64(effect_override, add(next, 48));
   store64(load64(add(project, 24)), add(next, 56));
   return 0;
 }
@@ -102,7 +365,7 @@ fn begin(session, project, prefix, host_module) {
 fn reserve(session, size) {
   let used = load64(add(session, 16));
   let address = 0;
-  if within(used, size, capacity()) {
+  if span.contains(capacity, used, size) {
     address = add(load64(add(session, 8)), used);
     store64(add(used, size), add(session, 16));
   } else { store64(0, add(session, 8)); }
@@ -110,7 +373,8 @@ fn reserve(session, size) {
 }
 
 fn start_unit(state, unit, index) {
-  let session = load64(add(state, 248));
+  store64(load64(add(state, compiler.at_facts)), add(state, compiler.at_previous_facts));
+  let session = load64(add(state, compiler.at_session));
   let prior = load64(session);
   let next = load64(add(session, 8));
   let old = 0;
@@ -126,17 +390,15 @@ fn start_unit(state, unit, index) {
       store64(used, module); store64(length, add(module, 8));
       store64(add(used, length), add(module, 16)); store64(size, add(module, 24));
       drop copy(copy(data, load64(unit), length), source, size);
-      store64(load64(add(state, 64)), first_id_slot(session, index));
-      store64(load64(add(state, 88)), add(module, 48));
+      store64(load64(add(state, compiler.at_functions)), first_id_slot(session, index));
+      store64(load64(add(state, compiler.at_fixed_bytes)), add(module, 48));
       store64(load64(add(session, 16)), add(module, 64)); store64(0, add(module, 72));
       if prior {
         if lt(index, load64(add(prior, 56))) {
           let candidate = module_record(prior, index);
-          let match = symbols.span_equal(load64(unit), length, add(prior, load64(candidate)), load64(add(candidate, 8)));
-          if match { match = symbols.span_equal(source, size, add(prior, load64(add(candidate, 16))), load64(add(candidate, 24))); }
-          if match {
+          if same_unit(prior, candidate, unit) {
             let before = load64(add(candidate, 48));
-            if bitor(eq(before, load64(add(candidate, 56))), eq(before, load64(add(state, 88)))) { old = candidate; }
+            if bitor(eq(before, load64(add(candidate, 56))), eq(before, load64(add(state, compiler.at_fixed_bytes)))) { old = candidate; }
           }
         }
       }
@@ -147,7 +409,7 @@ fn start_unit(state, unit, index) {
 }
 
 fn note_call(state, spelling, length, arguments) {
-  let session = load64(add(state, 248));
+  let session = load64(add(state, compiler.at_session));
   if session {
     if load64(add(session, 8)) {
       let call = reserve(session, 24);
@@ -155,8 +417,8 @@ fn note_call(state, spelling, length, arguments) {
         let module = load64(add(session, 24));
         store32(sub(spelling, load64(add(session, 32))), call);
         store32(length, add(call, 4)); store32(arguments, add(call, 8));
-        let first = load64(first_id_slot(session, load64(add(state, 176))));
-        store32(sub(load64(add(state, 184)), first), add(call, 12));
+        let first = load64(first_id_slot(session, load64(add(state, compiler.at_unit))));
+        store32(sub(load64(add(state, compiler.at_function)), first), add(call, 12));
         store64(0, add(call, 16)); store64(add(load64(add(module, 72)), 1), add(module, 72));
       }
     }
@@ -164,11 +426,19 @@ fn note_call(state, spelling, length, arguments) {
   return 0;
 }
 
+fn restore_origin(state, bank, origin) {
+  if compiler.scaled(origin) {
+    let entry = add(bank, sub(origin, 0x80000000));
+    origin = compiler.intern_scale(state, load32(entry), load32(add(entry, 4)), load64(add(entry, 8)));
+  }
+  return origin;
+}
+
 fn replay(state, unit, old) {
-  let session = load64(add(state, 248));
+  let session = load64(add(state, compiler.at_session));
   let prior = load64(session);
   let source = load64(add(unit, 16));
-  let module = load64(add(state, 176));
+  let module = load64(add(state, compiler.at_unit));
   let i = 0;
   let call_index = 0;
   let call = add(prior, load64(add(old, 64)));
@@ -176,13 +446,13 @@ fn replay(state, unit, old) {
     let function = function_record(prior, old, i);
     let name = add(source, load64(function));
     let length = load64(add(function, 8));
-    let start = load64(add(state, 136));
+    let start = load64(add(state, compiler.at_code_index));
     let index = symbols.function_add(state, name, length, load64(add(function, 16)), start, module);
-    store64(index, add(state, 184));
+    store64(index, add(state, compiler.at_function));
     if symbols.main_name(name, length) {
-      if load64(add(state, 104)) { drop compiler.fail(state); }
-      store64(index, add(state, 2088));
-      store64(1, add(state, 104)); store64(start, add(state, 144));
+      if load64(add(state, compiler.at_has_main)) { drop compiler.fail(state); }
+      store64(index, add(state, compiler.at_main_id));
+      store64(1, add(state, compiler.at_has_main)); store64(start, add(state, compiler.at_main_code));
     }
     store64(load64(add(function, 40)), add(compiler.function_at(state, index), 40));
     drop symbols.function_locals_set(state, index, load64(add(function, 32)));
@@ -200,24 +470,113 @@ fn replay(state, unit, old) {
       } else { reading = 0; }
     }
     let words = load64(add(function, 24));
-    store64(add(start, words), add(state, 136));
-    store64(add(load64(add(state, 16)), mul(words, 4)), add(state, 16));
+    store64(add(start, words), add(state, compiler.at_code_index));
+    store64(add(load64(add(state, compiler.at_output)), mul(words, 4)), add(state, compiler.at_output));
     i = add(i, 1);
   }
-  if eq(eq(load64(add(old, 48)), load64(add(old, 56))), 0) { store64(load64(add(old, 56)), add(state, 88)); }
+  # Re-emission after a changed frame base or call displacement must
+  # reproduce the same loop registers even if analysis was cached.
+  let loop = add(prior, load32(add(old, 112)));
+  let literals = load32(add(old, 116));
+  while literals {
+    drop compiler.note_loop_word(state, add(source, load64(loop)), load64(add(loop, 8)));
+    loop = add(loop, 16);
+    literals = sub(literals, 1);
+  }
+  # The disk list is newest first. Prepend oldest first to reproduce the
+  # parser's event order using the current build's function IDs.
+  let first = load64(first_id_slot(session, module));
+  let facts = add(prior, load64(add(old, 96)));
+  let remaining = load64(add(old, 104));
+  while remaining {
+    remaining = sub(remaining, 1);
+    let record = add(facts, mul(remaining, 32));
+    let spelling_length = load32(add(record, 8));
+    let slot = load32(add(record, 12));
+    let kind = load32(add(record, 16));
+    if spelling_length { kind = restore_origin(state, prior, kind); }
+    else { slot = restore_origin(state, prior, slot); }
+    drop compiler.note_access(state, add(state, compiler.at_facts), add(first, load32(record)), load32(add(record, 4)),
+      spelling_length, slot, kind, load32(add(record, 20)), load64(add(record, 24)));
+  }
+  if eq(eq(load64(add(old, 48)), load64(add(old, 56))), 0) { store64(load64(add(old, 56)), add(state, compiler.at_fixed_bytes)); }
+  return 0;
+}
+
+# Replace a workspace reference with a file-relative one. Only the
+# immutable expression is copied, once per distinct scaled origin.
+fn save_origin(state, session, field) {
+  let origin = load32(field);
+  if compiler.scaled(origin) {
+    let node = compiler.scale_record(state, origin);
+    let cached = load32(add(node, 4));
+    if eq(cached, 0) {
+      let target = reserve(session, 16);
+      if target {
+        drop copy(target, add(node, 8), 16);
+        cached = add(0x80000000, sub(target, load64(add(session, 8))));
+        store32(cached, add(node, 4));
+      }
+    }
+    store32(cached, field);
+  }
+  return 0;
+}
+
+fn save_accesses(state, session, module, first) {
+  let event = load64(add(state, compiler.at_facts));
+  let previous = load64(add(state, compiler.at_previous_facts));
+  # Keep the records contiguous. Any new stride data follows this array.
+  let count = 0;
+  let cursor = event;
+  while eq(eq(cursor, previous), 0) {
+    count = add(count, 1);
+    cursor = load64(cursor);
+  }
+  store64(load64(add(session, 16)), add(module, 96));
+  store64(count, add(module, 104));
+  let record = reserve(session, mul(count, 32));
+  while bitand(eq(eq(event, previous), 0), lt(0, load64(add(session, 8)))) {
+    store32(sub(load32(add(event, 8)), first), record);
+    store32(load32(add(event, 12)), add(record, 4));
+    store64(load64(add(event, 16)), add(record, 8));
+    store64(load64(add(event, 24)), add(record, 16));
+    store64(load64(add(event, 32)), add(record, 24));
+    if load32(add(event, 16)) { drop save_origin(state, session, add(record, 16)); }
+    else { drop save_origin(state, session, add(record, 12)); }
+    record = add(record, 32);
+    event = load64(event);
+  }
+  return 0;
+}
+
+fn save_loops(state, session, module) {
+  let node = load64(compiler.loop_words(state, load64(add(state, compiler.at_unit))));
+  let count = 0;
+  store32(load64(add(session, 16)), add(module, 112));
+  while node {
+    let dest = reserve(session, 16);
+    if dest {
+      store64(sub(load64(add(node, 8)), load64(add(session, 32))), dest);
+      store64(load64(add(node, 16)), add(dest, 8));
+      count = add(count, 1);
+      node = load64(node);
+    } else { node = 0; }
+  }
+  store32(count, add(module, 116));
   return 0;
 }
 
 fn analyzed(state) {
-  let session = load64(add(state, 248));
+  let session = load64(add(state, compiler.at_session));
   let next = load64(add(session, 8));
   if next {
     let module = load64(add(session, 24));
-    let first = load64(first_id_slot(session, load64(add(state, 176))));
+    let first = load64(first_id_slot(session, load64(add(state, compiler.at_unit))));
     let i = first;
-    let end = load64(add(state, 64));
+    let end = load64(add(state, compiler.at_functions));
     store64(sub(end, i), add(module, 40));
-    store64(load64(add(state, 88)), add(module, 56));
+    store64(load64(add(state, compiler.at_fixed_bytes)), add(module, 56));
     store64(load64(add(session, 16)), add(module, 32));
     let records = reserve(session, mul(sub(end, i), 64));
     while bitand(lt(0, records), lt(i, end)) {
@@ -226,13 +585,15 @@ fn analyzed(state) {
       store64(sub(load64(symbol), load64(add(session, 32))), function);
       store64(load32(add(symbol, 8)), add(function, 8));
       store64(load64(add(symbol, 16)), add(function, 16));
-      let after = load64(add(state, 136));
+      let after = load64(add(state, compiler.at_code_index));
       if lt(add(i, 1), end) { after = load64(add(compiler.function_at(state, add(i, 1)), 24)); }
       store64(sub(after, load64(add(symbol, 24))), add(function, 24));
       store64(load32(add(symbol, 36)), add(function, 32));
       store64(load64(add(symbol, 40)), add(function, 40));
       i = add(i, 1);
     }
+    if records { drop save_accesses(state, session, module, first); }
+    if load64(add(session, 8)) { drop save_loops(state, session, module); }
   }
   return 0;
 }
@@ -249,7 +610,7 @@ fn trace(unit, reuse) {
 }
 
 fn emission(state, unit, index) {
-  let session = load64(add(state, 248));
+  let session = load64(add(state, compiler.at_session));
   let next = load64(add(session, 8));
   let prior = load64(session);
   let old = load64(add(add(session, 40), mul(index, 8)));
@@ -257,7 +618,7 @@ fn emission(state, unit, index) {
   if next {
     let module = module_record(next, index);
     let first = load64(first_id_slot(session, index));
-    let start = load64(add(state, 136));
+    let start = load64(add(state, compiler.at_code_index));
     let words = 0;
     let i = 0;
     let main_at = 0;
@@ -299,14 +660,18 @@ fn emission(state, unit, index) {
     store64(mul(start, 4), add(module, 80)); store64(size, add(module, 88));
     if reuse {
       if eq(eq(size, load64(add(old, 88))), 0) { reuse = 0; }
+      # ADR references into the byte bank are relative to the use site.
+      if constants.size(state) {
+        if eq(eq(mul(start, 4), load64(add(old, 80))), 0) { reuse = 0; }
+      }
     }
     if reuse {
-      let cursor = load64(add(state, 16));
-      if lt(sub(load64(add(state, 128)), cursor), size) { drop compiler.fail(state); }
-      drop copy(cursor, add(add(prior, code_start()), load64(add(old, 80))), size);
-      store64(add(cursor, size), add(state, 16)); store64(add(start, words), add(state, 136));
-      if main_at { store64(1, add(state, 104)); store64(sub(main_at, 1), add(state, 144)); }
-      if eq(eq(load64(add(module, 48)), load64(add(module, 56))), 0) { store64(load64(add(module, 56)), add(state, 88)); }
+      let cursor = load64(add(state, compiler.at_output));
+      if lt(sub(load64(add(state, compiler.at_output_end)), cursor), size) { drop compiler.fail(state); }
+      drop copy(cursor, add(add(prior, code_start), load64(add(old, 80))), size);
+      store64(add(cursor, size), add(state, compiler.at_output)); store64(add(start, words), add(state, compiler.at_code_index));
+      if main_at { store64(1, add(state, compiler.at_has_main)); store64(sub(main_at, 1), add(state, compiler.at_main_code)); }
+      if eq(eq(load64(add(module, 48)), load64(add(module, 56))), 0) { store64(load64(add(module, 56)), add(state, compiler.at_fixed_bytes)); }
     }
   }
   drop trace(unit, reuse);
@@ -314,12 +679,12 @@ fn emission(state, unit, index) {
 }
 
 fn finish(state) {
-  let session = load64(add(state, 248));
+  let session = load64(add(state, compiler.at_session));
   let next = load64(add(session, 8));
   if next {
-    let bytes = mul(load64(add(state, 136)), 4);
+    let bytes = mul(load64(add(state, compiler.at_code_index)), 4);
     store64(bytes, add(next, 64));
-    drop copy(add(next, code_start()), load64(add(state, 152)), bytes);
+    drop copy(add(next, code_start), load64(add(state, compiler.at_code_base)), bytes);
     let used = load64(add(session, 16));
     store64(used, add(next, 16));
     store64(request.checksum(add(next, 32), sub(used, 32)), add(next, 24));

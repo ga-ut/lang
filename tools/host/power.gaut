@@ -52,7 +52,8 @@ fn command(writer, output, position, verb, kind, address) {
     good = bitand(good, eq(load8(add(reply, add(end, 2))), load8(add(digits, bitand(checksum, 15)))));
     if eq(verb, 99) {
       # T05 with a watch: or rwatch: field in the stop reply.
-      good = bitand(good, eq(bitand(load32(add(reply, 2)), 0xffffff), 0x353054));
+      let watch = bitor(load8(add(reply, 2)), bitor(shl(load8(add(reply, 3)), 8), shl(load8(add(reply, 4)), 16)));
+      good = bitand(good, eq(watch, 0x353054));
       let prefix = 6;
       store64(0x3a6863746177, reason);
       if eq(kind, 3) { store64(0x3a686374617772, reason); prefix = 7; }
@@ -68,7 +69,8 @@ fn command(writer, output, position, verb, kind, address) {
       }
       good = bitand(good, found);
     } else {
-      good = bitand(good, bitand(eq(end, 4), eq(bitand(load32(add(reply, 2)), 0xffff), 0x4b4f)));
+      let status_text = bitor(load8(add(reply, 2)), shl(load8(add(reply, 3)), 8));
+      good = bitand(good, bitand(eq(end, 4), eq(status_text, 0x4b4f)));
     }
     store8(43, packet);
     drop io.write(writer, packet, 1);
@@ -82,11 +84,11 @@ fn cut(dir, kernel, flash, stream, expected, expected_size, first, after, scratc
   memory uart 2200;
   memory pair 16;
   memory position 8;
-  if bitor(eq(load8(flash), 0), bitor(lt(16, io.length(first)), lt(16, io.length(after)))) { drop io.fatal(text.case_error(), first); }
-  drop cases.in_dir(source, dir, text.request());
-  drop cases.in_dir(log, dir, text.sample());
-  drop io.join(uart, 2200, text.debug_file(), log);
-  drop io.join(uart, 2200, uart, text.debug_input());
+  if bitor(eq(load8(flash), 0), bitor(lt(16, io.length(first)), lt(16, io.length(after)))) { drop io.fatal(text.case_error, first); }
+  drop cases.in_dir(source, dir, text.request);
+  drop cases.in_dir(log, dir, text.sample);
+  drop io.join(uart, 2200, text.debug_file, log);
+  drop io.join(uart, 2200, uart, text.debug_input);
   drop io.join(uart, 2200, uart, source);
   let input = io.checked(io.open(source, 0x601), source);
   drop io.seek(stream, 0);
@@ -101,7 +103,7 @@ fn cut(dir, kernel, flash, stream, expected, expected_size, first, after, scratc
   store64(0, position);
   let good = command(writer, output, position, 90, 2, first);
   if good { good = command(writer, output, position, 99, 2, first); }
-  if eq(io.equal(after, text.dash()), 0) {
+  if eq(io.equal(after, text.dash), 0) {
     if good { good = command(writer, output, position, 122, 2, first); }
     if good { good = command(writer, output, position, 90, 3, after); }
     if good { good = command(writer, output, position, 99, 3, after); }
@@ -111,7 +113,7 @@ fn cut(dir, kernel, flash, stream, expected, expected_size, first, after, scratc
   let status = process.wait(pid);
   drop io.close(writer);
   drop io.close(output);
-  if bitor(eq(good, 0), eq(eq(status, 137), 0)) { drop io.fatal(text.case_error(), first); }
+  if bitor(eq(good, 0), eq(eq(status, 137), 0)) { drop io.fatal(text.case_error, first); }
   n = io.file(log, scratch, 8193);
   return cases.match(scratch, n, expected, expected_size, log);
 }

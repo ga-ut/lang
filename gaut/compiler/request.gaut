@@ -24,6 +24,17 @@ fn checksum(bytes, size) {
 # diagnostic path. Both parser passes and forward calls use the same spans.
 fn entry(project, index) { return add(add(project, 32), mul(index, 48)); }
 
+fn has_module(project, name, length) {
+  let found = 0;
+  let index = 0;
+  while bitand(eq(found, 0), lt(index, load64(add(project, 24)))) {
+    let unit = entry(project, index);
+    found = symbols.span_equal(load64(unit), load64(add(unit, 8)), name, length);
+    index = add(index, 1);
+  }
+  return found;
+}
+
 fn add_unit(project, name, length, source, size, path, path_size) {
   let count = load64(add(project, 24));
   let unit = entry(project, count);
@@ -45,21 +56,22 @@ fn decode(project, frame, size, command, state) {
   if lt(64, count) { drop compiler.fail(state); }
   store64(load64(frame), project);
   store64(0, add(project, 24));
-  let cursor = add(frame, 32);
-  let end = add(frame, size);
+  let cursor = 32;
   while count {
-    if lt(sub(end, cursor), 16) { drop compiler.fail(state); }
-    let length = request_u64(cursor);
-    let bytes = request_u64(add(cursor, 8));
-    let name = add(cursor, 16);
-    if lt(sub(end, name), length) { drop compiler.fail(state); }
-    let source = add(name, length);
-    if lt(sub(end, source), bytes) { drop compiler.fail(state); }
-    drop add_unit(project, name, length, source, bytes, 0, 0);
-    cursor = add(source, bytes);
+    if eq(span.contains(size, cursor, 16), 0) { drop compiler.fail(state); }
+    let header = add(frame, cursor);
+    let length = request_u64(header);
+    let bytes = request_u64(add(header, 8));
+    cursor = add(cursor, 16);
+    if eq(span.contains(size, cursor, length), 0) { drop compiler.fail(state); }
+    let name = add(frame, cursor);
+    cursor = add(cursor, length);
+    if eq(span.contains(size, cursor, bytes), 0) { drop compiler.fail(state); }
+    drop add_unit(project, name, length, add(frame, cursor), bytes, 0, 0);
+    cursor = add(cursor, bytes);
     count = sub(count, 1);
   }
-  if eq(eq(cursor, end), 0) { drop compiler.fail(state); }
+  if eq(eq(cursor, size), 0) { drop compiler.fail(state); }
   return 0;
 }
 
@@ -67,23 +79,13 @@ fn parse_units(project, state) {
   let unit_index = 0;
   while lt(unit_index, load64(add(project, 24))) {
     let unit = entry(project, unit_index);
-    let name_address = load64(unit);
-    let name_length = load64(add(unit, 8));
-    let unit_source = load64(add(unit, 16));
-    let unit_source_size = load64(add(unit, 24));
-    let module_index = 0;
-    if eq(compiler.state_get(state, 216), 1) {
-      module_index = symbols.module_add(state, name_address, name_length);
-    } else {
-      module_index = symbols.module_find(state, name_address, name_length);
-      if eq(module_index, 0) {
-        drop compiler.fail(state);
-      }
-      module_index = sub(module_index, 1);
-    }
-    drop compiler.state_set(state, 176, module_index);
-    let session = load64(add(state, 248));
-    let analysis = eq(load64(add(state, 216)), 1);
+    store64(unit_index, add(state, compiler.at_unit));
+    let session = load64(add(state, compiler.at_session));
+    let analysis = eq(load64(add(state, compiler.at_pass)), 1);
+    let words = compiler.loop_words(state, unit_index);
+    if analysis { store64(0, words); }
+    store64(words, add(state, compiler.at_loop_tail));
+    store64(0, add(state, compiler.at_loop_site));
     let skip = 0;
     if session {
       if analysis {
@@ -91,30 +93,7 @@ fn parse_units(project, state) {
         if prior { drop incremental.replay(state, unit, prior); skip = 1; }
       } else { skip = incremental.emission(state, unit, unit_index); }
     }
-    if eq(skip, 0) {
-      drop compiler.state_set(state, 0, unit_source);
-      drop compiler.state_set(state, 8, add(unit_source, unit_source_size));
-      drop lexer.next_token(state);
-      let unit_functions = 0;
-
-      while eq(eq(compiler.state_get(state, 32), 0), 0) {
-        if eq(eq(compiler.state_get(state, 32), 1), 0) {
-          drop compiler.fail(state);
-        }
-
-        let info = symbols.canonical_find(state, compiler.state_get(state, 40), compiler.state_get(state, 48));
-        if eq(bitand(info, 255), 1) {
-          drop parser.parse_function(state);
-          unit_functions = add(unit_functions, 1);
-        } else {
-          drop compiler.fail(state);
-        }
-      }
-
-      if eq(unit_functions, 0) {
-        drop compiler.fail(state);
-      }
-    }
+    if eq(skip, 0) { drop parser.parse_unit(state, unit, unit_index); }
     if bitand(lt(0, session), analysis) { drop incremental.analyzed(state); }
     unit_index = add(unit_index, 1);
   }
@@ -235,104 +214,139 @@ fn write_macho(output, text_size) {
   return 0;
 }
 
-fn build(project, output, state, retain_output, fixed_prefix, session) {
-  store64(session, add(state, 248));
-  let entry_call = 0;
-  let file_size = 0;
-  let cursor = 0;
+# The native builder can append ABI adapters to the ordinary call graph
+# between the two source passes. The wire request format stays unchanged.
+fn place_constants(state) {
+  let bytes = constants.size(state);
+  # Child images with data carry a bounded length after the entry stub.
+  # The OS adapter reads this word before entering the selected slot.
+  if bitand(lt(0, bytes), eq(load64(add(state, compiler.at_target)), 2)) {
+    if eq(eq(load64(add(state, compiler.at_code_index)), 13), 0) { drop compiler.fail(state); }
+    drop emitter.emit_word(state, bitor(0x434e0000, sub(bytes, 1)));
+  }
+  let padded = bitand(add(bytes, 3), 0xfffffffffffffffc);
+  let cursor = load64(add(state, compiler.at_output));
+  let words = load64(add(state, compiler.at_code_index));
+  store64(mul(words, 4), add(state, compiler.at_byte_base));
+  if lt(sub(load64(add(state, compiler.at_output_end)), cursor), padded) { drop compiler.fail(state); }
+  if eq(load64(add(state, compiler.at_pass)), 3) {
+    drop constants.write(state, cursor);
+    while lt(bytes, padded) { store8(0, add(cursor, bytes)); bytes = add(bytes, 1); }
+  }
+  store64(add(cursor, padded), add(state, compiler.at_output));
+  store64(add(words, shr(padded, 2)), add(state, compiler.at_code_index));
+  return 0;
+}
+
+fn analyze(project, output, state, fixed_prefix, session) {
+  store64(session, add(state, compiler.at_session));
   let profile = load64(project);
   let count = load64(add(project, 24));
-  let result = 0;
   if bitor(lt(917504, fixed_prefix), bitor(eq(count, 0), lt(64, count))) { drop compiler.fail(state); }
   if bitor(eq(profile, 0), lt(4, profile)) { drop compiler.fail(state); }
-  store64(project, add(state, 240));
-  drop compiler.state_set(state, 24, output);
-  let offset = 64;
-  while lt(offset, 240) {
+  store64(project, add(state, compiler.at_project));
+  store64(output, add(state, compiler.at_image));
+  let offset = compiler.at_functions;
+  while lt(offset, compiler.at_project) {
     store64(0, add(state, offset));
     offset = add(offset, 8);
   }
-  drop compiler.state_set(state, 88, fixed_prefix);
-  drop compiler.state_set(state, 128, add(output, 262144));
-  drop compiler.state_set(state, 160, sub(profile, 1));
-  drop compiler.state_set(state, 216, 1);
+  store64(fixed_prefix, add(state, compiler.at_fixed_bytes));
+  store64(add(output, 262144), add(state, compiler.at_output_end));
+  store64(sub(profile, 1), add(state, compiler.at_target));
+  store64(1, add(state, compiler.at_pass));
   drop compiler.open_tables(state, platform.table_memory(), platform.table_bytes());
 
-  drop symbols.init_canonical(state);
+  drop lexer.init_canonical(state);
   let found = 0;
   if bitor(eq(profile, 1), eq(profile, 4)) {
     memory host_name 8;
     store32(0x74736f68, host_name);
-    let index = 0;
-    while bitand(eq(found, 0), lt(index, count)) {
-      let unit = entry(project, index);
-      found = symbols.span_equal(load64(unit), load64(add(unit, 8)), host_name, 4);
-      index = add(index, 1);
-    }
-    if eq(found, 0) { drop symbols.bind_host_entry(state); }
+    found = has_module(project, host_name, 4);
+    if eq(found, 0) { drop lexer.bind_host_entry(state); }
   }
-  if session { drop incremental.begin(session, project, fixed_prefix, found); }
-  drop emitter.emit_entry(state, compiler.state_get(state, 160));
+  if eq(profile, 2) {
+    memory cpu_name 4;
+    store32(0x757063, cpu_name);
+    found = has_module(project, cpu_name, 3);
+    if eq(found, 0) { drop lexer.bind_cpu_wait(state); }
+  }
+  drop constants.collect(state, project);
+  if session { drop incremental.begin(session, project, fixed_prefix, found, state); }
+  drop emitter.emit_entry(state, load64(add(state, compiler.at_target)));
+  drop place_constants(state);
   drop parse_units(project, state);
 
-  if eq(compiler.state_get(state, 104), 0) {
+  if eq(load64(add(state, compiler.at_has_main)), 0) {
     drop compiler.fail(state);
   }
 
+  return 0;
+}
+
+fn generate(project, state, fixed_prefix) {
   drop symbols.resolve_calls(state);
-  let queue = compiler.table_space(state, mul(compiler.state_get(state, 64), 4));
+  let queue = compiler.table_space(state, mul(load64(add(state, compiler.at_functions)), 4));
   drop symbols.allocate_local_slots(state, queue);
+  drop symbols.check_arguments(state, queue);
   drop symbols.mark_reachable_functions(state, queue);
   drop symbols.layout_reachable_functions(state);
 
   # Reparse through the same parser and write only the reachable functions.
-  drop compiler.state_set(state, 72, 0);
-  drop compiler.state_set(state, 80, 0);
-  drop compiler.state_set(state, 88, fixed_prefix);
-  drop compiler.state_set(state, 104, 0);
-  drop compiler.state_set(state, 112, 0);
-  drop compiler.state_set(state, 120, 0);
-  drop compiler.state_set(state, 136, 0);
-  drop compiler.state_set(state, 144, 0);
-  drop compiler.state_set(state, 176, 0);
-  drop compiler.state_set(state, 184, 0);
-  drop compiler.state_set(state, 216, 3);
-  drop compiler.state_set(state, 224, 0);
-  drop compiler.state_set(state, 200, 0);
-  entry_call = emitter.emit_entry(state, compiler.state_get(state, 160));
+  store64(0, add(state, compiler.at_locals));
+  store64(0, add(state, compiler.at_slots));
+  store64(fixed_prefix, add(state, compiler.at_fixed_bytes));
+  store64(0, add(state, compiler.at_has_main));
+  store64(0, add(state, compiler.at_block_depth));
+  store64(0, add(state, compiler.at_expr_depth));
+  store64(0, add(state, compiler.at_code_index));
+  store64(0, add(state, compiler.at_main_code));
+  store64(0, add(state, compiler.at_unit));
+  store64(0, add(state, compiler.at_function));
+  store64(3, add(state, compiler.at_pass));
+  store64(0, add(state, compiler.at_skip));
+  store64(0, add(state, compiler.at_operand_count));
+  let entry_call = emitter.emit_entry(state, load64(add(state, compiler.at_target)));
+  drop place_constants(state);
   drop parse_units(project, state);
-  if eq(compiler.state_get(state, 104), 0) {
+  if eq(load64(add(state, compiler.at_has_main)), 0) {
     drop compiler.fail(state);
   }
-  if eq(eq(compiler.state_get(state, 136), compiler.state_get(state, 232)), 0) {
+  return entry_call;
+}
+
+fn finish(output, state, retain_output, entry_call) {
+  let session = load64(add(state, compiler.at_session));
+  let result = 0;
+  if eq(eq(load64(add(state, compiler.at_code_index)), load64(add(state, compiler.at_layout_end))), 0) {
     drop compiler.fail(state);
   }
-  drop compiler.state_set(state, 224, 0);
-  drop emitter.patch_branch(state, entry_call, compiler.state_get(state, 144), 1);
+  store64(0, add(state, compiler.at_skip));
+  drop emitter.patch_branch(state, entry_call, load64(add(state, compiler.at_main_code)), 1);
 
   if session { drop incremental.finish(state); }
-  drop platform.release_tables(load64(add(state, 2048)));
-  file_size = bitand(add(sub(compiler.state_get(state, 16), output), 4095), 0xfffffffffffff000);
-  if eq(compiler.state_get(state, 160), 3) {
+  drop platform.release_tables(load64(add(state, compiler.at_directory)));
+  let file_size = bitand(add(sub(load64(add(state, compiler.at_output)), output), 4095), 0xfffffffffffff000);
+  if eq(load64(add(state, compiler.at_target)), 3) {
     file_size = add(bitand(add(file_size, 16383), 0xffffffffffffc000), 4096);
   }
   if lt(262144, file_size) {
     drop compiler.fail(state);
   }
 
-  if eq(compiler.state_get(state, 160), 0) {
+  if eq(load64(add(state, compiler.at_target)), 0) {
     drop write_elf(output, file_size);
   }
-  cursor = compiler.state_get(state, 16);
+  let cursor = load64(add(state, compiler.at_output));
   while lt(cursor, add(output, file_size)) {
     store8(0, cursor);
     cursor = add(cursor, 1);
   }
 
-  if eq(compiler.state_get(state, 160), 3) {
+  if eq(load64(add(state, compiler.at_target)), 3) {
     drop write_macho(output, sub(file_size, 4096));
   }
-  if eq(compiler.state_get(state, 160), 2) {
+  if eq(load64(add(state, compiler.at_target)), 2) {
     # The copied executable arena must not expose a previous larger image.
     cursor = add(output, file_size);
     while lt(cursor, add(output, 262144)) {
@@ -351,6 +365,12 @@ fn build(project, output, state, retain_output, fixed_prefix, session) {
   }
 
   return result;
+}
+
+fn build(project, output, state, retain_output, fixed_prefix, session) {
+  drop analyze(project, output, state, fixed_prefix, session);
+  let entry_call = generate(project, state, fixed_prefix);
+  return finish(output, state, retain_output, entry_call);
 }
 
 fn compile_project(project, output, state, retain_output, fixed_prefix) {

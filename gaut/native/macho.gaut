@@ -1,0 +1,132 @@
+# Extend the native arm64 image only for projects with a macOS import table.
+# A single 16 KiB data page holds uniformly spaced, non-lazy dyld bindings.
+# All offsets in the file are relative to its base, not to the build buffer.
+fn aligned(size) { return bitand(add(size, 7), 0xfffffffffffffff8); }
+
+fn move_commands(image, text_size) {
+  # Keep the entry and constants at their original addresses. Insert a
+  # writable data segment before __LINKEDIT, shifting the later commands.
+  let offset = 488;
+  while lt(256, offset) {
+    offset = sub(offset, 8);
+    store64(load64(add(image, offset)), add(add(image, 72), offset));
+  }
+  let base = add(0x100000000, text_size);
+  drop request.macho_segment(add(image, 256), 0x415441445f5f, 0, base, 16384, text_size, 16384, 3, 0);
+  store64(add(base, 16384), add(image, 352));
+  store64(add(text_size, 16384), add(image, 368));
+  # LC_BUILD_VERSION. Chained fixups require macOS 12 or newer.
+  store32(0xc0000, add(image, 524));
+  store32(0xc0000, add(image, 528));
+  return 0;
+}
+
+fn load_libraries(image, plan, path) {
+  # Reserve space in the first 1024 bytes for LC_DYSYMTAB,
+  # LC_DYLD_CHAINED_FIXUPS and the code signature load command.
+  let offset = 560;
+  let i = 0;
+  while lt(i, load64(add(plan, 8))) {
+    let name = load64(imports.library(plan, i));
+    let length = sys.length(name);
+    let size = aligned(add(25, length));
+    if lt(912, add(offset, size)) { drop sys.message(path); }
+    let command = add(image, offset);
+    store32(12, command);
+    store32(size, add(command, 4));
+    store32(24, add(command, 8));
+    drop sys.copy(add(command, 24), name, length);
+    offset = add(offset, size);
+    i = add(i, 1);
+  }
+  return offset;
+}
+
+fn chains(data, table, text_size, plan) {
+  let count = load64(add(plan, 16));
+  # dyld_chained_fixups_header, followed by starts for PAGEZERO, TEXT,
+  # DATA and LINKEDIT. Only the data segment has pointers to bind.
+  store32(32, add(table, 4));
+  store32(80, add(table, 8));
+  let strings = add(80, mul(count, 4));
+  store32(strings, add(table, 12));
+  store32(count, add(table, 16));
+  store32(1, add(table, 20));
+  store32(4, add(table, 32));
+  store32(24, add(table, 44));
+  # One page starting at offset zero, DYLD_CHAINED_PTR_64_OFFSET.
+  store32(24, add(table, 56));
+  store32(0x64000, add(table, 60));
+  store64(text_size, add(table, 64));
+  store32(1, add(table, 76));
+  let i = 0;
+  let pool = add(table, strings);
+  let cursor = add(pool, 1);
+  while lt(i, count) {
+    let entry = imports.symbol(plan, i);
+    let name = load64(entry);
+    let ordinal = load64(add(entry, 8));
+    let ref = bitor(ordinal, shl(sub(cursor, pool), 9));
+    store32(ref, add(add(table, 80), mul(i, 4)));
+    store8(95, cursor);
+    cursor = sys.copy(add(cursor, 1), name, add(sys.length(name), 1));
+    # Bind bit, next pointer in 4-byte strides, zero-based import index.
+    let pointer = bitor(0x8000000000000000, i);
+    if lt(add(i, 1), count) { pointer = bitor(pointer, shl(2, 51)); }
+    store64(pointer, add(data, mul(i, 8)));
+    i = add(i, 1);
+  }
+  return aligned(sub(cursor, table));
+}
+
+# Describe the same names in the conventional undefined symbol table.
+fn symbols(image, table, size, count) {
+  let entries = add(table, size);
+  let pool = add(table, load32(add(table, 12)));
+  let length = aligned(sub(entries, pool));
+  let names = add(entries, mul(count, 16));
+  let i = 0;
+  while lt(i, count) {
+    let item = add(entries, mul(i, 16));
+    let ref = load32(add(add(table, 80), mul(i, 4)));
+    store32(shr(ref, 9), item);
+    store32(bitor(shl(bitand(ref, 255), 24), 1), add(item, 4));
+    i = add(i, 1);
+  }
+  let command = add(image, 536);
+  store32(sub(entries, image), add(command, 8));
+  store32(count, add(command, 12));
+  store32(sub(names, image), add(command, 16));
+  store32(length, add(command, 20));
+  drop sys.copy(names, pool, sub(entries, pool));
+  return add(sub(names, image), length);
+}
+
+fn pack(image, text_size, plan, path) {
+  let data = add(image, text_size);
+  let link = add(text_size, 16384);
+  let table = add(image, link);
+  # At most 128 imports and a 16 KiB manifest fit twice (dyld and nlist)
+  # after the data page, leaving the final pages for signing.
+  let cursor = data;
+  while lt(cursor, add(table, 40960)) {
+    store64(0, cursor);
+    cursor = add(cursor, 8);
+  }
+  drop move_commands(image, text_size);
+  let command = add(image, load_libraries(image, plan, path));
+  let count = load64(add(plan, 16));
+  store32(11, command);
+  store32(80, add(command, 4));
+  store32(count, add(command, 28));
+  command = add(command, 80);
+  let size = chains(data, table, text_size, plan);
+  store32(0x80000034, command);
+  store32(16, add(command, 4));
+  store32(link, add(command, 8));
+  store32(size, add(command, 12));
+  store32(add(11, load64(add(plan, 8))), add(image, 16));
+  store32(sub(sub(command, image), 16), add(image, 20));
+  let bytes = symbols(image, table, size, count);
+  return signature.append(image, bytes, text_size, link, add(image, 328));
+}

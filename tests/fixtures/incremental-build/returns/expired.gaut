@@ -1,0 +1,7 @@
+fn value() { return 1; }
+
+fn tail(base) {
+  memory local 8;
+  store64(0x0706050403020100, local);
+  return add(local, 1);
+}

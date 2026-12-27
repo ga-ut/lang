@@ -1,0 +1,25 @@
+fn submit(action, port, offset, count) {
+  let value = 0;
+  let fits = bitand(lt(action, 256), lt(port, 2));
+  if bitand(fits, bitand(lt(offset, 0x100000000), lt(count, 65536))) {
+    let command = bitor(shl(port, 56), shl(action, 48));
+    value = bitor(command, bitor(shl(count, 32), offset));
+  }
+  return exchange.request(protocol.target(), protocol.version(), value);
+}
+
+fn send(port, frame, length) {
+  return submit(protocol.send(), port, sub(frame, exchange.record()), length);
+}
+
+fn receive(port, frame, capacity) {
+  return submit(protocol.receive(), port, sub(frame, exchange.record()), capacity);
+}
+
+fn try_receive(port, frame, capacity) {
+  return submit(protocol.try_receive(), port, sub(frame, exchange.record()), capacity);
+}
+
+fn reflect(port) {
+  return submit(protocol.reflect(), port, 0, 0);
+}

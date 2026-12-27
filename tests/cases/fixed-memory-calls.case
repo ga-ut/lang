@@ -1,0 +1,87 @@
+# Dereferencing the one-past argument fails before the child can run.
+begin	test
+source	app
+line	fn main() { memory word 8; return read(add(word, 8)); }
+line	fn read(address) { return load64(address); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# Two forward calls across module boundaries add four bytes at each step.
+begin	test
+source	app
+line	fn main() { memory block 8; return relay.next(block); }
+end-source
+source	relay
+line	fn next(base) { return leaf.read(add(4, base)); }
+end-source
+source	leaf
+line	fn read(address) { return load32(add(address, 4)); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# The middle argument supplies the destination. The last one would fit.
+begin	test
+source	app
+line	fn write(value, address, other) { store8(value, address); return 0; }
+line	fn main() { memory block 8; return write(17, add(block, 8), block); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# The whole word fits, but the address is not aligned.
+begin	test
+source	app
+line	fn main() { memory block 16; return read(add(block, 4)); }
+line	fn read(address) { return load64(address); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# A valid caller must not hide a smaller block in a different caller.
+begin	test
+source	app
+line	fn read(base) { return load64(add(base, 8)); }
+line	fn wide() { memory block 16; store64(0, add(block, 8)); return read(block); }
+line	fn narrow() { memory block 8; return read(block); }
+line	fn main() { return bitor(wide(), narrow()); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# Both loads fit, but no base can satisfy these two alignments together.
+begin	test
+source	app
+line	fn main() { memory block 8; return pair(add(block, 8)); }
+line	fn pair(end) { return bitor(load64(sub(end, 8)), load32(sub(end, 6))); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+
+# Offsets on both sides of the base require the complete twelve-byte span.
+begin	test
+source	app
+line	fn main() { memory block 8; return pair(add(block, 8)); }
+line	fn pair(base) { return bitor(load32(base), load64(sub(base, 8))); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-calls/valid.gaut
+shutdown
+
+expect	gaut-os: ready\n
+expect	gaut-os: received 1\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 2\ngaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot

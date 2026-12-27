@@ -1,0 +1,7 @@
+fn main() {
+  memory block 16;
+  let address = offset(block);
+  return load64(address);
+}
+
+fn offset(p) { return add(p, 4); }

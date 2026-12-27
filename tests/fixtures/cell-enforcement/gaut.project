@@ -1,12 +1,15 @@
 [modules]
 app = supervisor.gaut
 compiler = ../../../gaut/compiler/compiler.gaut
+constants = ../../../gaut/compiler/constants.gaut
 emitter = ../../../gaut/compiler/emitter.gaut
 incremental = ../../../gaut/compiler/incremental.gaut
 lexer = ../../../gaut/compiler/lexer.gaut
+operands = ../../../gaut/compiler/operands.gaut
 parser = ../../../gaut/compiler/parser.gaut
 request = ../../../gaut/compiler/request.gaut
 symbols = ../../../gaut/compiler/symbols.gaut
+span = ../../../gaut/compiler/span.gaut
 platform = ../../../gaut/adapters/gaut-os/platform.gaut
 devices = ../../../gaut/adapters/gaut-os/devices.gaut
 cell = ../../../gaut/adapters/common/cell.gaut

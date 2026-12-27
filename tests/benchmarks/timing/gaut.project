@@ -1,5 +1,6 @@
 [modules]
-@text = ../../../tools/host/strings.tsv
+span = ../../../gaut/compiler/span.gaut
+text = ../../../tools/host/strings.gaut
 
 [targets.macos]
 os = ../../../tools/host/darwin.gaut

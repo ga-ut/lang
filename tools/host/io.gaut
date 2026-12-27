@@ -47,41 +47,34 @@ fn write(fd, data, size) {
 fn print(fd, value) { return write(fd, value, length(value)); }
 
 fn fatal(message, detail) {
-  drop print(2, text.failed());
+  drop print(2, text.failed);
   drop print(2, message);
-  if load8(detail) { drop print(2, text.space()); drop print(2, detail); }
-  drop print(2, text.newline());
+  if load8(detail) { drop print(2, text.space); drop print(2, detail); }
+  drop print(2, text.newline);
   host.exit(1);
   return 0;
+}
+
+fn unsigned(input) {
+  memory out 8;
+  if eq(span.parse(input, length(input), out), 0) { drop fatal(text.args_error, input); }
+  return load64(out);
 }
 
 fn join(out, capacity, left, right) {
   let a = length(left);
   let b = length(right);
-  if lt(capacity, add(add(a, b), 1)) { drop fatal(text.path_error(), left); }
+  if lt(capacity, add(add(a, b), 1)) { drop fatal(text.path_error, left); }
   drop copy(out, left, a);
   drop copy(add(out, a), right, add(b, 1));
   return out;
 }
 
 fn decimal(out, number) {
-  # Divide by ten using long division to cover the full unsigned word.
-  memory reverse 24;
-  let digits = 0;
-  let more = 1;
-  while more {
-    let part = quotient(number, 10);
-    store8(add(48, sub(number, mul(part, 10))), add(reverse, digits));
-    digits = add(digits, 1);
-    number = part;
-    more = lt(0, number);
-  }
-  let i = 0;
-  while lt(i, digits) {
-    store8(load8(add(reverse, sub(sub(digits, 1), i))), add(out, i));
-    i = add(i, 1);
-  }
-  store8(0, add(out, digits));
+  memory digits 24;
+  let end = add(digits, 23);
+  let first = span.decimal(end, number);
+  drop copy(out, first, add(sub(end, first), 1));
   return out;
 }
 
@@ -98,12 +91,12 @@ fn syscall(id, first, second, third, fourth, fifth, sixth) {
 
 fn error(value) { return lt(0xfffffffffffff000, value); }
 fn checked(value, path) {
-  if error(value) { drop fatal(text.file_error(), path); }
+  if error(value) { drop fatal(text.file_error, path); }
   return value;
 }
 fn open(path, flags) { return os.open(path, flags); }
-fn close(fd) { return checked(os.close(fd), text.empty()); }
-fn seek(fd, offset) { return checked(os.seek(fd, offset), text.empty()); }
+fn close(fd) { return checked(os.close(fd), text.empty); }
+fn seek(fd, offset) { return checked(os.seek(fd, offset), text.empty); }
 
 fn read(fd, out, capacity) {
   let total = 0;
@@ -111,7 +104,7 @@ fn read(fd, out, capacity) {
   while bitand(more, lt(total, capacity)) {
     let n = host.read(fd, add(out, total), sub(capacity, total));
     if eq(n, sub(0, 4)) {} else {
-      drop checked(n, text.empty());
+      drop checked(n, text.empty);
       total = add(total, n);
       more = lt(0, n);
     }
@@ -133,20 +126,8 @@ fn mode(path, follow) {
 }
 fn file_size(path) { return checked(os.info(path, 1, 1), path); }
 
-fn quotient(value, divisor) {
-  let bit = 64;
-  let q = 0;
-  let remainder = 0;
-  while bit {
-    bit = sub(bit, 1);
-    remainder = bitor(shl(remainder, 1), bitand(shr(value, bit), 1));
-    if eq(lt(remainder, divisor), 0) { remainder = sub(remainder, divisor); q = bitor(q, shl(1, bit)); }
-  }
-  return q;
-}
-
 fn arg(index) {
-  let value = text.empty();
+  let value = text.empty;
   if lt(index, load64(host.startup())) {
     value = load64(add(load64(add(host.startup(), 8)), mul(index, 8)));
   }
@@ -156,7 +137,7 @@ fn arg(index) {
 fn env(key) {
   let entry = load64(add(host.startup(), 16));
   let size = length(key);
-  let value = text.empty();
+  let value = text.empty;
   let found = 0;
   while bitand(lt(0, load64(entry)), eq(found, 0)) {
     let item = load64(entry);

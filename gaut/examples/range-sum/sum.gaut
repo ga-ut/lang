@@ -1,0 +1,26 @@
+# Each child writes one partial sum. Only the parent updates total.
+fn work(total, first, end, result) {
+  let sum = 0;
+  let i = first;
+  while lt(i, end) {
+    sum = add(sum, i);
+    i = add(i, 1);
+  }
+  store64(sum, result);
+  return 0;
+}
+
+fn merge(total, result) {
+  store64(add(load64(total), load64(result)), total);
+  return 0;
+}
+
+fn main() {
+  memory total 8;
+  store64(0, total);
+  let jobs = ranges.limit(process.cpu_count(text.active_key), 4);
+  let status = ranges.run(total, 1000003, jobs, 8);
+  if status { host.exit(status); }
+  # Sum of 0 through 1000002 inclusive.
+  return eq(eq(load64(total), 500002500003), 0);
+}

@@ -1,0 +1,104 @@
+# Dispatch uses the parser's canonical IDs. Wasm binary operations
+# already wrap at 64 bits and use the low six bits of a shift count.
+fn emit_arithmetic(state, id) {
+  if emitter.writing(state) {
+    let opcode = 0;
+    if eq(id, 16) { opcode = 0x7c; }
+    if eq(id, 17) { opcode = 0x7d; }
+    if eq(id, 18) { opcode = 0x7e; }
+    if eq(id, 19) { opcode = 0x83; }
+    if eq(id, 20) { opcode = 0x84; }
+    if eq(id, 21) { opcode = 0x85; }
+    if eq(id, 22) { opcode = 0x86; }
+    if eq(id, 23) { opcode = 0x88; }
+    if eq(id, 24) { opcode = 0x51; }
+    if eq(id, 25) { opcode = 0x54; }
+    if eq(opcode, 0) { drop compiler.fail(state); }
+    drop binary.byte(state, opcode);
+    if lt(23, id) { drop binary.byte(state, 0xad); }
+  }
+  return 0;
+}
+
+fn emit_false_branch(state, comparison) {
+  let loop_test = 0;
+  if emitter.writing(state) {
+    if comparison { drop emit_arithmetic(state, comparison); }
+    loop_test = load64(add(state, emitter.at_loop_test));
+    drop binary.byte(state, 0x50);
+    if loop_test {
+      store64(0, add(state, emitter.at_loop_test));
+      drop emitter.indexed(state, 0x0d, 1);
+    } else {
+      drop binary.byte(state, 0x45);
+      drop binary.byte(state, 0x04);
+      drop binary.byte(state, 0x40);
+    }
+  }
+  return loop_test;
+}
+
+fn emit_memory_base(state, offset) {
+  if emitter.writing(state) {
+    drop emitter.before_value(state);
+    if emitter.trusted(state) {
+      drop emitter.constant(state, add(65536, offset));
+    } else {
+      # Preserve the exact extent for the browser's checked block adapter.
+      let size = 0;
+      let i = load64(add(state, compiler.at_locals));
+      while bitand(lt(0, i), eq(size, 0)) {
+        i = sub(i, 1);
+        let item = add(add(state, compiler.at_local_names), mul(i, 32));
+        if bitand(eq(load64(add(item, 16)), 2), eq(load32(add(item, 24)), offset)) {
+          size = load32(add(item, 28));
+        }
+      }
+      if eq(size, 0) { drop compiler.fail(state); }
+      drop emitter.constant(state, offset);
+      drop emitter.constant(state, size);
+      drop emitter.adapter(state, 2, 2, 0, 1);
+    }
+  }
+  return 0;
+}
+
+# Only the compiler built from the repository has linear memory.
+# A store's operands arrive as value then address. Consume both before
+# reordering so calls inside the address still run after the value.
+fn compiler_access(state, id) {
+  let opcode = 0;
+  if eq(id, 32) { opcode = 0x31; }
+  if eq(id, 33) { opcode = 0x35; }
+  if eq(id, 34) { opcode = 0x29; }
+  if eq(id, 35) { opcode = 0x3c; }
+  if eq(id, 36) { opcode = 0x3e; }
+  if eq(id, 37) { opcode = 0x37; }
+  if eq(opcode, 0) { drop compiler.fail(state); }
+  let temp = load64(add(state, emitter.at_slots));
+  if lt(34, id) {
+    drop emitter.indexed(state, 0x21, temp);
+    drop emitter.indexed(state, 0x21, add(temp, 1));
+    drop emitter.indexed(state, 0x20, temp);
+  }
+  drop binary.byte(state, 0xa7);
+  if lt(34, id) { drop emitter.indexed(state, 0x20, add(temp, 1)); }
+  drop binary.byte(state, opcode);
+  drop binary.byte(state, 0);
+  return binary.byte(state, 0);
+}
+
+fn emit_access(state, id, operation) {
+  if emitter.writing(state) {
+    if operation { drop emit_arithmetic(state, operation); }
+    if emitter.trusted(state) { drop compiler_access(state, id); }
+    else {
+      let store = lt(34, id);
+      drop emitter.adapter(state, id, add(1, store), emitter.position(state), eq(store, 0));
+    }
+  }
+  return 0;
+}
+
+fn begin_loop(state) { return 0; }
+fn end_loop(state) { return 0; }

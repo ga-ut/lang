@@ -1,0 +1,73 @@
+# Canonical primitive inventory. Each row carries the numeric ID and arity.
+const name_constant = "constant";
+const name_local_get = "local.get";
+const name_local_set = "local.set";
+const name_drop = "drop";
+const name_memory_base = "memory.base";
+const name_add = "add";
+const name_sub = "sub";
+const name_mul = "mul";
+const name_bitand = "bitand";
+const name_bitor = "bitor";
+const name_bitxor = "bitxor";
+const name_shl = "shl";
+const name_shr = "shr";
+const name_eq = "eq";
+const name_lt = "lt";
+const name_load8 = "load8";
+const name_load32 = "load32";
+const name_load64 = "load64";
+const name_store8 = "store8";
+const name_store32 = "store32";
+const name_store64 = "store64";
+const name_if = "if";
+const name_while = "while";
+const name_call = "call";
+const name_return = "return";
+
+const class_value = "value";
+const class_statement = "statement";
+const class_memory = "memory";
+const class_control = "control";
+
+const form_literal = "decimal or lowercase 0x hexadecimal literal, or a named constant";
+const form_value = "value name";
+const form_assignment = "let or assignment";
+const form_drop = "drop statement";
+const form_memory = "memory name";
+const form_call = "call";
+const form_store = "call statement";
+const form_if = "if statement";
+const form_while = "while statement";
+const form_user_call = "user-function call";
+const form_return = "final return";
+const variable_inputs = 0xffffffffffffffff;
+
+fn rows(out) {
+  drop render.row(out, 0x00, name_constant, class_value, 0, 1, form_literal);
+  drop render.row(out, 0x01, name_local_get, class_value, 0, 1, form_value);
+  drop render.row(out, 0x02, name_local_set, class_statement, 1, 0, form_assignment);
+  drop render.row(out, 0x03, name_drop, class_statement, 1, 0, form_drop);
+  drop render.row(out, 0x04, name_memory_base, class_value, 0, 1, form_memory);
+  drop render.row(out, 0x10, name_add, class_value, 2, 1, form_call);
+  drop render.row(out, 0x11, name_sub, class_value, 2, 1, form_call);
+  drop render.row(out, 0x12, name_mul, class_value, 2, 1, form_call);
+  drop render.row(out, 0x13, name_bitand, class_value, 2, 1, form_call);
+  drop render.row(out, 0x14, name_bitor, class_value, 2, 1, form_call);
+  drop render.row(out, 0x15, name_bitxor, class_value, 2, 1, form_call);
+  drop render.row(out, 0x16, name_shl, class_value, 2, 1, form_call);
+  drop render.row(out, 0x17, name_shr, class_value, 2, 1, form_call);
+  drop render.row(out, 0x18, name_eq, class_value, 2, 1, form_call);
+  drop render.row(out, 0x19, name_lt, class_value, 2, 1, form_call);
+  drop render.row(out, 0x20, name_load8, class_memory, 1, 1, form_call);
+  drop render.row(out, 0x21, name_load32, class_memory, 1, 1, form_call);
+  drop render.row(out, 0x22, name_load64, class_memory, 1, 1, form_call);
+  drop render.row(out, 0x23, name_store8, class_memory, 2, 0, form_store);
+  drop render.row(out, 0x24, name_store32, class_memory, 2, 0, form_store);
+  drop render.row(out, 0x25, name_store64, class_memory, 2, 0, form_store);
+  drop render.row(out, 0x30, name_if, class_control, 1, 0, form_if);
+  drop render.row(out, 0x31, name_while, class_control, 1, 0, form_while);
+  drop render.row(out, 0x32, name_call, class_control, variable_inputs, 1, form_user_call);
+  drop render.row(out, 0x33, name_return, class_control, 1, 0, form_return);
+  return 0;
+}

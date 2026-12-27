@@ -1,3 +1,11 @@
+# Named records share a source span and packed module/length prefix.
+# Each link follows the payload of its own record.
+const function_link = 72;
+const constant_link = 32;
+const main_spelling = "main";
+
+const canonical_table = 4096;
+
 fn span_equal(left, left_length, right, right_length) {
   let index = 0;
   let equal = eq(left_length, right_length);
@@ -12,27 +20,21 @@ fn span_equal(left, left_length, right, right_length) {
   return equal;
 }
 
-fn span_has_dot(address, length) {
-  let index = 0;
-  let found = 0;
-
-  while bitand(eq(found, 0), lt(index, length)) {
-    if eq(load8(add(address, index)), 46) {
-      found = 1;
-    }
-    index = add(index, 1);
+# Split at the last dot so the module itself may contain dots.
+fn member_start(address, length) {
+  let split = length;
+  let scanning = 1;
+  while bitand(scanning, lt(0, split)) {
+    if eq(load8(sub(add(address, split), 1)), 46) { scanning = 0; }
+    else { split = sub(split, 1); }
   }
-
-  return found;
+  return split;
 }
 
+fn span_has_dot(address, length) { return lt(0, member_start(address, length)); }
+
 fn main_name(name, length) {
-  let found = 0;
-  if eq(length, 4) {
-    found = bitand(bitand(eq(load8(name), 109), eq(load8(add(name, 1)), 97)),
-                   bitand(eq(load8(add(name, 2)), 105), eq(load8(add(name, 3)), 110)));
-  }
-  return found;
+  return span_equal(name, length, main_spelling, main_spelling.size);
 }
 
 fn module_name_valid(address, length) {
@@ -67,105 +69,98 @@ fn module_name_valid(address, length) {
   return valid;
 }
 
-fn module_find(state, address, length) {
-  let index = 0;
+# Canonical, module and local names all use (address, length, kind, value).
+fn append(entry, address, length, kind, value) {
+  store64(address, entry);
+  store64(length, add(entry, 8));
+  store64(kind, add(entry, 16));
+  store64(value, add(entry, 24));
+  return entry;
+}
+fn scan(entry, count, address, length) {
+  let end = add(entry, mul(count, 32));
   let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 168)), eq(result, 0)) {
-    entry = add(add(state, 49152), mul(index, 16));
-    if span_equal(address, length, load64(entry), load64(add(entry, 8))) {
-      result = add(index, 1);
+  while bitand(lt(entry, end), eq(result, 0)) {
+    if eq(length, load64(add(entry, 8))) {
+      if span_equal(address, length, load64(entry), length) { result = entry; }
     }
-    index = add(index, 1);
+    entry = add(entry, 32);
   }
-
   return result;
 }
 
+fn lookup(table, count, address, length) {
+  let entry = scan(table, count, address, length);
+  let result = 0;
+  if entry { result = load64(add(entry, 16)); }
+  return result;
+}
+
+fn module_find(state, address, length) {
+  return lookup(add(state, compiler.at_unit_names), load64(add(state, compiler.at_units)), address, length);
+}
+
+fn module_at(state, index) { return add(add(state, compiler.at_unit_names), mul(index, 32)); }
+
 fn module_add(state, address, length) {
-  let index = compiler.state_get(state, 168);
-  let entry = 0;
-
-  if eq(module_name_valid(address, length), 0) {
-    drop compiler.fail(state);
-  }
-  if module_find(state, address, length) {
-    drop compiler.fail(state);
-  }
-  if eq(lt(index, 64), 0) {
-    drop compiler.fail(state);
-  }
-
-  entry = add(add(state, 49152), mul(index, 16));
-  store64(address, entry);
-  store64(length, add(entry, 8));
-  drop compiler.state_set(state, 168, add(index, 1));
+  let index = load64(add(state, compiler.at_units));
+  if eq(module_name_valid(address, length), 0) { drop compiler.fail(state); }
+  if module_find(state, address, length) { drop compiler.fail(state); }
+  if eq(lt(index, 64), 0) { drop compiler.fail(state); }
+  drop append(module_at(state, index), address, length, add(index, 1), 0);
+  store64(add(index, 1), add(state, compiler.at_units));
   return index;
 }
 
-fn canonical_add(state, first, second, length, info) {
-  let entry = add(add(state, 4096), mul(compiler.state_get(state, 96), 32));
-
-  store64(first, entry);
-  store64(second, add(entry, 8));
-  store64(length, add(entry, 16));
-  store64(info, add(entry, 24));
-  drop compiler.state_set(state, 96, add(compiler.state_get(state, 96), 1));
+fn canonical_add(state, address, length, info) {
+  let index = load64(add(state, compiler.at_builtins));
+  drop append(add(add(state, canonical_table), mul(index, 32)), address, length, info, 0);
+  store64(add(index, 1), add(state, compiler.at_builtins));
   return 0;
 }
 
 fn canonical_find(state, address, length) {
-  let index = 0;
-  let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 96)), eq(result, 0)) {
-    entry = add(add(state, 4096), mul(index, 32));
-    if span_equal(address, length, entry, load64(add(entry, 16))) {
-      result = load64(add(entry, 24));
-    }
-    index = add(index, 1);
-  }
-
-  return result;
+  return lookup(add(state, canonical_table), load64(add(state, compiler.at_builtins)), address, length);
 }
 
-fn name_bucket(state, address, length, module_index) {
+fn name_bucket(state, address, length, module_index, link) {
   let hash = bitxor(request.checksum(address, length), module_index);
-  return add(add(state, 8192), mul(bitand(hash, 1023), 8));
+  let base = add(state, compiler.at_function_index);
+  let mask = 1023;
+  if eq(link, constant_link) { base = add(state, compiler.at_const_index); mask = 511; }
+  return add(base, mul(bitand(hash, mask), 8));
+}
+
+fn bind(state, entry, address, length, module_index, link) {
+  let bucket = name_bucket(state, address, length, module_index, link);
+  store64(load64(bucket), add(entry, link));
+  store64(entry, bucket);
+  store64(address, entry);
+  store64(add(length, shl(module_index, 32)), add(entry, 8));
+  return 0;
 }
 
 fn function_add(state, address, length, arity, code_index, module_index) {
-  let index = compiler.state_get(state, 64);
+  let index = load64(add(state, compiler.at_functions));
   let entry = compiler.new_function(state, index);
-  let bucket = name_bucket(state, address, length, module_index);
-  store64(load64(bucket), add(entry, 72));
-  store64(entry, bucket);
-  store64(address, entry);
-  store64(add(length, mul(module_index, 0x100000000)), add(entry, 8));
+  drop bind(state, entry, address, length, module_index, function_link);
   store64(arity, add(entry, 16));
   store64(code_index, add(entry, 24));
-  drop compiler.state_set(state, 64, add(index, 1));
+  store64(add(index, 1), add(state, compiler.at_functions));
   return index;
 }
 
-fn function_find_in_module(state, address, length, module_index) {
-  let result = 0;
-  let entry = load64(name_bucket(state, address, length, module_index));
-  let packed = 0;
-
-  while bitand(lt(0, entry), eq(result, 0)) {
-    packed = load64(add(entry, 8));
-    if eq(shr(packed, 32), module_index) {
-      if span_equal(address, length, load64(entry), bitand(packed, 0xffffffff)) {
-        result = entry;
-      }
+fn find(state, address, length, module_index, link) {
+  let entry = load64(name_bucket(state, address, length, module_index, link));
+  let packed = add(length, shl(module_index, 32));
+  let found = 0;
+  while bitand(lt(0, entry), eq(found, 0)) {
+    if eq(load64(add(entry, 8)), packed) {
+      if span_equal(address, length, load64(entry), length) { found = entry; }
     }
-    entry = load64(add(entry, 72));
+    entry = load64(add(entry, link));
   }
-
-  return result;
+  return found;
 }
 
 fn function_locals_set(state, function_index, local_count) {
@@ -174,76 +169,50 @@ fn function_locals_set(state, function_index, local_count) {
 }
 
 fn function_find(state, address, length) {
-  return function_find_in_module(state, address, length, compiler.state_get(state, 176));
+  return find(state, address, length, load64(add(state, compiler.at_unit)), function_link);
 }
 
 fn function_resolve(state, address, length, current_module) {
-  let index = 0;
-  let split = 0;
-  let module = 0;
+  return resolve(state, address, length, current_module, function_link);
+}
+
+fn resolve(state, address, length, current_module, link) {
+  let split = member_start(address, length);
+  let module = add(current_module, 1);
+  if split { module = module_find(state, address, sub(split, 1)); }
   let result = 0;
-
-  while lt(index, length) {
-    if eq(load8(add(address, index)), 46) {
-      split = add(index, 1);
-    }
-    index = add(index, 1);
+  if bitand(lt(0, module), lt(split, length)) {
+    result = find(state, add(address, split), sub(length, split), sub(module, 1), link);
   }
-
-  if split {
-    if lt(split, length) {
-      module = module_find(state, address, sub(split, 1));
-      if module {
-        result = function_find_in_module(
-          state,
-          add(address, split),
-          sub(length, split),
-          sub(module, 1)
-        );
-      }
-    }
-  } else {
-    result = function_find_in_module(state, address, length, current_module);
-  }
-
   return result;
 }
 
 fn local_add(state, address, length, kind, value) {
-  let entry = 0;
-
-  if eq(lt(compiler.state_get(state, 72), 256), 0) {
-    drop compiler.fail(state);
-  }
-
-  entry = add(add(state, 16384), mul(compiler.state_get(state, 72), 32));
-  store64(address, entry);
-  store64(length, add(entry, 8));
-  store64(kind, add(entry, 16));
-  store64(value, add(entry, 24));
-  drop compiler.state_set(state, 72, add(compiler.state_get(state, 72), 1));
-  return 0;
+  let index = load64(add(state, compiler.at_locals));
+  if eq(lt(index, 256), 0) { drop compiler.fail(state); }
+  store64(add(index, 1), add(state, compiler.at_locals));
+  return append(add(add(state, compiler.at_local_names), mul(index, 32)), address, length, kind, value);
 }
 
 fn add_scalar(state, address, length) {
-  let slot = compiler.state_get(state, 80);
+  let slot = load64(add(state, compiler.at_slots));
   drop local_add(state, address, length, 1, slot);
-  drop compiler.state_set(state, 80, add(slot, 1));
+  store64(add(slot, 1), add(state, compiler.at_slots));
   return slot;
 }
 
 fn begin_locals(state, index) {
   let offset = 0;
   while lt(offset, 2048) {
-    store64(0, add(add(state, 36864), offset));
+    store64(0, add(add(state, compiler.at_weights), offset));
     offset = add(offset, 8);
   }
-  drop compiler.state_set(state, 256, 0);
-  drop compiler.state_set(state, 264, 0);
-  if eq(compiler.state_get(state, 216), 3) {
+  store64(0, add(state, compiler.at_loop_depth));
+  store64(0, add(state, compiler.at_slot_base));
+  if eq(load64(add(state, compiler.at_pass)), 3) {
     let record = compiler.function_at(state, index);
     let depth = load32(add(record, 60));
-    drop compiler.state_set(state, 264, load32(add(compiler.function_at(state, depth), 64)));
+    store64(load32(add(compiler.function_at(state, depth), 64)), add(state, compiler.at_slot_base));
     drop emitter.exchange_locals(state, load64(add(record, 40)));
   }
   return 0;
@@ -251,8 +220,8 @@ fn begin_locals(state, index) {
 
 fn end_locals(state, index) {
   let record = add(compiler.function_at(state, index), 40);
-  if eq(compiler.state_get(state, 216), 1) {
-    let count = compiler.state_get(state, 80);
+  if eq(load64(add(state, compiler.at_pass)), 1) {
+    let count = load64(add(state, compiler.at_slots));
     let shift = 0;
     let plan = 0;
     let savings = 0;
@@ -261,21 +230,21 @@ fn end_locals(state, index) {
       let best = 0;
       let score = 0;
       while lt(slot, count) {
-        let weight = load32(add(add(state, 36864), mul(slot, 8)));
+        let weight = load32(add(add(state, compiler.at_weights), mul(slot, 8)));
         if lt(score, weight) { best = slot; score = weight; }
         slot = add(slot, 1);
       }
       if score {
         plan = bitor(plan, shl(add(best, 1), shift));
-        let entry = add(add(state, 36864), mul(best, 8));
+        let entry = add(add(state, compiler.at_weights), mul(best, 8));
         savings = add(savings, load32(add(entry, 4)));
         store32(0, entry);
         shift = add(shift, 16);
       } else { shift = 64; }
     }
-    # Each flexible read of a selected local loses its first-pass frame load.
-    drop compiler.state_set(state, 136, sub(compiler.state_get(state, 136), savings));
-    drop compiler.state_set(state, 16, sub(compiler.state_get(state, 16), mul(savings, 4)));
+    # Each flexible read or direct write removes one frame instruction.
+    store64(sub(load64(add(state, compiler.at_code_index)), savings), add(state, compiler.at_code_index));
+    store64(sub(load64(add(state, compiler.at_output)), mul(savings, 4)), add(state, compiler.at_output));
     store64(plan, record);
     # Analysis learns the prologue size here, before the next function starts.
     drop emitter.exchange_locals(state, plan);
@@ -285,61 +254,7 @@ fn end_locals(state, index) {
 }
 
 fn local_find(state, address, length) {
-  let index = 0;
-  let result = 0;
-  let entry = 0;
-
-  while bitand(lt(index, compiler.state_get(state, 72)), eq(result, 0)) {
-    entry = add(add(state, 16384), mul(index, 32));
-    if span_equal(address, length, load64(entry), load64(add(entry, 8))) {
-      result = entry;
-    }
-    index = add(index, 1);
-  }
-
-  return result;
-}
-
-fn bind_host_entry(state) {
-  drop canonical_add(state, 0x6174732e74736f68, 0x70757472, 12, 0x2010047);
-  drop canonical_add(state, 0x6172742e74736f68, 0x70, 9, 0x2010248);
-  return 0;
-}
-
-fn init_canonical(state) {
-  drop compiler.state_set(state, 96, 0);
-
-  drop canonical_add(state, 28262, 0, 2, 16777217);
-  drop canonical_add(state, 7628140, 0, 3, 16777218);
-  drop canonical_add(state, 133532402673005, 0, 6, 16777219);
-  drop canonical_add(state, 1886351972, 0, 4, 16777220);
-  drop canonical_add(state, 26217, 0, 2, 16777221);
-  drop canonical_add(state, 1702063205, 0, 4, 16777222);
-  drop canonical_add(state, 435610544247, 0, 5, 16777223);
-  drop canonical_add(state, 121437875889522, 0, 6, 16777224);
-
-  drop canonical_add(state, 6579297, 0, 3, 33620496);
-  drop canonical_add(state, 6452595, 0, 3, 33620497);
-  drop canonical_add(state, 7107949, 0, 3, 33620498);
-  drop canonical_add(state, 110425244199266, 0, 6, 33620499);
-  drop canonical_add(state, 491496171874, 0, 5, 33620500);
-  drop canonical_add(state, 125823087831394, 0, 6, 33620501);
-  drop canonical_add(state, 7104627, 0, 3, 33620502);
-  drop canonical_add(state, 7497843, 0, 3, 33620503);
-  drop canonical_add(state, 29029, 0, 2, 33620504);
-  drop canonical_add(state, 29804, 0, 2, 33620505);
-  drop canonical_add(state, 242202275692, 0, 5, 33620256);
-  drop canonical_add(state, 55196308828012, 0, 6, 33620257);
-  drop canonical_add(state, 57408216985452, 0, 6, 33620258);
-  drop canonical_add(state, 62008362759283, 0, 6, 33554979);
-  drop canonical_add(state, 14130259640153203, 0, 7, 33554980);
-  drop canonical_add(state, 14696508128457843, 0, 7, 33554981);
-  drop canonical_add(state, 7018141138174570344, 100, 9, 33620800);
-  drop canonical_add(state, 7598266562733371240, 25972, 10, 33620801);
-  drop canonical_add(state, 7599935621384335208, 116, 9, 33554754);
-  drop canonical_add(state, 7020383252702323043, 25959, 10, 33620293);
-  drop canonical_add(state, 0x6d695f7265746e65, 0x656761, 11, 0x02010246);
-  return 0;
+  return scan(add(state, compiler.at_local_names), load64(add(state, compiler.at_locals)), address, length);
 }
 
 fn call_edge(state, caller, callee) {
@@ -363,7 +278,7 @@ fn call_edge(state, caller, callee) {
 
 fn call_add(state, address, length, module_index, arguments, callee) {
   drop incremental.note_call(state, address, length, arguments);
-  let caller = compiler.state_get(state, 184);
+  let caller = load64(add(state, compiler.at_function));
   if callee {
     drop call_edge(state, caller, load32(add(callee, 32)));
   } else {
@@ -375,16 +290,16 @@ fn call_add(state, address, length, module_index, arguments, callee) {
     store32(caller, add(entry, 16));
     store32(arguments, add(entry, 20));
     store64(0, add(entry, 24));
-    let tail = load64(add(state, 2080));
+    let tail = load64(add(state, compiler.at_last_call));
     if tail { store64(entry, add(tail, 24)); }
-    else { store64(entry, add(state, 2072)); }
-    store64(entry, add(state, 2080));
+    else { store64(entry, add(state, compiler.at_calls)); }
+    store64(entry, add(state, compiler.at_last_call));
   }
   return 0;
 }
 
 fn resolve_calls(state) {
-  let entry = load64(add(state, 2072));
+  let entry = load64(add(state, compiler.at_calls));
   while entry {
     let name = load64(entry);
     let length = load32(add(entry, 8));
@@ -400,10 +315,388 @@ fn resolve_calls(state) {
   return 0;
 }
 
+# Bit i permits the parameter address to have low three bits i. Adding
+# a displacement rotates these eight possibilities back to the caller.
+fn allowed_bases(mask, displacement) {
+  # The low eight bits describe possible alignments. Bit 8 requires
+  # writable storage and follows arguments independently of the offset.
+  let bits = bitand(mask, 255);
+  let rotated = shr(bitor(bits, shl(bits, 8)), bitand(displacement, 7));
+  return bitor(bitand(mask, 256), bitand(rotated, 255));
+}
+
+fn requirement(head, origin) {
+  let item = load64(head);
+  let found = 0;
+  while bitand(lt(0, item), eq(found, 0)) {
+    if eq(load32(add(item, 8)), origin) { found = item; }
+    item = load64(item);
+  }
+  return found;
+}
+
+# One contiguous fixed block must contain every required byte. Keep one
+# span and alignment mask per symbolic address even if many call paths meet.
+fn require_span(state, head, origin, start, size, mask) {
+  let item = requirement(head, origin);
+  if item {
+    let prior = load64(add(item, 16));
+    let bytes = load64(add(item, 24));
+    let previous_mask = load32(add(item, 12));
+    mask = bitor(bitand(mask, previous_mask), bitand(bitor(mask, previous_mask), 256));
+    # Offsets wrap as words. Only compare distances that could fit in a
+    # fixed block, so e.g. -8 and 0 describe neighbouring words.
+    let distance = sub(start, prior);
+    # An empty transfer can start exactly one full arena past the base.
+    if lt(distance, 917505) {
+      start = prior;
+      size = add(distance, size);
+    } else {
+      distance = sub(prior, start);
+      if lt(distance, 917505) { bytes = add(distance, bytes); }
+      else { bytes = 917505; }
+    }
+    if lt(size, bytes) { size = bytes; }
+    if lt(917504, size) { size = 917505; }
+  } else {
+    item = compiler.table_space(state, 32);
+    store64(load64(head), item);
+    store32(origin, add(item, 8));
+    store64(item, head);
+  }
+  store32(mask, add(item, 12));
+  store64(start, add(item, 16));
+  store64(size, add(item, 24));
+  return 0;
+}
+
+# Apply a concrete width to a block, or pass it back to a caller.
+fn check_span(state, current, name, origin, start, size, mask) {
+  if eq(origin, compiler.expired) { drop compiler.fail_access(state, name, 2); }
+  if bitand(mask, 256) {
+    if eq(compiler.block_owner(state, origin), compiler.static_only) {
+      drop compiler.fail_readonly(state, name);
+    }
+  }
+  if lt(origin, 0x100000) {
+    if compiler.static_bytes(origin) { origin = sub(origin, 917504); mask = 255; }
+    if eq(span.contains(origin, start, size), 0) { drop compiler.fail_access(state, name, 0); }
+    if eq(bitand(mask, 1), 0) { drop compiler.fail_access(state, name, 1); }
+  } else {
+    if current { drop require_span(state, add(current, 8), origin, start, size, mask); }
+  }
+  return 0;
+}
+
+# Unlike word displacements, the space needed for a range must never
+# wrap. One byte beyond the largest possible block means no range fits.
+fn required_bytes(count, extra) {
+  let size = 917505;
+  if span.contains(917504, count, extra) { size = add(count, extra); }
+  return size;
+}
+
+fn earlier(left, right) {
+  let start = right;
+  if lt(sub(right, left), 917505) { start = left; }
+  return start;
+}
+
+# A pair requires (base + start) and (count + delta), each wrapped as a
+# word, to fit together with the extra bytes in the supplied block.
+# Keep a single entry per parameter pair even in a branching call graph.
+fn require_pair(state, current, base, start, count, delta, extra) {
+  if lt(base, 0x100000) {
+    # The buffer is already known. Express its remaining capacity as a
+    # restriction on the count alone, relative to the largest block.
+    if compiler.static_bytes(base) { base = sub(base, 917504); }
+    extra = required_bytes(extra, required_bytes(sub(917504, base), start));
+    base = 0;
+    start = 0;
+  }
+  let head = add(current, 16);
+  let key = bitor(base, shl(count, 32));
+  let cursor = load64(head);
+  let item = 0;
+  while bitand(lt(0, cursor), eq(item, 0)) {
+    if eq(load64(add(cursor, 8)), key) { item = cursor; }
+    cursor = load64(cursor);
+  }
+  if item {
+    # Move both origins back to the earliest required displacements.
+    # Measure each transfer's end from there, then take the larger end.
+    # A pair of (base+1,count) and (base,count+1) needs just one extra byte.
+    let old_start = load64(add(item, 16));
+    let old_delta = load64(add(item, 24));
+    let first = earlier(start, old_start);
+    let least = earlier(delta, old_delta);
+    let prior = required_bytes(load64(add(item, 32)),
+                      required_bytes(sub(old_start, first), sub(old_delta, least)));
+    extra = required_bytes(extra, required_bytes(sub(start, first), sub(delta, least)));
+    if lt(extra, prior) { extra = prior; }
+    start = first;
+    delta = least;
+  } else {
+    item = compiler.table_space(state, 40);
+    store64(load64(head), item);
+    store64(key, add(item, 8));
+    store64(item, head);
+  }
+  store64(start, add(item, 16));
+  store64(delta, add(item, 24));
+  store64(extra, add(item, 32));
+  return 0;
+}
+
+# Substitute both terms from this one call. An argument can itself
+# carry an address calculated by a caller. Keep the full displacement
+# separate so it can wrap before checking the range and alignment.
+fn substitute(state, args, origin, displacement) {
+  let base = origin;
+  let only_owner = compiler.owner_parameter(origin);
+  if only_owner { base = add(0x100000, bitand(origin, 255)); }
+  let offset = 0;
+  let indexed = compiler.indexed(origin);
+  let slot = 0;
+  let stride = 1;
+  if indexed {
+    base = compiler.index_base(origin);
+    slot = compiler.index_slot(origin);
+    if compiler.subtract_index(origin) { stride = 0xffffffffffffffff; }
+  } else {
+    # A scaled or negated scalar has an implicit constant zero base.
+    if compiler.negated(origin) {
+      base = 0xffffffff;
+      slot = bitand(origin, 255);
+      stride = 0xffffffffffffffff;
+      indexed = 1;
+    }
+    if compiler.scaled(origin) {
+      let entry = compiler.scale_record(state, origin);
+      base = load32(add(entry, 8));
+      if eq(base, 0) { base = 0xffffffff; }
+      slot = load32(add(entry, 12));
+      stride = load64(add(entry, 16));
+      indexed = 1;
+    }
+  }
+  if compiler.parameter(base) {
+    let address = load64(add(args, mul(sub(base, 0x100000), 8)));
+    base = 0;
+    if address {
+      base = load32(add(address, 24));
+      offset = load64(add(address, 32));
+    }
+  }
+  if indexed {
+    let index = load64(add(args, mul(slot, 8)));
+    if index {
+      let term = compiler.scale_origin(state, load32(add(index, 24)), stride);
+      base = compiler.combine(state, base, term, 0);
+      offset = add(offset, mul(load64(add(index, 32)), stride));
+    } else { base = compiler.block_owner(state, base); }
+  }
+  if only_owner { base = compiler.block_owner(state, base); offset = 0; }
+  store64(offset, displacement);
+  return base;
+}
+
+fn check_transfer(state, current, name, base, start, count, bytes, extra) {
+  if compiler.address_origin(state, base) {
+    if compiler.count_term(state, count) {
+      # Check a resolved base now. Keep both terms for further callers.
+      drop check_span(state, 0, name, base, start, extra, 255);
+      if current { drop require_pair(state, current, base, start, count, bytes, extra); }
+    } else {
+      # A runtime count can be zero. Merged transfers still need their
+      # minimum span, including the distance between their starting bytes.
+      if eq(count, 0xffffffff) { extra = required_bytes(bytes, extra); }
+      drop check_span(state, current, name, base, start, extra, 255);
+    }
+  }
+  return 0;
+}
+
+fn apply_pair(state, current, name, args, item, displacement) {
+  let base = load32(add(item, 8));
+  let start = load64(add(item, 16));
+  if base {
+    base = substitute(state, args, base, displacement);
+    start = add(start, load64(displacement));
+  } else { base = 917504; }
+  let count = substitute(state, args, load32(add(item, 12)), displacement);
+  let bytes = add(load64(add(item, 24)), load64(displacement));
+  return check_transfer(state, current, name, base, start, count, bytes, load64(add(item, 32)));
+}
+
+fn check_call(state, functions, current, event, unit, args) {
+  let position = load32(add(event, 12));
+  let name = add(load64(add(unit, 16)), position);
+  let target = function_resolve(state, name, load32(add(event, 16)), load64(add(state, compiler.at_unit)));
+  if eq(target, 0) { drop compiler.fail(state); }
+  let callee = add(functions, mul(load32(add(target, 32)), 24));
+  let first = event;
+  let needed = load64(add(callee, 8));
+  let pair = load64(add(callee, 16));
+  let returned = load64(callee);
+  let checking = bitor(returned, bitor(needed, pair));
+  let same = 1;
+  while same {
+    let slot = load32(add(event, 20));
+    if lt(slot, 256) {
+      if eq(lt(slot, load64(add(target, 16))), 0) { drop compiler.fail(state); }
+      if checking {
+        drop compiler.resolve_value(state, event, 24);
+        store64(event, add(args, mul(slot, 8)));
+      }
+    }
+    event = load64(event);
+    same = 0;
+    if event {
+      same = bitand(eq(load32(add(event, 12)), position), eq(load32(add(event, 28)), load32(add(first, 28))));
+    }
+  }
+  if checking {
+    memory displacement 8;
+    while needed {
+      let origin = substitute(state, args, load32(add(needed, 8)), displacement);
+      if compiler.address_origin(state, origin) {
+        let offset = load64(displacement);
+        let start = add(offset, load64(add(needed, 16)));
+        let mask = allowed_bases(load32(add(needed, 12)), offset);
+        drop check_span(state, current, name, origin, start, load64(add(needed, 24)), mask);
+      }
+      needed = load64(needed);
+    }
+    while pair {
+      drop apply_pair(state, current, name, args, pair, displacement);
+      pair = load64(pair);
+    }
+    let result = 0;
+    let delta = 0;
+    if returned {
+      result = substitute(state, args, load32(add(returned, 20)), displacement);
+      delta = add(load64(add(returned, 32)), load64(displacement));
+    }
+    drop compiler.publish(state, result, delta);
+    while eq(eq(first, event), 0) {
+      let number = load32(add(first, 20));
+      if lt(number, 256) { store64(0, add(args, mul(number, 8))); }
+      first = load64(first);
+    }
+  } else { drop compiler.publish(state, 0, 0); }
+  return event;
+}
+
+fn check_use(state, functions, current, event, unit, args) {
+  let kind = load32(add(event, 24));
+  let transfer = bitand(load32(add(event, 28)), 1);
+  let writing = bitand(load32(add(event, 28)), 16);
+  if bitand(load32(add(event, 28)), 8) { current = 0; }
+  let next = load64(event);
+  let name = add(load64(add(unit, 16)), load32(add(event, 12)));
+  if eq(load32(add(event, 16)), 0) {
+    let origin = compiler.resolve_value(state, event, 20);
+    let offset = load64(add(event, 32));
+    # Only word primitives require alignment, even at equal widths.
+    let bases = 255;
+    if eq(transfer, 0) {
+      if eq(kind, 4) { bases = 17; }
+      if eq(kind, 8) { bases = 1; }
+    }
+    if writing { bases = bitor(bases, 256); }
+    if compiler.address_origin(state, origin) {
+      drop check_span(state, current, name, origin, offset, kind, allowed_bases(bases, offset));
+    }
+  } else {
+    if transfer {
+      let base = compiler.resolve_value(state, event, 24);
+      let count = compiler.resolve_value(state, next, 24);
+      if writing {
+        if compiler.address_origin(state, base) {
+          drop check_span(state, current, name, base, load64(add(event, 32)), 0, 511);
+        }
+      }
+      drop check_transfer(state, current, name, base, load64(add(event, 32)),
+                          count, load64(add(next, 32)), 0);
+      next = load64(next);
+    } else { next = check_call(state, functions, current, event, unit, args); }
+  }
+  return next;
+}
+
+fn check_arguments(state, queue) {
+  let event = load64(add(state, compiler.at_facts));
+  if event {
+    # The parser's local table is idle until the emission pass.
+    let args = add(state, compiler.at_local_names);
+    let offset = 0;
+    while lt(offset, 2048) { store64(0, add(args, offset)); offset = add(offset, 8); }
+    let count = load64(add(state, compiler.at_functions));
+    let functions = compiler.table_space(state, mul(count, 24));
+    let index = 0;
+    while lt(index, count) {
+      let entry = add(functions, mul(index, 24));
+      store64(0, entry);
+      store64(0, add(entry, 8));
+      store64(0, add(entry, 16));
+      index = add(index, 1);
+    }
+    # Reverse the analysis log into source order within each function.
+    while event {
+      let next = load64(event);
+      let list = add(functions, mul(load32(add(event, 8)), 24));
+      store64(load64(list), event);
+      store64(event, list);
+      event = next;
+    }
+    # Slot allocation left the acyclic graph in caller-first order.
+    # Walk backwards so even forward and cross-module callees are ready.
+    while index {
+      index = sub(index, 1);
+      let id = load32(add(queue, mul(index, 4)));
+      let current = add(functions, mul(id, 24));
+      event = load64(current);
+      if event {
+        # Reuse the list head for this function's resolved return.
+        store64(0, current);
+        let limit = load64(add(state, compiler.at_table_end));
+        store64(limit, add(state, compiler.at_results));
+        let module = load32(add(compiler.function_at(state, id), 12));
+        store64(module, add(state, compiler.at_unit));
+        let unit = request.entry(load64(add(state, compiler.at_project)), module);
+        while event {
+          let tag = load32(add(event, 28));
+          if eq(tag, 2) {
+            let origin = compiler.resolve_value(state, event, 20);
+            if origin {
+              # Expire the callee's blocks before substituting a caller's
+              # arguments. A forwarded parameter still belongs to its owner.
+              if compiler.own_block(state, origin) {
+                store32(compiler.expired, add(event, 20));
+                store64(0, add(event, 32));
+              }
+              store64(event, current);
+            }
+            event = load64(event);
+          } else {
+            if eq(tag, 3) { event = compiler.finish_binary(state, event); }
+            else { event = check_use(state, functions, current, event, unit, args); }
+          }
+        }
+        store64(limit, add(state, compiler.at_table_end));
+      }
+    }
+    store64(0, add(state, compiler.at_facts));
+    store64(functions, add(state, compiler.at_table_next));
+  }
+  return 0;
+}
+
 fn mark_reachable_functions(state, queue) {
   let head = 0;
   let tail = 1;
-  let main_id = load64(add(state, 2088));
+  let main_id = load64(add(state, compiler.at_main_id));
   store32(1, add(compiler.function_at(state, main_id), 68));
   store32(main_id, queue);
   while lt(head, tail) {
@@ -425,8 +718,8 @@ fn mark_reachable_functions(state, queue) {
 }
 
 fn layout_reachable_functions(state) {
-  let count = compiler.state_get(state, 64);
-  let analysis_end = compiler.state_get(state, 136);
+  let count = load64(add(state, compiler.at_functions));
+  let analysis_end = load64(add(state, compiler.at_code_index));
   let end = load64(add(compiler.function_at(state, 0), 24));
   let id = 0;
   while lt(id, count) {
@@ -440,12 +733,12 @@ fn layout_reachable_functions(state) {
     if load32(add(record, 68)) { end = add(end, sub(old_end, old_start)); }
     id = add(id, 1);
   }
-  drop compiler.state_set(state, 232, end);
+  store64(end, add(state, compiler.at_layout_end));
   return 0;
 }
 
 fn allocate_local_slots(state, queue) {
-  let count = compiler.state_get(state, 64);
+  let count = load64(add(state, compiler.at_functions));
   let head = 0;
   let tail = 0;
   let id = 0;

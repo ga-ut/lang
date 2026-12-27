@@ -1,0 +1,21 @@
+fn main() {
+  memory pair 2;
+  let port = 0x09000000;
+  drop echo(port, pair);
+  drop echo(port, pair);
+  return 0;
+}
+
+fn echo(port, pair) {
+  store32(load8(receive(pair, port)), port);
+  store32(bitxor(load8(receive(add(pair, 1), port)), 32), port);
+  return 0;
+}
+
+fn receive(cell, port) {
+  while bitand(load32(status(port)), 16) {}
+  store8(load32(port), cell);
+  return cell;
+}
+
+fn status(port) { return add(port, 24); }

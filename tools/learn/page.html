@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gaut {{version}} 한국어 가이드 · Playground</title>
+<meta name="description" content="64비트 word부터 고정 메모리까지, 실행 가능한 예제 네 개로 배우는 Gaut 시스템 프로그래밍 언어.">
+<style>
+{{style}}
+{{play_style}}
+</style>
+</head>
+<body id="top">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="logo" viewBox="0 0 36 36">
+      <path d="M18 1 35 10 18 19 1 10Z M1 14 18 23 35 14 35 20 18 29 1 20Z M1 24 18 33 35 24 35 27 18 36 1 27Z"/>
+    </symbol>
+    <symbol id="book" viewBox="0 0 24 24">
+      <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+    </symbol>
+    <symbol id="file" viewBox="0 0 24 24">
+      <path d="M5 2h9l5 5v15H5z M14 2v6h5 M9 12h6m-6 4h6"/>
+    </symbol>
+    <symbol id="repo" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.8-.26.8-.56l-.02-2.17c-3.23.7-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.17.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.38.97.1-.75.41-1.26.74-1.55-2.58-.3-5.29-1.29-5.29-5.74 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.11-3.08 0 0 .98-.31 3.2 1.2a11 11 0 0 1 5.8 0c2.22-1.51 3.2-1.2 3.2-1.2.63 1.6.23 2.78.11 3.08.75.82 1.2 1.85 1.2 3.12 0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.16l-.01 3.16c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/>
+    </symbol>
+  </defs>
+</svg>
+<a class="skip" href="#learn">예제로 건너뛰기</a>
+<header>
+  <nav class="wrap" aria-label="주요 메뉴">
+    <a href="#top" class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Gaut</a>
+    <div class="links">
+      <a href="#learn">예제</a><a href="#playground" class="play-only play-link">Playground</a><a href="#spec">언어 명세</a><a href="#reference">연산 목록</a>
+    </div>
+    <a class="github" href="https://github.com/ga-ut/lang" aria-label="Gaut GitHub 저장소"><svg aria-hidden="true"><use href="#repo"/></svg><span>GitHub</span></a>
+  </nav>
+</header>
+<main>
+  <div hidden>
+    <code id="sample-word">fn main() &#123;
+  memory block 8;
+  let value = add(40, 2);
+  store64(value, block);
+
+  return load64(block);
+}
+</code>
+    <code id="sample-echo">fn main() &#123;
+  memory buf 256;
+  let n = host.read(0, buf, 256);
+  drop host.write(1, buf, n);
+  return n;
+}
+</code>
+    <code id="sample-const">const out = 1;
+const hello = "안녕, Gaut!\n";
+
+fn main() &#123;
+  return host.write(
+    out, hello, hello.size);
+}
+</code>
+    <code id="sample-blank">fn main() &#123;
+  return 0;
+}
+</code>
+  </div>
+  <section class="wrap playground" id="playground" aria-labelledby="play-head" hidden>
+    <div class="play-heading">
+      <div>
+        <h1 id="play-head">Playground</h1>
+        <p>코드는 이 브라우저에서만 실행됩니다.</p>
+      </div>
+      <div class="play-actions">
+        <div class="select-wrap">
+          <select id="sample" aria-label="예제 선택">
+            <option value="word">메모리 연산</option>
+            <option value="first">첫 프로그램</option>
+            <option value="branch">조건문</option>
+            <option value="loop">반복문</option>
+            <option value="memory">메모리</option>
+            <option value="const">숫자와 문자열 상수</option>
+            <option value="echo" data-input="Hello, Gaut!">표준 입출력</option>
+            <option value="blank" data-manual>새 프로그램</option>
+          </select>
+        </div>
+        <button id="run" type="button" aria-keyshortcuts="Control+Enter Meta+Enter">
+          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 2Q3 1 4 1.5l10 6q1 .5 0 1l-10 6Q3 15 3 14Z"/></svg>
+          <span>실행</span><kbd>⌘ ↵</kbd>
+        </button>
+      </div>
+    </div>
+    <div class="workbench">
+      <div class="source-pane">
+        <div class="source-head">
+          <svg aria-hidden="true"><use href="#file"/></svg>
+          <span>main.gaut</span>
+          <div class="source-actions">
+            <button type="button" id="copy" title="코드 복사" aria-label="코드 복사">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H5Q3 3 3 5V15H5"/></svg>
+            </button>
+            <button type="button" id="save" title="Gaut 파일 저장" aria-label="Gaut 파일 저장">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
+            </button>
+            <button type="button" id="reset" title="예제 원래대로" aria-label="예제 원래대로">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1.5 7"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="code-area">
+          <div id="lines" aria-hidden="true"></div>
+          <pre id="paint" aria-hidden="true"></pre>
+          <textarea id="source" aria-label="Gaut 코드" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" spellcheck="false"></textarea>
+        </div>
+        <div class="source-foot">
+          <button id="input-toggle" type="button" aria-expanded="false" aria-controls="input-panel">표준 입력</button>
+          <span id="notice" role="status"></span>
+          <span id="cursor"></span>
+        </div>
+        <div id="input-panel" hidden>
+          <textarea id="stdin" aria-label="표준 입력" spellcheck="false" placeholder="host.read(0, …)로 읽을 내용을 입력하세요."></textarea>
+        </div>
+      </div>
+      <div class="results" aria-labelledby="result-head">
+        <div class="result-head">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7M13 19h7"/></svg>
+          <h2 id="result-head">실행 결과</h2>
+          <span id="status" role="status">준비</span>
+        </div>
+        <div class="result-body">
+          <div id="success">
+            <h3>반환값</h3>
+            <output id="decimal" for="source">–</output>
+            <div id="hex"></div>
+            <div id="bits" aria-label="64비트 이진수"></div>
+          </div>
+          <div id="failure" hidden>
+            <h3 id="failure-type"></h3>
+            <p id="message"></p>
+            <button type="button" id="locate"></button>
+          </div>
+          <div class="streams">
+            <h3>표준 출력</h3>
+            <pre id="stdout"></pre>
+            <div id="error-output" hidden><h3>표준 오류</h3><pre id="stderr"></pre></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <details class="limits">
+      <summary>실행 환경과 제한</summary>
+      <p>Gaut {{version}} 문법으로 <code>main.gaut</code> 한 파일을 작성하세요. 입력한 코드는 브라우저에서 WebAssembly로 컴파일합니다. 소스는 UTF-8 기준 16 KiB까지이며 한 번에 최대 3초 동안 실행합니다.</p>
+      <p>첫 함수 앞에서 <code>const</code>로 숫자와 문자열을 선언할 수 있습니다. 상수 예제에서 <code>hello</code>는 읽기 전용 문자열의 시작 주소입니다. <code>hello.size</code>는 끝의 0을 제외한 UTF-8 바이트 수입니다. 문자열 밖에서는 주석을 포함해 ASCII 문자만 사용하세요.</p>
+      <p><code>host.read</code>는 표준 입력(0), <code>host.write</code>는 표준 출력(1)과 오류(2)를 사용합니다. 입력과 합산 출력은 각각 UTF-8 64 KiB까지입니다. <code>host.exit</code>도 사용할 수 있습니다. 운영체제 호출과 외부 모듈은 지원하지 않습니다.</p>
+      <p>메모리 주소는 이 실행에서만 유효합니다. 초기화하지 않은 바이트를 읽거나 유효하지 않은 주소를 사용하면 실행을 중단합니다. 예제별 수정 내용은 탭에서 페이지를 다시 불러올 때까지 유지됩니다.</p>
+    </details>
+  </section>
+  <section class="hero" aria-labelledby="name">
+    <div class="wrap hero-inner">
+      <div class="intro">
+        <div class="version">{{version}}</div>
+        <h1 id="name">Gaut</h1>
+        <p>64비트 값 하나로 메모리를 직접 다루는<br>시스템 프로그래밍 언어</p>
+        <div class="actions">
+          <a href="#playground" class="primary play-only"><svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 3v18l16-9Z"/></svg>Playground</a>
+          <a href="#learn"><svg aria-hidden="true"><use href="#book"/></svg>예제로 배우기</a>
+        </div>
+      </div>
+      <figure>
+        <svg class="word" role="img" aria-labelledby="word-title word-desc" viewBox="0 0 660 475" xmlns="http://www.w3.org/2000/svg">
+          <title id="word-title">64비트 word에 담긴 42</title>
+          <desc id="word-desc">파란 칸은 1이고 흰 칸은 0입니다. 32, 8, 2 자리가 켜져 있어 합이 42입니다.</desc>
+          <defs>
+            <linearGradient id="plate" x2=".95" y2=".5">
+              <stop stop-color="#abcaff"/><stop offset=".45" stop-color="#558aff"/><stop offset="1" stop-color="#235aff"/>
+            </linearGradient>
+            <linearGradient id="side">
+              <stop stop-color="#2154ee"/><stop offset=".5" stop-color="#1037cd"/><stop offset=".5" stop-color="#0528a6"/><stop offset="1" stop-color="#164eff"/>
+            </linearGradient>
+            <linearGradient id="glass" x2=".9" y2=".5">
+              <stop stop-color="#f5fbff" stop-opacity=".86"/><stop offset="1" stop-color="#a2c5ff" stop-opacity=".75"/>
+            </linearGradient>
+            <linearGradient id="tile" x2=".7" y2=".9">
+              <stop stop-color="#fff"/><stop offset="1" stop-color="#ebf2ff"/>
+            </linearGradient>
+            <linearGradient id="live" x2=".8" y2="1">
+              <stop stop-color="#508dff"/><stop offset="1" stop-color="#1248fe"/>
+            </linearGradient>
+            <filter id="shadow" x="-40%" y="-50%" width="180%" height="220%">
+              <feGaussianBlur stdDeviation="15"/>
+            </filter>
+            <path id="plane" d="m330 48 232 120-232 120L98 168Z"/>
+            <g id="cell" stroke-linejoin="round" stroke-width="1.15">
+              <path fill="#bfd2f6" stroke="#97b4ed" d="m-27.6 0 27.6 14.3V24L-27.6 9.7Z"/>
+              <path fill="#9bb8ef" stroke="#85a7e8" d="M0 14.3 27.6 0v9.7L0 24Z"/>
+              <path fill="url(#tile)" stroke="#b3caf3" d="M0-14.3 27.6 0 0 14.3-27.6 0Z"/>
+            </g>
+            <g id="set" stroke-linejoin="round" stroke-width="1.2">
+              <path fill="#154bef" stroke="#1641df" d="m-27.6-18 27.6 14.3V24L-27.6 9.7Z"/>
+              <path fill="#0c2dbb" stroke="#0d38e2" d="M0-3.7 27.6-18V9.7L0 24Z"/>
+              <path fill="url(#live)" stroke="#326dff" d="M0-32.3 27.6-18 0-3.7-27.6-18Z"/>
+            </g>
+            <path id="lane" d="m0 0 232 120" stroke="#477bff" stroke-width="1"/>
+            <g id="grid">
+              <use href="#lane" x="301" y="63"/><use href="#lane" x="272" y="78"/>
+              <use href="#lane" x="243" y="93"/><use href="#lane" x="214" y="108"/>
+              <use href="#lane" x="185" y="123"/><use href="#lane" x="156" y="138"/>
+              <use href="#lane" x="127" y="153"/>
+            </g>
+            <g id="ticks" stroke="white" stroke-width="2">
+              <path d="M0 0v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8m8-4v8"/>
+            </g>
+          </defs>
+          <g stroke="#82a6ef" stroke-dasharray="4 6" fill="none">
+            <path d="M98 130V335m464-205V335M330 19V444M37 136l571 295M623 136 52 431"/>
+          </g>
+          <use href="#plane" y="143" filter="url(#shadow)" fill="#4c79d8" opacity=".24"/>
+          <g transform="translate(0 118)">
+            <path fill="url(#side)" d="m98 168 232 120 232-120v20L330 308 98 188Z"/>
+            <use href="#plane" fill="url(#plate)" stroke="#2056fb" stroke-width="2"/>
+            <use href="#plane" fill="none" stroke="#bbd7ff" stroke-width="1.6" transform="translate(33 16.8) scale(.9)"/>
+            <use href="#ticks" x="126" y="188"/><use href="#ticks" x="197" y="225"/>
+
+            <path d="m364 279 65-34m15-7 20-10" stroke="#bbe2ff" stroke-width="2.6"/>
+          </g>
+          <g class="middle">
+            <g transform="translate(0 65)">
+              <path fill="#6194ff" opacity=".6" d="m98 168 232 120 232-120v7L330 295 98 175Z"/>
+              <use href="#plane" fill="url(#glass)" stroke="#6093ff" stroke-width="1.7"/>
+              <use href="#grid" opacity=".72"/><use href="#grid" transform="translate(660 0) scale(-1 1)" opacity=".72"/>
+            </g>
+          </g>
+          <g class="cells">
+            <use href="#plane" y="10" fill="#98b5ee"/>
+            {{word}}
+          </g>
+          <g class="annotation" font-family="ui-monospace,monospace" font-size="16" font-weight="500">
+            <path d="M302 244 536 123h74" fill="none" stroke="#174fff" stroke-width="1.2"/>
+            <circle cx="302" cy="244" r="4" stroke="white" stroke-width="1.5" fill="#1c56ff"/>
+            <text x="611" y="112" text-anchor="end" fill="#1045e5">42 = 0x2a</text>
+            <path d="M93 349v16l232 120" transform="translate(0 -29)" fill="none" stroke="#7392c7" stroke-dasharray="3 5"/>
+            <text x="79" y="361" fill="#455d88" transform="rotate(27.35 79 361)">64 bits</text>
+          </g>
+        </svg>
+      </figure>
+    </div>
+  </section>
+  <section class="wrap learn" id="learn" aria-labelledby="learn-head">
+    <h2 id="learn-head">예제로 배우기</h2>
+    <fieldset>
+      <legend class="sr">예제 선택</legend>
+      <input type="radio" id="first" name="example" checked><label for="first">첫 프로그램</label>
+      <input type="radio" id="branch" name="example"><label for="branch">조건문</label>
+      <input type="radio" id="loop" name="example"><label for="loop">반복문</label>
+      <input type="radio" id="memory" name="example"><label for="memory">메모리</label>
+      <article class="first">
+        <div class="lesson">
+          <h3>두 수를 더해 42 반환하기</h3>
+          <p>프로그램은 <code>main()</code>에서 시작합니다. <code>add(40, 2)</code>가 두 수를 더하고, <code>return</code>이 결과를 돌려줍니다.</p>
+          <p>위 그림에서 파란 칸 세 개는 각각 32, 8, 2를 나타냅니다. 합은 42이고, 16진수로 쓰면 <code>0x2a</code>입니다.</p>
+          <p>두 번째 인수를 <code>3</code>으로 바꾸면 어떤 값이 나올까요?</p>
+          <details class="hint"><summary>정답 확인</summary>40과 3을 더한 값은 <strong>43</strong>입니다. 터미널에서는 종료 코드로 확인할 수 있습니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">return42.gaut<a class="play-only" href="#playground" data-sample="first">직접 실행하기</a></div>
+          <pre><code id="sample-first">{{return42}}</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+      <article class="branch">
+        <div class="lesson">
+          <h3>조건에 따라 값 정하기</h3>
+          <p><code>eq(1, 1)</code>은 두 값이 같으므로 <code>1</code>을 돌려줍니다. <code>if</code>는 조건이 0이 아닐 때 첫 블록을 실행합니다.</p>
+          <p>조건을 <code>eq(1, 2)</code>로 바꾸면 어디로 갈까요?</p>
+          <details class="hint"><summary>정답 확인</summary>비교 결과가 0이므로 <code>else</code>가 실행됩니다. 최종 반환값은 <strong>1</strong>입니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">branch.gaut<a class="play-only" href="#playground" data-sample="branch">직접 실행하기</a></div>
+          <pre><code id="sample-branch">{{branch}}</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+      <article class="loop">
+        <div class="lesson">
+          <h3>1부터 10까지 더하기</h3>
+          <p><code>sum(10)</code>은 <code>i</code>가 11보다 작은 동안 <code>total</code>에 현재 수를 더합니다. 매번 <code>i</code>도 1씩 늘어납니다.</p>
+          <p>조건을 <code>lt(i, limit)</code>으로 바꾸면 마지막에 더하는 수는 무엇일까요?</p>
+          <details class="hint"><summary>정답 확인</summary>10보다 작은 마지막 수는 9입니다. 1부터 9까지의 합은 <strong>45</strong>입니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">loop.gaut<a class="play-only" href="#playground" data-sample="loop">직접 실행하기</a></div>
+          <pre><code id="sample-loop">{{loop}}</code></pre>
+          <div class="result">반환값 <output>55</output></div>
+        </div>
+      </article>
+      <article class="memory">
+        <div class="lesson">
+          <h3>메모리에 한 바이트 쓰기</h3>
+          <p><code>memory bytes 16;</code>은 16바이트 공간을 확보합니다. <code>bytes</code>는 그 시작 주소입니다. <code>store8</code>으로 쓴 42를 같은 주소에서 <code>load8</code>로 읽습니다.</p>
+          <p>쓰기 전에 이 공간을 읽어도 될까요?</p>
+          <details class="hint"><summary>정답 확인</summary>처음에는 값이 정해져 있지 않아 읽으면 안 됩니다. 함수가 끝나면 이 공간의 주소도 더 이상 유효하지 않습니다.</details>
+        </div>
+        <div class="editor">
+          <div class="file">memory.gaut<a class="play-only" href="#playground" data-sample="memory">직접 실행하기</a></div>
+          <pre><code id="sample-memory">{{memory}}</code></pre>
+          <div class="result">반환값 <output>42</output></div>
+        </div>
+      </article>
+    </fieldset>
+    <details class="run">
+      <summary>내 컴퓨터에서 실행하기</summary>
+      <p><a href="https://github.com/ga-ut/lang/releases/tag/v0.6.0">Gaut {{version}} 배포 파일</a>을 내려받고 압축을 푼 폴더로 이동하세요. 다른 예제는 마지막 파일 이름만 바꾸면 됩니다.</p>
+      <h4>macOS · Apple Silicon</h4>
+      <pre><code>./dist/gaut run gaut/examples/return42.gaut
+echo $?</code></pre>
+      <h4>Linux · AArch64</h4>
+      <pre><code>./dist/gaut-linux run gaut/examples/return42.gaut
+echo $?</code></pre>
+      <p>이 예제는 화면에 글자를 출력하지 않습니다. 두 번째 명령이 직전 프로그램의 종료 코드 <code>42</code>를 보여 줍니다.</p>
+    </details>
+  </section>
+  <section id="spec" class="docs">
+    <div class="wrap docs-layout">
+      <div class="lead">
+        <h2>언어 명세</h2>
+        <p>이 가이드를 만들 때 사용한 <code>GAUT-SPEC.md</code>의 영어 원문입니다. 공개 저장소와 일부 내용이 다를 수 있습니다.</p>
+        <div class="version">{{version}}</div>
+      </div>
+      <div class="chapters" lang="en">{{spec}}</div>
+    </div>
+  </section>
+  <section class="wrap reference" id="reference">
+    <h2>연산 목록</h2>
+    <p>입력과 출력 개수는 각각 <code>inputs</code>와 <code>outputs</code>에서 확인하세요.</p>
+    <h3>기본 연산 <small>PRIMITIVES.gaut</small></h3>
+    <div class="table" role="region" aria-label="기본 연산" tabindex="0">{{primitives}}</div>
+    <h3>플랫폼 동작 <small>EFFECTS.gaut</small></h3>
+    <div class="table" role="region" aria-label="플랫폼 동작" tabindex="0">{{effects}}</div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#logo"/></svg>Gaut</a>
+    <span>이 페이지는 Gaut로 생성했습니다.</span>
+    <a href="#top">맨 위로</a>
+  </div>
+</footer>
+<script id="gaut-editor" type="application/octet-stream">{{editor}}</script>
+<script id="gaut-compiler" type="application/octet-stream">{{compiler}}</script>
+<script id="gaut-worker" type="text/plain">{{worker}}</script>
+<script>{{play}}</script>
+</body>
+</html>

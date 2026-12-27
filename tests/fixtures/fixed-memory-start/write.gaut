@@ -1,0 +1,5 @@
+fn main() {
+  memory buffer 8;
+  store8(0, buffer);
+  return host.write(1, add(buffer, 9), load8(buffer));
+}

@@ -1,0 +1,185 @@
+fn emit(fd, value) {
+  if sys.write(fd, value, sys.length(value)) { host.exit(1); }
+  return 0;
+}
+
+fn put(value) { return emit(1, value); }
+
+fn fatal(message) {
+  drop emit(2, text.prefix);
+  drop emit(2, message);
+  drop emit(2, text.nl);
+  host.exit(1);
+  return 0;
+}
+
+# Keep each result on one line even for file names containing control bytes.
+fn escaped(fd, path) {
+  memory escape 8;
+  let first = path;
+  while load8(path) {
+    let ch = load8(path);
+    if bitor(bitor(lt(ch, 32), eq(ch, 127)), bitor(eq(ch, 34), eq(ch, 92))) {
+      if sys.write(fd, first, sub(path, first)) { host.exit(1); }
+      store8(92, escape);
+      store8(ch, add(escape, 1));
+      let n = 2;
+      if bitor(lt(ch, 32), eq(ch, 127)) {
+        store8(117, add(escape, 1));
+        store8(48, add(escape, 2));
+        store8(48, add(escape, 3));
+        store8(load8(add(text.digits, shr(ch, 4))), add(escape, 4));
+        store8(load8(add(text.digits, bitand(ch, 15))), add(escape, 5));
+        n = 6;
+      }
+      if sys.write(fd, escape, n) { host.exit(1); }
+      first = add(path, 1);
+    }
+    path = add(path, 1);
+  }
+  if sys.write(fd, first, sub(path, first)) { host.exit(1); }
+  return 0;
+}
+
+fn warning(path) {
+  drop emit(2, text.warning);
+  drop escaped(2, path);
+  return emit(2, text.nl);
+}
+
+fn number(value) {
+  memory digits 24;
+  return put(span.decimal(add(digits, 23), value));
+}
+
+fn column(value) {
+  memory digits 24;
+  let unit = text.b;
+  let power = 0;
+  let digit = 0;
+  while lt(1023, value) {
+    digit = shr(mul(bitand(value, 1023), 10), 10);
+    value = shr(value, 10);
+    power = add(power, 1);
+  }
+  if eq(power, 1) { unit = text.kib; }
+  if eq(power, 2) { unit = text.mib; }
+  if eq(power, 3) { unit = text.gib; }
+  if eq(power, 4) { unit = text.tib; }
+  if eq(power, 5) { unit = text.pib; }
+  if eq(power, 6) { unit = text.eib; }
+  let integer = span.decimal(add(digits, 23), value);
+  let width = add(sys.length(integer), sys.length(unit));
+  if power { width = add(width, 2); }
+  if lt(width, 12) {
+    if sys.write(1, text.padding, sub(12, width)) { host.exit(1); }
+  }
+  drop put(integer);
+  if power { drop put(text.dot); drop number(digit); }
+  return put(unit);
+}
+
+fn key(label) {
+  drop put(text.quote);
+  drop put(label);
+  drop put(text.quote);
+  return put(text.colon);
+}
+
+fn field(label, value) {
+  drop put(text.comma);
+  drop key(label);
+  return number(value);
+}
+
+fn item(entry, json) {
+  let directory = eq(load64(add(entry, 16)), 2);
+  if json {
+    drop put(text.open);
+    drop key(text.kind);
+    drop put(text.quote);
+    if directory { drop put(text.dir); } else { drop put(text.file); }
+    drop put(text.quote);
+    drop field(text.allocated, load64(entry));
+    drop field(text.logical, load64(add(entry, 8)));
+    drop put(text.comma);
+    drop key(text.path);
+    drop put(text.quote);
+    drop escaped(1, add(entry, 24));
+    drop put(text.quote);
+    drop put(text.row_end);
+  } else {
+    drop column(load64(entry));
+    drop put(text.gap);
+    drop column(load64(add(entry, 8)));
+    if directory { drop put(text.dir_label); } else { drop put(text.file_label); }
+    drop escaped(1, add(entry, 24));
+    drop put(text.nl);
+  }
+  return 0;
+}
+
+fn show(state, json) {
+  let list = load64(add(state, 120));
+  let count = 0;
+  if list { count = load64(add(list, 8)); }
+  if json {
+    drop put(text.open);
+    drop key(text.files);
+    drop number(load64(state));
+    drop field(text.dirs, load64(add(state, 8)));
+    drop field(text.logical, load64(add(state, 16)));
+    drop field(text.allocated, load64(add(state, 24)));
+    drop field(text.links, load64(add(state, 32)));
+    drop field(text.duplicates, load64(add(state, 40)));
+    drop field(text.special, load64(add(state, 48)));
+    drop field(text.devices, load64(add(state, 56)));
+    drop field(text.errors, load64(add(state, 64)));
+    if list { drop field(text.matches, load64(add(state, 72))); }
+    drop put(text.rows);
+  } else { if count { drop put(text.heading); } }
+  let i = 0;
+  while lt(i, count) {
+    if bitand(json, lt(0, i)) { drop put(text.comma); }
+    drop item(load64(rank.row(list, i)), json);
+    i = add(i, 1);
+  }
+  if json { drop put(text.rows_end); drop put(text.close); }
+  else {
+    if list {
+      drop put(text.shown); drop number(count);
+      drop put(text.of); drop number(load64(add(state, 72))); drop put(text.nl);
+    }
+    drop put(text.total); drop number(load64(add(state, 24))); drop put(text.b);
+    drop put(text.logical_total); drop number(load64(add(state, 16))); drop put(text.b);
+    drop put(text.nl);
+    drop number(load64(state)); drop put(text.file_total);
+    drop number(load64(add(state, 8))); drop put(text.dir_total);
+    if bitor(load64(add(state, 32)), load64(add(state, 40))) {
+      drop put(text.skip); drop number(load64(add(state, 32)));
+      drop put(text.dedup); drop number(load64(add(state, 40))); drop put(text.nl);
+    }
+    if bitor(load64(add(state, 48)), load64(add(state, 56))) {
+      drop put(text.other); drop number(load64(add(state, 48)));
+      drop put(text.mounts); drop number(load64(add(state, 56))); drop put(text.nl);
+    }
+    if load64(add(state, 64)) {
+      drop put(text.partial); drop number(load64(add(state, 64))); drop put(text.nl);
+    }
+  }
+  return 0;
+}
+
+fn stats(plan) {
+  drop emit(2, text.active_label);
+  drop sys.decimal(load64(plan));
+  drop emit(2, text.performance_label);
+  drop sys.decimal(load64(add(plan, 8)));
+  drop emit(2, text.limit_label);
+  drop sys.decimal(load64(add(plan, 16)));
+  drop emit(2, text.workers_label);
+  drop sys.decimal(load64(add(plan, 32)));
+  drop emit(2, text.replay_label);
+  drop sys.decimal(load64(add(plan, 40)));
+  return emit(2, text.nl);
+}

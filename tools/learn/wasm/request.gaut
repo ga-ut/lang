@@ -1,0 +1,63 @@
+# A browser build operates on immutable source units. Match the request
+# layout used by the shared parser, symbol resolver and diagnostics.
+fn entry(project, index) { return add(add(project, 32), mul(index, 48)); }
+
+fn append(project, name, length, source, size, path, path_size) {
+  let count = load64(add(project, 24));
+  let unit = entry(project, count);
+  store64(name, unit);
+  store64(length, add(unit, 8));
+  store64(source, add(unit, 16));
+  store64(size, add(unit, 24));
+  store64(path, add(unit, 32));
+  store64(path_size, add(unit, 40));
+  store64(add(count, 1), add(project, 24));
+  return 0;
+}
+
+fn checksum(bytes, size) {
+  let end = add(bytes, size);
+  let value = 0xcbf29ce484222325;
+  while lt(bytes, end) {
+    value = mul(bitxor(value, load8(bytes)), 0x100000001b3);
+    bytes = add(bytes, 1);
+  }
+  return value;
+}
+
+fn parse(state, project, pass) {
+  store64(pass, add(state, compiler.at_pass));
+  store64(0, add(state, compiler.at_fixed_bytes));
+  store64(0, add(state, compiler.at_has_main));
+  store64(0, add(state, compiler.at_code_index));
+  let index = 0;
+  while lt(index, load64(add(project, 24))) {
+    store64(index, add(state, compiler.at_unit));
+    drop parser.parse_unit(state, entry(project, index), index);
+    index = add(index, 1);
+  }
+  if eq(load64(add(state, compiler.at_has_main)), 0) { drop compiler.fail(state); }
+  return 0;
+}
+
+# The native generator builds a compiler from source. Its browser instance
+# builds only guests. Neither choice comes from the submitted program.
+fn build(state, project, tables, output, pages) {
+  store64(pages, project);
+  store64(lt(0, pages), add(state, emitter.at_trusted));
+  store64(project, add(state, compiler.at_project));
+  store64(output, add(state, compiler.at_output));
+  store64(add(output, 786432), add(state, compiler.at_output_end));
+  drop compiler.open_tables(state, tables, 4194304);
+  drop lexer.init_canonical(state);
+  drop constants.collect(state, project);
+  drop parse(state, project, 1);
+  drop symbols.resolve_calls(state);
+  let queue = compiler.table_space(state, mul(load64(add(state, compiler.at_functions)), 4));
+  drop symbols.allocate_local_slots(state, queue);
+  drop symbols.check_arguments(state, queue);
+  let code = binary.begin(state);
+  drop parse(state, project, 3);
+  drop binary.finish(state, code);
+  return sub(load64(add(state, compiler.at_output)), output);
+}

@@ -1,0 +1,2 @@
+# Linux never opens the macOS imports file.
+fn main() { return 0; }

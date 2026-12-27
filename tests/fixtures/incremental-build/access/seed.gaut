@@ -1,0 +1,1 @@
+fn value(address) { return load64(add(address, 0)); }

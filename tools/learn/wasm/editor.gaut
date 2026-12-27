@@ -1,0 +1,178 @@
+# Editor memory is private to the page. One byte per textarea code unit
+# preserves selection offsets. The browser maps non-ASCII units to 127.
+# 0..16383 source, then lookahead, control words and display buffers.
+# 32768..163839 holds at most one eight-byte color range per source unit.
+# The remaining 96 KiB holds the gutter (at most 16385 numbered rows).
+fn main() { return 16384; }
+
+fn letter(c) { return bitor(eq(c, 95), lt(sub(bitor(c, 32), 97), 26)); }
+fn digit(c) { return lt(sub(c, 48), 10); }
+fn hexadecimal(c) { return bitor(digit(c), lt(sub(c, 97), 6)); }
+
+# A partial or invalid edit still has to paint. This tolerant scan never
+# decides whether a program is accepted. Only the compiler does that.
+fn keyword(start, end) {
+  let name = 0;
+  if lt(sub(end, start), 7) {
+    while lt(start, end) {
+      name = add(shl(name, 8), load8(start));
+      start = add(start, 1);
+    }
+  }
+  let hit = bitor(eq(name, 0x666e), eq(name, 0x6c6574));             # fn let
+  hit = bitor(hit, bitor(eq(name, 0x6966), eq(name, 0x656c7365)));  # if else
+  hit = bitor(hit, bitor(eq(name, 0x64726f70), eq(name, 0x7768696c65))); # drop while
+  hit = bitor(hit, eq(name, 0x636f6e7374)); # const
+  return bitor(hit, bitor(eq(name, 0x6d656d6f7279), eq(name, 0x72657475726e))); # memory return
+}
+
+# Increment a five-digit decimal counter, then copy its significant digits.
+fn next_line(out) {
+  let p = 16504;
+  while eq(load8(p), 57) { store8(48, p); p = sub(p, 1); }
+  if eq(load8(p), 0) { store8(48, p); }
+  store8(add(load8(p), 1), p);
+  p = 16500;
+  while eq(load8(p), 0) { p = add(p, 1); }
+  while lt(p, 16505) {
+    store8(load8(p), out);
+    out = add(out, 1);
+    p = add(p, 1);
+  }
+  return out;
+}
+
+fn highlight(size) {
+  let out = 32768;
+  let gutter = 163840;
+  store32(size, 16512);
+  if lt(size, 16385) {
+    store8(0, size);
+    store8(0, add(size, 1));
+    store32(0, 16500);
+    store8(0, 16504);
+    gutter = next_line(gutter);
+    let pos = 0;
+    while lt(pos, size) {
+      let start = pos;
+      let c = load8(pos);
+      pos = add(pos, 1);
+      let kind = 0;
+      if eq(c, 10) {
+        store8(10, gutter);
+        gutter = next_line(add(gutter, 1));
+      }
+      if eq(c, 35) {
+        while bitand(lt(pos, size), eq(eq(load8(pos), 10), 0)) { pos = add(pos, 1); }
+        kind = 1;
+      }
+      if eq(c, 34) {
+        let scanning = 1;
+        while bitand(scanning, lt(pos, size)) {
+          let ch = load8(pos);
+          if eq(ch, 10) { scanning = 0; }
+          else {
+            pos = add(pos, 1);
+            if eq(ch, 34) { scanning = 0; }
+            if bitand(eq(ch, 92), lt(pos, size)) {
+              if eq(eq(load8(pos), 10), 0) { pos = add(pos, 1); }
+            }
+          }
+        }
+        kind = 5;
+      }
+      if digit(c) {
+        if bitand(bitand(eq(c, 48), eq(load8(pos), 120)), hexadecimal(load8(add(pos, 1)))) {
+          pos = add(pos, 1);
+          while hexadecimal(load8(pos)) { pos = add(pos, 1); }
+        } else {
+          while digit(load8(pos)) { pos = add(pos, 1); }
+        }
+        kind = 2;
+      }
+      if letter(c) {
+        let next = load8(pos);
+        while bitor(letter(next), bitor(digit(next), eq(next, 46))) {
+          pos = add(pos, 1);
+          next = load8(pos);
+        }
+        if keyword(start, pos) { kind = 3; }
+        else { if eq(next, 40) { kind = 4; } }
+      }
+      if kind {
+        store32(start, out);
+        store8(kind, add(out, 2));
+        store32(pos, add(out, 4));
+        out = add(out, 8);
+      }
+    }
+  }
+  store32(gutter, 16388);
+  return shr(sub(out, 32768), 3);
+}
+
+# Oversized pastes still allow cursor movement in successive chunks.
+fn caret(size, reset) {
+  let row = load32(16392);
+  let column = load32(16396);
+  if reset { row = 1; column = 1; }
+  let i = 0;
+  while lt(i, size) {
+    if eq(load8(i), 10) { row = add(row, 1); column = 1; }
+    else { column = add(column, 1); }
+    i = add(i, 1);
+  }
+  store32(row, 16392);
+  store32(column, 16396);
+  return 0;
+}
+
+fn locate(row, column) {
+  let size = load32(16512);
+  let pos = 0;
+  let start = 0;
+  while bitand(lt(pos, size), lt(1, row)) {
+    if eq(load8(pos), 10) { row = sub(row, 1); start = add(pos, 1); }
+    pos = add(pos, 1);
+  }
+  pos = start;
+  while bitand(lt(pos, size), bitand(lt(1, column), eq(eq(load8(pos), 10), 0))) {
+    column = sub(column, 1);
+    pos = add(pos, 1);
+  }
+  return pos;
+}
+
+fn format(value) {
+  store8(48, 16464);
+  store8(120, 16465);
+  let i = 0;
+  while lt(i, 64) {
+    store8(add(48, bitand(shr(value, i), 1)), sub(16463, i));
+    i = add(i, 1);
+  }
+  i = 0;
+  while lt(i, 16) {
+    let nibble = bitand(value, 15);
+    store8(add(add(48, nibble), mul(39, lt(9, nibble))), sub(16481, i));
+    value = shr(value, 4);
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+# Text stays in browser strings so a large unfinished edit never gets
+# truncated. This module tracks which sample slots own a draft.
+fn draft(sample) { return load8(add(16600, sample)); }
+fn discard(sample) { store8(0, add(16600, sample)); return 0; }
+
+# Loading a clean example can autorun. Editing always cancels a run.
+# Commands 0 load, 1 edit, 2 run. Results 0 ready, 1 edited, 2 run, 3 too long, 4 stop.
+fn command(sample, action, autorun, running) {
+  if eq(action, 1) { store8(1, add(16600, sample)); }
+  let state = draft(sample);
+  if bitor(eq(action, 2), bitand(eq(state, 0), autorun)) { state = 2; }
+  if lt(16384, load32(16512)) { state = 3; }
+  if bitand(running, eq(action, 2)) { state = 4; }
+  return state;
+}

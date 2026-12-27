@@ -1,0 +1,298 @@
+# Native macOS import manifest. The plan holds the module name, extra
+# library count, distinct symbol count and declaration count, then three
+# bounded arrays. Library 1 is the existing libSystem dependency.
+fn library(plan, index) { return add(add(plan, 32), mul(index, 8)); }
+fn symbol(plan, index) { return add(add(plan, 96), mul(index, 16)); }
+fn binding(plan, index) { return add(add(plan, 2144), mul(index, 40)); }
+
+fn identifier(name) {
+  let size = sys.length(name);
+  return bitand(symbols.module_name_valid(name, size), eq(symbols.span_has_dot(name, size), 0));
+}
+
+fn same(left, right) {
+  return symbols.span_equal(left, sys.length(left), right, sys.length(right));
+}
+
+# Each Gaut argument consumes one word. Integer and floating point registers
+# are assigned independently. Reject stack arguments and unsupported types.
+fn integer(kind) { return bitor(eq(kind, 119), bitor(eq(kind, 105), eq(kind, 98))); }
+
+fn validate(signature, path, line) {
+  let result = load8(signature);
+  if eq(bitor(integer(result), bitor(eq(result, 118), eq(result, 100))), 0) {
+    drop sys.message_line(path, line);
+  }
+  if eq(eq(load8(add(signature, 1)), 58), 0) { drop sys.message_line(path, line); }
+  let cursor = add(signature, 2);
+  let words = 0;
+  let floating = 0;
+  while load8(cursor) {
+    let kind = load8(cursor);
+    if integer(kind) { words = add(words, 1); }
+    else {
+      if eq(kind, 100) { floating = add(floating, 1); }
+      else {
+        if eq(eq(kind, 114), 0) { drop sys.message_line(path, line); }
+        floating = add(floating, 4);
+      }
+    }
+    if bitor(lt(8, words), lt(8, floating)) { drop sys.message_line(path, line); }
+    cursor = add(cursor, 1);
+  }
+  return add(words, shl(floating, 8));
+}
+
+fn slot(plan, name, ordinal) {
+  let count = load64(add(plan, 16));
+  let index = 0;
+  let found = count;
+  while lt(index, count) {
+    let item = symbol(plan, index);
+    if eq(load64(add(item, 8)), ordinal) {
+      if same(load64(item), name) { found = index; }
+    }
+    index = add(index, 1);
+  }
+  if eq(found, count) {
+    let new_entry = symbol(plan, count);
+    store64(name, new_entry);
+    store64(ordinal, add(new_entry, 8));
+    store64(add(count, 1), add(plan, 16));
+  }
+  return found;
+}
+
+fn declare(plan, name, external, signature, path, line) {
+  let count = load64(add(plan, 24));
+  if bitor(eq(count, 128), eq(bitand(identifier(name), identifier(external)), 0)) {
+    drop sys.message_line(path, line);
+  }
+  let index = 0;
+  while lt(index, count) {
+    if same(name, load64(binding(plan, index))) { drop sys.message_line(path, line); }
+    index = add(index, 1);
+  }
+  let entry = binding(plan, count);
+  store64(name, entry);
+  store64(signature, add(entry, 8));
+  store64(external, add(entry, 16));
+  store64(validate(signature, path, line), add(entry, 24));
+  store64(add(1, load64(add(plan, 8))), add(entry, 32));
+  store64(add(count, 1), add(plan, 24));
+  return 0;
+}
+
+# The native adapter interprets ordinary Gaut string declarations in order.
+# A symbol named f must be followed by its fixed signature named f_abi.
+fn abi_name(name, length) {
+  let found = 0;
+  if lt(3, length) { found = eq(load32(add(name, sub(length, 4))), 0x6962615f); }
+  return found;
+}
+
+fn parse_manifest(plan, table, data, state, path) {
+  memory record 24;
+  let size = inputs.load_list(path, table);
+  let limit = add(data, 16384);
+  store64(0, plan);
+  store64(0, add(plan, 8));
+  store64(0, add(plan, 16));
+  store64(0, add(plan, 24));
+  store64(table, add(state, compiler.at_source));
+  store64(add(table, size), add(state, compiler.at_source_end));
+  drop lexer.next_token(state);
+  let line = 1;
+  let cursor = table;
+  let pending = 0;
+  let external = 0;
+  while load64(add(state, compiler.at_token_kind)) {
+    while lt(cursor, load64(add(state, compiler.at_token_start))) {
+      line = add(line, eq(load8(cursor), 10));
+      cursor = add(cursor, 1);
+    }
+    if eq(constants.is_declaration(state), 0) { drop sys.message_line(path, line); }
+    let value = data;
+    let bytes = constants.read_declaration(state, record, value, limit);
+    if eq(bytes, 0) { drop sys.message_line(path, line); }
+    if eq(eq(bytes, add(sys.length(value), 1)), 0) { drop sys.message_line(path, line); }
+    # Retain the name and decoded bytes until the image has been packed.
+    let name = add(value, bytes);
+    let length = load64(add(record, 8));
+    data = add(name, add(length, 1));
+    if lt(limit, data) { drop sys.message_line(path, line); }
+    store8(0, sys.copy(name, load64(record), length));
+    let module = sys.word(name, 6, 0x656c75646f6d);
+    let abi = abi_name(name, length);
+    if eq(load64(plan), 0) {
+      if eq(bitand(module, identifier(value)), 0) { drop sys.message_line(path, line); }
+      store64(value, plan);
+    } else {
+      if pending {
+        let prefix = sys.length(pending);
+        if eq(bitand(abi, eq(length, add(prefix, 4))), 0) { drop sys.message_line(path, line); }
+        if eq(symbols.span_equal(name, prefix, pending, prefix), 0) { drop sys.message_line(path, line); }
+        drop declare(plan, pending, external, value, path, line);
+        pending = 0;
+      } else {
+        if bitor(module, abi) { drop sys.message_line(path, line); }
+        # library_1 through library_8 select successive dependencies.
+        let library_name = 0;
+        if lt(7, length) { library_name = eq(load64(name), 0x5f7972617262696c); }
+        if library_name {
+          let count = load64(add(plan, 8));
+          if bitor(eq(count, 8), eq(eq(length, 9), 0)) { drop sys.message_line(path, line); }
+          if eq(eq(load8(add(name, 8)), add(49, count)), 0) { drop sys.message_line(path, line); }
+          if bitor(eq(eq(load8(value), 47), 0), lt(sys.length(value), 2)) { drop sys.message_line(path, line); }
+          store64(value, library(plan, count));
+          store64(add(count, 1), add(plan, 8));
+        } else {
+          pending = name;
+          external = value;
+        }
+      }
+    }
+  }
+  if bitor(pending, eq(load64(add(plan, 24)), 0)) { drop sys.message_line(path, line); }
+  return 0;
+}
+
+# Apple arm64 fixed arguments. A C int uses its low 32 bits, BOOL one bit.
+fn narrow(state, kind, reg) {
+  if eq(kind, 105) { drop emitter.emit_word(state, bitor(0x2a0003e0, bitor(shl(reg, 16), reg))); }
+  if eq(kind, 98) { drop emitter.emit_word(state, bitor(0x92400000, mul(reg, 33))); }
+  return 0;
+}
+
+# The caller spilled its arguments in source order. Walk them backwards.
+# A rectangle takes four consecutive doubles, passed by value.
+fn arguments(state, entry, id, analysis) {
+  let signature = load64(add(entry, 8));
+  let counts = load64(add(entry, 24));
+  let words = bitand(counts, 255);
+  let floating = shr(counts, 8);
+  let index = sub(sys.length(signature), 2);
+  while index {
+    index = sub(index, 1);
+    let kind = load8(add(add(signature, 2), index));
+    if integer(kind) {
+      words = sub(words, 1);
+      drop emitter.emit_pop(state, words);
+      drop narrow(state, kind, words);
+    } else {
+      drop emitter.emit_pop(state, 9);
+      if eq(kind, 100) {
+        floating = sub(floating, 1);
+        # Move binary64 bits to the argument register.
+        drop emitter.emit_word(state, bitor(0x9e670120, floating));
+      } else {
+        if analysis {
+          # Model the first and last word reads in the fixed-block checker.
+          let origin = add(0x100000, index);
+          drop compiler.note_access(state, add(state, compiler.at_facts), id, 0, 0, origin, 8, 0, 0);
+          drop compiler.note_access(state, add(state, compiler.at_facts), id, 0, 0, origin, 8, 0, 24);
+        }
+        floating = sub(floating, 4);
+        let field = 0;
+        while lt(field, 4) {
+          drop emitter.emit_word(state, bitor(0xfd400120, bitor(shl(field, 10), add(floating, field))));
+          field = add(field, 1);
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+# One ordinary Gaut call target per declared signature, one dyld pointer
+# per (library, symbol). The word stack and local registers are callee-saved
+# under the Apple ABI. A native frame record preserves the return address.
+fn adapter(state, entry, id, analysis, pointer_index) {
+  drop emitter.emit_word(state, 0xa9bf7bfd);
+  drop emitter.emit_word(state, 0x910003fd);
+  drop arguments(state, entry, id, analysis);
+  let displacement = 0;
+  if eq(analysis, 0) {
+    # Code indices count four-byte words from the first instruction.
+    let page = bitand(add(load64(add(state, compiler.at_layout_end)), 4095), 0xfffffffffffff000);
+    let pointer = add(page, mul(2, pointer_index));
+    displacement = sub(pointer, load64(add(state, compiler.at_code_index)));
+    if lt(262143, displacement) { drop compiler.fail(state); }
+  }
+  # PC-relative load from the bound pointer table, followed by BLR.
+  drop emitter.emit_word(state, bitor(0x58000010, shl(displacement, 5)));
+  drop emitter.emit_word(state, 0xd63f0200);
+  let result = load8(load64(add(entry, 8)));
+  drop narrow(state, result, 0);
+  if eq(result, 118) { drop emitter.emit_move(state, 0, 0); }
+  if eq(result, 100) { drop emitter.emit_word(state, 0x9e660000); }
+  drop emitter.keep_effect_result(state);
+  drop emitter.spill_operands(state);
+  drop emitter.emit_word(state, 0xa8c17bfd);
+  drop emitter.emit_word(state, 0xd65f03c0);
+  return 0;
+}
+
+fn bind(plan, state, analysis) {
+  memory qualified 16;
+  let module = load64(plan);
+  let prefix = sys.length(module);
+  let unit = 0;
+  if analysis { unit = symbols.module_add(state, module, sys.length(module)); }
+  else { unit = sub(symbols.module_find(state, module, sys.length(module)), 1); }
+  store64(unit, add(state, compiler.at_unit));
+  store64(0, add(state, compiler.at_operand_count));
+  store64(0, add(state, compiler.at_skip));
+  let i = 0;
+  while lt(i, load64(add(plan, 24))) {
+    let entry = binding(plan, i);
+    let name = load64(entry);
+    let length = sys.length(name);
+    let start = load64(add(state, compiler.at_code_index));
+    if analysis {
+      if bitor(symbols.main_name(name, length), symbols.canonical_find(state, name, length)) { drop compiler.fail(state); }
+      # Check the qualified spelling as well, so a declaration cannot
+      # silently dispatch to an existing host effect.
+      if lt(add(prefix, length), 16) {
+        store8(46, sys.copy(qualified, module, prefix));
+        drop sys.copy(add(qualified, add(prefix, 1)), name, length);
+        if symbols.canonical_find(state, qualified, add(add(prefix, 1), length)) { drop compiler.fail(state); }
+      }
+      let arity = sub(sys.length(load64(add(entry, 8))), 2);
+      let id = symbols.function_add(state, name, length, arity, start, unit);
+      drop adapter(state, entry, id, 1, 0);
+    } else {
+      let record = symbols.function_find(state, name, length);
+      if eq(eq(load64(add(record, 24)), start), 0) { drop compiler.fail(state); }
+      if load32(add(record, 68)) {
+        # Unused declarations must not require an external symbol at launch.
+        let pointer_index = slot(plan, load64(add(entry, 16)), load64(add(entry, 32)));
+        drop adapter(state, entry, load32(add(record, 32)), 0, pointer_index);
+      }
+    }
+    i = add(i, 1);
+  }
+  return 0;
+}
+
+fn build(project, image, state, path) {
+  memory table 16385;
+  memory data 16384;
+  memory plan 7264;
+  drop parse_manifest(plan, table, data, state, path);
+  let units = load64(add(project, 24));
+  if lt(63, units) { drop sys.message(path); }
+  drop request.analyze(project, image, state, 0, 0);
+  # Reserve a source span for access diagnostics. Imported functions never
+  # enter the source parser or the incremental cache.
+  let module = load64(plan);
+  drop request.add_unit(project, module, sys.length(module), table, sys.length(table), path, sys.length(path));
+  store64(units, add(project, 24));
+  drop bind(plan, state, 1);
+  let call = request.generate(project, state, 0);
+  drop bind(plan, state, 0);
+  let bytes = request.finish(image, state, 1, call);
+  if load64(add(plan, 16)) { bytes = macho.pack(image, sub(bytes, 4096), plan, path); }
+  else { bytes = signature.seal(image, bytes); }
+  return bytes;
+}

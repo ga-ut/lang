@@ -1,0 +1,72 @@
+fn advance(value) {
+  let i = 0;
+  while lt(i, 1) {
+    value = add(value, 1);
+    i = add(i, 1);
+  }
+  return value;
+}
+
+fn pressure() {
+  let value = 2;
+  let saved = 5;
+  let sum = 0;
+  let first = 1;
+  let second = 2;
+  let third = 3;
+  let i = 0;
+  while lt(i, 3) {
+    # All three uses refer to the old value. The new values are 9, 30, 93.
+    value = add(advance(value), add(value, advance(advance(value))));
+    if eq(i, 1) { saved = mul(saved, value); }
+    # Six pending operands span a call and exceed the expression registers.
+    sum = add(sum, add(first, add(second, add(third, add(saved, add(value, advance(i)))))));
+    sum = sub(sum, i);
+    first = add(first, 1);
+    second = add(second, 2);
+    third = add(third, 3);
+    i = add(i, 1);
+  }
+  let failed = bitor(bitxor(value, 93), bitxor(saved, 150));
+  return bitor(failed, bitxor(sum, 476));
+}
+
+fn bits(count) {
+  let value = 1;
+  let same = 0;
+  let below = 1;
+  while lt(count, 67) {
+    value = shl(value, count);
+    value = bitor(value, 1);
+    same = eq(same, 0);
+    below = lt(below, 1);
+    count = add(count, 1);
+  }
+  value = shr(value, 1);
+  value = sub(10, value);
+  return bitor(bitxor(value, 4), bitor(bitxor(same, 1), below));
+}
+
+fn loads() {
+  memory links 32;
+  store64(2, links);
+  store64(3, add(links, 8));
+  store64(1, add(links, 16));
+  store64(0xffffffff800000ff, add(links, 24));
+  let i = 0;
+  let index = 0;
+  let byte = 0;
+  let word = 0;
+  while lt(i, 3) {
+    index = load64(add(links, shl(index, 3)));
+    byte = load8(add(links, shl(index, 3)));
+    word = load32(add(links, shl(index, 3)));
+    i = add(i, 1);
+  }
+  return bitor(bitxor(index, 3), bitor(bitxor(byte, 255), bitxor(word, 0x800000ff)));
+}
+
+fn main() {
+  let failed = bitor(pressure(), bitor(bits(64), loads()));
+  return lt(0, failed);
+}

@@ -1,0 +1,9 @@
+fn main() {
+  memory block 8;
+  if eq(1, 0) {
+    let address = add(block, 8);
+  } else {
+    address = add(block, 8);
+  }
+  return load8(address);
+}

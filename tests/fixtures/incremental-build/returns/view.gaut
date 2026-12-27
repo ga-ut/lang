@@ -1,0 +1,5 @@
+fn value() {
+  memory record 8;
+  store64(0x0706050403020100, record);
+  return load8(seed.pick(record, 3));
+}

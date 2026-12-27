@@ -1,0 +1,6 @@
+fn main() {
+  memory message 8;
+  return at(message, 8);
+}
+
+fn at(base, index) { return load8(add(base, index)); }

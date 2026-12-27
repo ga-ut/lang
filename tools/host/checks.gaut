@@ -1,7 +1,7 @@
 fn kill_guest(pid) {
   drop os.signal(pid, 9);
   drop process.wait(pid);
-  drop io.fatal(text.idle_error(), text.qemu());
+  drop io.fatal(text.idle_error, text.qemu);
   return 0;
 }
 
@@ -24,13 +24,45 @@ fn await_output(pid, output, offset, marker, attempts) {
   return add(offset, end);
 }
 
-fn idle_cpu(pid, microseconds, limit) {
+fn sample_cpu(pid, microseconds) {
   let before = os.cpu(pid);
   drop process.pause(microseconds);
   let after = os.cpu(pid);
-  let used = sub(after, before);
-  if bitor(bitor(io.error(before), io.error(after)), lt(limit, used)) { drop kill_guest(pid); }
+  if bitor(io.error(before), io.error(after)) { drop kill_guest(pid); }
+  return sub(after, before);
+}
+
+fn idle_cpu(pid, microseconds, limit) {
+  let used = sample_cpu(pid, microseconds);
+  if lt(limit, used) { drop kill_guest(pid); }
   return used;
+}
+
+# Filter only the reply path. A fixed virtual instruction cost keeps guest
+# compilation from moving the filter's first 800 ms tick on slower hosts.
+# Keep sleep enabled so WFI cannot jump straight to the next timer event.
+fn ethernet_wait(kernel, stream, output) {
+  memory devices 384;
+  memory pending 1;
+  memory digits 24;
+  drop io.join(devices, 384, text.ethernet_binding, text.ethernet_delay);
+  let pid = machine.launch(kernel, text.empty, stream, output, 0, devices);
+  let offset = await_output(pid, output, 0, text.receive_start, 200);
+  # Require a pending, sleeping receiver, then its verdict before the alarm.
+  let waiting = sample_cpu(pid, 100000);
+  let early = os.pread(output, pending, 1, offset);
+  offset = await_output(pid, output, offset, text.ready, 17);
+  # No packet follows this request. Another UART command is already queued.
+  offset = await_output(pid, output, offset, text.timeout_start, 100);
+  let used = sample_cpu(pid, 500000);
+  early = bitor(early, os.pread(output, pending, 1, offset));
+  drop await_output(pid, output, offset, text.ready, 60);
+  drop process.bounded_wait(pid);
+  drop io.print(1, text.receive_cpu);
+  drop io.print(1, io.decimal(digits, used));
+  drop io.print(1, text.newline);
+  if bitor(early, bitor(lt(3, waiting), lt(5, used))) { drop io.fatal(text.receive_error, kernel); }
+  return 0;
 }
 
 # The UART stays powered while independent FIFO writers connect and close.
@@ -38,15 +70,15 @@ fn idle_cpu(pid, microseconds, limit) {
 fn service(dir, kernel, flash, stream, output, scratch, arguments) {
   memory path 1024;
   memory pending 1;
-  let cut = requests.number(load64(add(arguments, 8)));
-  let overlap = requests.number(load64(add(arguments, 16)));
+  let cut = io.unsigned(load64(add(arguments, 8)));
+  let overlap = io.unsigned(load64(add(arguments, 16)));
   let started = load64(add(arguments, 24));
-  if bitor(eq(load8(started), 0), eq(lt(cut, overlap), 0)) { drop io.fatal(text.case_error(), kernel); }
-  drop cases.in_dir(path, dir, text.serial());
+  if bitor(eq(load8(started), 0), eq(lt(cut, overlap), 0)) { drop io.fatal(text.case_error, kernel); }
+  drop cases.in_dir(path, dir, text.serial);
   drop io.checked(os.fifo(path), path);
   let carrier = io.checked(io.open(path, 2), path);
   let pid = machine.start(kernel, flash, carrier, output, 0, 1);
-  let offset = await_output(pid, output, 0, text.ready(), 200);
+  let offset = await_output(pid, output, 0, text.ready, 200);
   drop idle_cpu(pid, 2000000, 10);
   let index = 0;
   let stopped = 0;
@@ -64,14 +96,14 @@ fn service(dir, kernel, flash, stream, output, scratch, arguments) {
       drop io.write(writer, scratch, 5);
       drop io.close(writer);
       drop idle_cpu(pid, 500000, 5);
-      offset = await_output(pid, output, offset, text.ready(), 100);
+      offset = await_output(pid, output, offset, text.ready, 100);
       writer = io.checked(io.open(path, 1), path);
       # Later progress must not renew the two-second frame deadline.
       drop io.write(writer, scratch, 16);
       drop process.pause(1200000);
       drop io.write(writer, add(scratch, 16), sub(payload, 1));
       drop io.close(writer);
-      offset = await_output(pid, output, offset, text.ready(), 30);
+      offset = await_output(pid, output, offset, text.ready, 30);
       # An interrupted oversized frame can carry zeros in its discarded body.
       writer = io.checked(io.open(path, 1), path);
       store64(131057, add(scratch, 8));
@@ -79,7 +111,7 @@ fn service(dir, kernel, flash, stream, output, scratch, arguments) {
       store64(0, add(scratch, 24));
       drop io.write(writer, scratch, 32);
       drop io.close(writer);
-      offset = await_output(pid, output, offset, text.ready(), 100);
+      offset = await_output(pid, output, offset, text.ready, 100);
     } else {
       let queued = eq(index, add(overlap, 1));
       if queued {
@@ -89,15 +121,15 @@ fn service(dir, kernel, flash, stream, output, scratch, arguments) {
       drop io.close(writer);
       if eq(index, overlap) { offset = await_output(pid, output, offset, started, 100); }
       else {
-        if queued { offset = await_output(pid, output, offset, text.ready(), 100); }
-        if eq(stopped, 0) { offset = await_output(pid, output, offset, text.ready(), 100); }
+        if queued { offset = await_output(pid, output, offset, text.ready, 100); }
+        if eq(stopped, 0) { offset = await_output(pid, output, offset, text.ready, 100); }
       }
     }
   }
   drop io.close(carrier);
   drop process.bounded_wait(pid);
   drop io.checked(os.remove(path, 0), path);
-  if bitor(eq(cut, 0), eq(lt(add(overlap, 1), index), 0)) { drop io.fatal(text.case_error(), kernel); }
+  if bitor(eq(cut, 0), eq(lt(add(overlap, 1), index), 0)) { drop io.fatal(text.case_error, kernel); }
   return 0;
 }
 
@@ -107,14 +139,14 @@ fn idle(kernel, stream, output, scratch) {
   memory digits 24;
   let input = io.checked(os.pipe(pipes), kernel);
   let writer = load64(add(pipes, 8));
-  let pid = machine.start(kernel, text.empty(), input, output, 0, 0);
+  let pid = machine.start(kernel, text.empty, input, output, 0, 0);
   drop io.close(input);
-  drop await_output(pid, output, 0, text.ready(), 200);
+  drop await_output(pid, output, 0, text.ready, 200);
   drop process.pause(200000);
   let used = idle_cpu(pid, 2000000, 10);
-  drop io.print(1, text.idle_record());
+  drop io.print(1, text.idle_record);
   drop io.print(1, io.decimal(digits, used));
-  drop io.print(1, text.newline());
+  drop io.print(1, text.newline);
   let bytes = io.read(stream, scratch, 4096);
   while bytes { drop io.write(writer, scratch, bytes); bytes = io.read(stream, scratch, 4096); }
   drop io.close(writer);
@@ -124,7 +156,7 @@ fn idle(kernel, stream, output, scratch) {
     let result = os.wait(pid, observed, 1, 0);
     if eq(result, pid) {
       finished = 1;
-      if load32(observed) { drop io.fatal(text.idle_error(), kernel); }
+      if load32(observed) { drop io.fatal(text.idle_error, kernel); }
     } else { drop process.pause(50000); }
     attempts = add(attempts, 1);
   }
@@ -135,16 +167,16 @@ fn idle(kernel, stream, output, scratch) {
 fn nibble(byte) {
   let value = sub(byte, 48);
   if lt(96, byte) { value = sub(byte, 87); }
-  if lt(15, value) { drop io.fatal(text.case_error(), text.serial()); }
+  if lt(15, value) { drop io.fatal(text.case_error, text.serial); }
   return value;
 }
 
 fn raw(stream, profile, length, hex, data) {
-  store64(requests.number(profile), data);
-  store64(requests.number(length), add(data, 8));
+  store64(io.unsigned(profile), data);
+  store64(io.unsigned(length), add(data, 8));
   let i = 0;
   let dest = 16;
-  if io.equal(hex, text.dash()) { hex = text.empty(); }
+  if io.equal(hex, text.dash) { hex = text.empty; }
   while load8(add(hex, i)) {
     let high = nibble(load8(add(hex, i)));
     let low = nibble(load8(add(add(hex, i), 1)));
@@ -165,9 +197,9 @@ fn terminal(dir, input, source, name, serial, expected, expected_size) {
   drop io.write(fd, serial, n);
   drop io.seek(fd, 0);
   drop process.put(args, 0, io.arg(0));
-  drop process.put(args, 1, text.run());
-  drop process.put(args, 2, text.shell_flag());
-  if eq(io.equal(source, text.dash()), 0) {
+  drop process.put(args, 1, text.run);
+  drop process.put(args, 2, text.shell_flag);
+  if eq(io.equal(source, text.dash), 0) {
     drop cases.in_dir(path, dir, name);
     drop cases.pair(1, source, path);
     drop process.put(args, 3, path);
@@ -175,40 +207,40 @@ fn terminal(dir, input, source, name, serial, expected, expected_size) {
   let result = process.wait(process.spawn_fds(args, fd, out, errors));
   drop io.close(fd);
   drop io.seek(errors, 0);
-  if bitor(result, io.read(errors, serial, 1)) { drop io.fatal(text.case_error(), text.shell()); }
+  if bitor(result, io.read(errors, serial, 1)) { drop io.fatal(text.case_error, text.shell); }
   drop io.close(errors);
   drop io.seek(out, 0);
   n = io.read(out, serial, 8193);
   drop io.close(out);
-  return cases.match(serial, n, expected, expected_size, text.shell());
+  return cases.match(serial, n, expected, expected_size, text.shell);
 }
 
 fn layout(frame) {
   let input = process.spool();
-  drop requests.encode(frame, text.os(), text.resident_project(), input);
+  drop requests.encode(frame, text.os, text.resident_project, input);
   drop io.seek(input, 0);
-  let names = text.compiler_layout();
+  let names = text.compiler_layout;
   let offset = 0;
   let i = 0;
   while load8(names) {
     let n = 0;
     while eq(eq(load8(add(names, n)), 10), 0) { n = add(n, 1); }
-    if eq(eq(io.read(input, frame, add(48, n)), add(48, n)), 0) { drop io.fatal(text.case_error(), names); }
-    if eq(bitand(eq(load64(add(frame, 16)), 2), eq(load64(add(frame, 32)), n)), 0) { drop io.fatal(text.case_error(), names); }
-    if eq(io.same(names, add(frame, 48), n), 0) { drop io.fatal(text.case_error(), names); }
+    if eq(eq(io.read(input, frame, add(48, n)), add(48, n)), 0) { drop io.fatal(text.case_error, names); }
+    if eq(bitand(eq(load64(add(frame, 16)), 2), eq(load64(add(frame, 32)), n)), 0) { drop io.fatal(text.case_error, names); }
+    if eq(io.same(names, add(frame, 48), n), 0) { drop io.fatal(text.case_error, names); }
     offset = add(offset, add(16, load64(add(frame, 8))));
     drop io.seek(input, offset);
     names = add(names, add(n, 1));
     i = add(i, 1);
   }
   let bytes = io.read(input, frame, 131072);
-  if eq(bitand(eq(i, load64(add(frame, 24))), eq(bytes, add(load64(add(frame, 8)), 16))), 0) { drop io.fatal(text.case_error(), text.resident_project()); }
-  if eq(eq(load64(add(frame, 16)), 15), 0) { drop io.fatal(text.case_error(), text.resident_project()); }
+  if eq(bitand(eq(i, load64(add(frame, 24))), eq(bytes, add(load64(add(frame, 8)), 16))), 0) { drop io.fatal(text.case_error, text.resident_project); }
+  if eq(eq(load64(add(frame, 16)), 15), 0) { drop io.fatal(text.case_error, text.resident_project); }
   drop io.close(input);
-  let size = requests.encode(frame, text.work_test(), text.dash(), 0);
-  if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_test()); }
-  size = requests.encode(frame, text.work_fixed(), text.dash(), 0);
-  if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error(), text.work_fixed()); }
+  let size = requests.encode(frame, text.work_test, text.dash, 0);
+  if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error, text.work_test); }
+  size = requests.encode(frame, text.work_fixed, text.dash, 0);
+  if eq(bitand(eq(size, 24), eq(load64(add(frame, 16)), 6)), 0) { drop io.fatal(text.case_error, text.work_fixed); }
   return 0;
 }
 
@@ -225,7 +257,7 @@ fn rejects(args, diagnostic, scratch) {
     found = io.same(add(scratch, i), diagnostic, n);
     i = add(i, 1);
   }
-  if eq(bitand(lt(0, status), found), 0) { drop io.fatal(text.case_error(), diagnostic); }
+  if eq(bitand(lt(0, status), found), 0) { drop io.fatal(text.case_error, diagnostic); }
   return 0;
 }
 
@@ -236,53 +268,53 @@ fn capacity(dir, frame, scratch) {
   memory folder 1024;
   memory name 64;
   memory digits 32;
-  drop cases.in_dir(source, dir, text.unit_path());
-  drop cases.in_dir(out, dir, text.request());
-  let used = io.copy(scratch, text.tiny_source(), io.length(text.tiny_source()));
+  drop cases.in_dir(source, dir, text.unit_path);
+  drop cases.in_dir(out, dir, text.request);
+  let used = io.copy(scratch, text.tiny_source, text.tiny_source.size);
   while lt(used, add(scratch, 131022)) { store8(32, used); used = add(used, 1); }
   drop machine.save(source, scratch, 131021, 0);
-  if eq(eq(requests.encode(frame, text.child(), source, 0), 131072), 0) { drop io.fatal(text.case_error(), source); }
+  if eq(eq(requests.encode(frame, text.child, source, 0), 131072), 0) { drop io.fatal(text.case_error, source); }
   drop machine.save(source, scratch, 131022, 0);
   drop process.put(args, 0, io.arg(0));
-  drop process.put(args, 1, text.request());
-  drop process.put(args, 2, text.child());
+  drop process.put(args, 1, text.request);
+  drop process.put(args, 2, text.child);
   drop process.put(args, 3, source);
   drop process.put(args, 4, out);
-  drop rejects(args, text.request_max(), scratch);
-  drop cases.in_dir(folder, dir, text.unit_dir());
+  drop rejects(args, text.request_max, scratch);
+  drop cases.in_dir(folder, dir, text.unit_dir);
   drop io.checked(os.mkdir(folder), folder);
   let i = 0;
   while lt(i, 65) {
-    drop io.join(name, 64, text.unit_dir(), io.decimal(digits, i));
-    drop io.join(name, 64, name, text.suffix());
+    drop io.join(name, 64, text.unit_dir, io.decimal(digits, i));
+    drop io.join(name, 64, name, text.suffix);
     drop cases.in_dir(source, folder, name);
-    drop machine.save(source, text.tiny_source(), io.length(text.tiny_source()), 0);
+    drop machine.save(source, text.tiny_source, text.tiny_source.size, 0);
     if eq(i, 63) {
-      drop requests.encode(frame, text.child(), folder, 0);
-      if eq(eq(load64(add(frame, 24)), 64), 0) { drop io.fatal(text.case_error(), folder); }
+      drop requests.encode(frame, text.child, folder, 0);
+      if eq(eq(load64(add(frame, 24)), 64), 0) { drop io.fatal(text.case_error, folder); }
     }
     i = add(i, 1);
   }
   store64(folder, add(args, 24));
-  return rejects(args, text.units_max(), scratch);
+  return rejects(args, text.units_max, scratch);
 }
 
 fn rejected_file(dir, source, scratch) {
   memory args 72;
   memory output 1024;
-  drop cases.in_dir(output, dir, text.build());
+  drop cases.in_dir(output, dir, text.build);
   drop process.put(args, 0, io.arg(0));
-  drop process.put(args, 1, text.build());
+  drop process.put(args, 1, text.build);
   drop process.put(args, 2, machine.image());
-  drop process.put(args, 3, text.linux());
+  drop process.put(args, 3, text.linux);
   drop process.put(args, 4, source);
   drop process.put(args, 5, output);
-  drop rejects(args, text.artifact_error(), scratch);
-  if io.mode(output, 0) { drop io.fatal(text.case_error(), output); }
-  drop machine.save(output, text.ready(), io.length(text.ready()), 0);
-  drop rejects(args, text.artifact_error(), scratch);
+  drop rejects(args, text.artifact_error, scratch);
+  if io.mode(output, 0) { drop io.fatal(text.case_error, output); }
+  drop machine.save(output, text.ready, text.ready.size, 0);
+  drop rejects(args, text.artifact_error, scratch);
   let n = io.file(output, scratch, 32);
-  return cases.match(scratch, n, text.ready(), io.length(text.ready()), output);
+  return cases.match(scratch, n, text.ready, text.ready.size, output);
 }
 
 fn native(dir, example, mac_copy, linux_copy) {
@@ -290,35 +322,35 @@ fn native(dir, example, mac_copy, linux_copy) {
   memory app 1024;
   memory saved 1024;
   memory invalid 1024;
-  let compiler = text.macos_compiler();
+  let compiler = text.macos_compiler;
   let copier = mac_copy;
-  if eq(os.native_profile(), 1) { compiler = text.linux_compiler(); copier = linux_copy; }
-  drop cases.in_dir(app, dir, text.sample());
-  drop cases.in_dir(saved, dir, text.request());
-  drop cases.in_dir(invalid, dir, text.unit_path());
+  if eq(os.native_profile(), 1) { compiler = text.linux_compiler; copier = linux_copy; }
+  drop cases.in_dir(app, dir, text.sample);
+  drop cases.in_dir(saved, dir, text.request);
+  drop cases.in_dir(invalid, dir, text.unit_path);
   drop process.put(args, 0, compiler);
-  drop process.put(args, 1, text.run());
+  drop process.put(args, 1, text.run);
   drop process.put(args, 2, example);
-  if eq(eq(process.wait(process.spawn(args, 0, 1)), 42), 0) { drop io.fatal(text.case_error(), compiler); }
-  drop process.put(args, 1, text.build());
+  if eq(eq(process.wait(process.spawn(args, 0, 1)), 42), 0) { drop io.fatal(text.case_error, compiler); }
+  drop process.put(args, 1, text.build);
   drop process.put(args, 2, example);
   drop process.put(args, 3, app);
   drop process.run(args, 0, 1);
-  drop process.put(args, 1, text.run());
+  drop process.put(args, 1, text.run);
   drop process.put(args, 2, copier);
   drop process.put(args, 3, app);
   drop process.put(args, 4, saved);
   drop process.run(args, 0, 1);
-  drop machine.save(invalid, text.ready(), io.length(text.ready()), 0);
-  drop process.put(args, 1, text.build());
+  drop machine.save(invalid, text.ready, text.ready.size, 0);
+  drop process.put(args, 1, text.build);
   drop process.put(args, 2, invalid);
   drop process.put(args, 3, app);
   let errors = process.spool();
-  if eq(process.wait(process.spawn_fds(args, 0, errors, errors)), 0) { drop io.fatal(text.case_error(), invalid); }
+  if eq(process.wait(process.spawn_fds(args, 0, errors, errors)), 0) { drop io.fatal(text.case_error, invalid); }
   drop io.close(errors);
   drop cases.pair(0, app, saved);
   drop process.put(args, 0, app);
-  if eq(eq(process.wait(process.spawn(args, 0, 1)), 42), 0) { drop io.fatal(text.case_error(), app); }
+  if eq(eq(process.wait(process.spawn(args, 0, 1)), 42), 0) { drop io.fatal(text.case_error, app); }
   return 0;
 }
 
@@ -328,16 +360,16 @@ fn project(dir, profile, project_path, flat) {
   memory args 48;
   memory output 1024;
   memory reference 1024;
-  drop cases.in_dir(output, dir, text.sample());
-  drop cases.in_dir(reference, dir, text.request());
-  if io.equal(flat, text.dash()) {
-    drop machine.save(reference, text.ready(), io.length(text.ready()), 0);
+  drop cases.in_dir(output, dir, text.sample);
+  drop cases.in_dir(reference, dir, text.request);
+  if io.equal(flat, text.dash) {
+    drop machine.save(reference, text.ready, text.ready.size, 0);
     drop cases.pair(1, reference, output);
     drop release.native_args(args, profile, project_path, output);
     let errors = process.spool();
     let status = process.wait(process.spawn_fds(args, 0, errors, errors));
     drop io.close(errors);
-    if eq(status, 0) { drop io.fatal(text.case_error(), project_path); }
+    if eq(status, 0) { drop io.fatal(text.case_error, project_path); }
   } else {
     drop release.native_args(args, profile, flat, reference);
     drop process.run(args, 0, 1);
@@ -354,16 +386,16 @@ fn export_image(kernel, flash, stream, expected, expected_size, path, frame, ser
   drop io.seek(reply, 0);
   drop cases.match(serial, io.read(reply, serial, expected_size), expected, expected_size, path);
   let size = io.file_size(path);
-  if bitor(eq(eq(io.read(reply, serial, 8), 8), 0), eq(eq(load64(serial), size), 0)) { drop io.fatal(text.case_error(), path); }
+  if bitor(eq(eq(io.read(reply, serial, 8), 8), 0), eq(eq(load64(serial), size), 0)) { drop io.fatal(text.case_error, path); }
   let image = io.checked(io.open(path, 0), path);
   while size {
     let n = size;
     if lt(8192, n) { n = 8192; }
-    if eq(eq(io.read(image, frame, n), n), 0) { drop io.fatal(text.case_error(), path); }
+    if eq(eq(io.read(image, frame, n), n), 0) { drop io.fatal(text.case_error, path); }
     drop cases.match(serial, io.read(reply, serial, n), frame, n, path);
     size = sub(size, n);
   }
   drop io.close(image);
-  drop cases.match(serial, io.read(reply, serial, 64), text.ready(), io.length(text.ready()), path);
+  drop cases.match(serial, io.read(reply, serial, 64), text.ready, text.ready.size, path);
   return io.close(reply);
 }

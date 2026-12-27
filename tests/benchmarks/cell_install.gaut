@@ -1,0 +1,33 @@
+# Install and retire 128 complete code slots without serial compilation.
+# Each installation also clears the cell's private 1 MiB data arena.
+fn main() {
+  memory image 262144;
+  memory result 8;
+  let offset = 0;
+  while lt(offset, 262144) {
+    store64(bitxor(offset, 0x13579bdf2468ace0), add(image, offset));
+    offset = add(offset, 8);
+  }
+  let slot = platform.code_arena(0);
+  let data = platform.data_arena(0);
+  let count = 0;
+  let valid = 1;
+  while bitand(valid, lt(count, 128)) {
+    store64(count, add(image, 262136));
+    store64(1, add(data, 1048568));
+    let handle = platform.install_slot(image, 0);
+    valid = lt(0, handle);
+    if valid {
+      valid = eq(load64(add(slot, 262136)), count);
+      valid = bitand(valid, eq(load64(add(data, 1048568)), 0));
+      valid = bitand(valid, platform.retire_cell(handle));
+    }
+    count = add(count, 1);
+  }
+  if valid { valid = verification.bytes_equal(image, slot, 262144); }
+  if valid {
+    store32(0x0a383231, result);
+    drop host.write(1, result, 4);
+  }
+  return eq(valid, 0);
+}

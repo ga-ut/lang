@@ -1,12 +1,15 @@
 [modules]
 compiler = compiler/compiler.gaut
+constants = compiler/constants.gaut
 emitter = compiler/emitter.gaut
 incremental = compiler/incremental.gaut
 lexer = compiler/lexer.gaut
+operands = compiler/operands.gaut
 parser = compiler/parser.gaut
 request = compiler/request.gaut
 resident = compiler/resident.gaut
 shell = compiler/shell.gaut
+span = compiler/span.gaut
 storage = compiler/storage.gaut
 symbols = compiler/symbols.gaut
 

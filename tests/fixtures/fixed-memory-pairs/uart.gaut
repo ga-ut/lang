@@ -1,0 +1,17 @@
+fn receive(count, base) { return host.read(3, base, count); }
+fn send(base, count) { return host.write(1, base, count); }
+
+fn echo(base, count) {
+  let failed = bitxor(receive(count, base), count);
+  return bitor(failed, bitxor(send(base, count), count));
+}
+
+fn main() {
+  memory packet 3;
+  let failed = echo(add(packet, 1), 2);
+  while bitand(load32(0x09000018), 32) {}
+  store32(124, 0x09000000);
+  failed = bitor(failed, echo(add(packet, 2), 1));
+  if eq(failed, 0) { store32(33, 0x09000000); }
+  return failed;
+}

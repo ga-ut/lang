@@ -1,0 +1,235 @@
+# Output has a cursor and a one-past-end address. Never publish a partial page.
+fn raw(out, data, size) {
+  let cursor = load64(out);
+  if lt(sub(load64(add(out, 8)), cursor), size) { drop sys.message(text.page); }
+  store64(sys.copy(cursor, data, size), out);
+  return 0;
+}
+
+fn emit(out, value) { return raw(out, value, sys.length(value)); }
+
+fn byte(out, value) {
+  memory one 1;
+  store8(value, one);
+  return raw(out, one, 1);
+}
+
+# Section numbers and SVG coordinates fit in three decimal places.
+fn number(out, value) {
+  let hundreds = 0;
+  let tens = 0;
+  while lt(99, value) { hundreds = add(hundreds, 1); value = sub(value, 100); }
+  while lt(9, value) { tens = add(tens, 1); value = sub(value, 10); }
+  if hundreds { drop byte(out, add(48, hundreds)); }
+  if bitor(hundreds, tens) { drop byte(out, add(48, tens)); }
+  return byte(out, add(48, value));
+}
+
+fn until(start, end, delimiter) {
+  let more = lt(start, end);
+  while more {
+    if eq(load8(start), delimiter) { more = 0; }
+    else { start = add(start, 1); more = lt(start, end); }
+  }
+  return start;
+}
+
+fn prefix(start, end, value) {
+  let n = sys.length(value);
+  let match = eq(lt(sub(end, start), n), 0);
+  let i = 0;
+  while bitand(match, lt(i, n)) {
+    match = eq(load8(add(start, i)), load8(add(value, i)));
+    i = add(i, 1);
+  }
+  return match;
+}
+
+fn same(start, end, value) {
+  return bitand(eq(sub(end, start), sys.length(value)), prefix(start, end, value));
+}
+
+fn heading(start, end, marker) {
+  let after = add(start, sys.length(marker));
+  let match = 0;
+  if lt(add(after, 1), end) {
+    match = bitand(prefix(start, end, marker), eq(load8(after), 32));
+  }
+  return match;
+}
+
+fn escape(out, from, end) {
+  let pos = from;
+  while lt(pos, end) {
+    let c = load8(pos);
+    let entity = 0;
+    if eq(c, 38) { entity = text.amp; }
+    if eq(c, 60) { entity = text.less; }
+    if eq(c, 62) { entity = text.greater; }
+    if entity {
+      drop raw(out, from, sub(pos, from));
+      drop emit(out, entity);
+      from = add(pos, 1);
+    }
+    pos = add(pos, 1);
+  }
+  return raw(out, from, sub(end, from));
+}
+
+fn digit(c) { return bitand(lt(47, c), lt(c, 58)); }
+
+fn token(c) {
+  let lower = bitor(c, 32);
+  return bitor(bitor(digit(c), eq(c, 95)), bitand(lt(96, lower), lt(lower, 123)));
+}
+
+fn keyword(start, end) {
+  let hit = bitor(same(start, end, text.fn_key), same(start, end, text.let_key));
+  hit = bitor(hit, bitor(same(start, end, text.if_key), same(start, end, text.else_key)));
+  hit = bitor(hit, bitor(same(start, end, text.while_key), same(start, end, text.return_key)));
+  hit = bitor(hit, same(start, end, text.const_key));
+  return bitor(hit, same(start, end, text.memory_key));
+}
+
+# Only highlight the named examples. Preserve every byte of their source.
+fn example(out, path) {
+  memory source 8193;
+  let end = add(source, files.read(path, source, 8192));
+  store8(0, end);
+  let pos = source;
+  while lt(pos, end) {
+    let from = pos;
+    pos = add(pos, 1);
+    if token(load8(from)) {
+      while token(load8(pos)) { pos = add(pos, 1); }
+      let close = 0;
+      if digit(load8(from)) {
+        drop emit(out, text.number);
+        close = text.end_number;
+      } else {
+        if keyword(from, pos) {
+          drop emit(out, text.keyword);
+          close = text.end_keyword;
+        } else {
+          if eq(load8(pos), 40) {
+            drop emit(out, text.function);
+            close = text.end_function;
+          }
+        }
+      }
+      drop raw(out, from, sub(pos, from));
+      if close { drop emit(out, close); }
+    } else { drop escape(out, from, pos); }
+  }
+  return 0;
+}
+
+fn field(out, value) {
+  drop emit(out, text.cell);
+  drop escape(out, value, add(value, sys.length(value)));
+  return emit(out, text.end_cell);
+}
+
+fn row(out, id, spelling, category, inputs, outputs, description) {
+  drop emit(out, text.row);
+  drop emit(out, text.cell);
+  drop byte(out, load8(add(text.hex_digits, shr(id, 4))));
+  drop byte(out, load8(add(text.hex_digits, bitand(id, 15))));
+  drop emit(out, text.end_cell);
+  drop field(out, spelling);
+  if category { drop field(out, category); }
+  drop emit(out, text.cell);
+  if eq(inputs, primitives.variable_inputs) { drop emit(out, text.variable); }
+  else { drop number(out, inputs); }
+  drop emit(out, text.end_cell);
+  drop emit(out, text.cell);
+  drop number(out, outputs);
+  drop emit(out, text.end_cell);
+  drop field(out, description);
+  return emit(out, text.end_row);
+}
+
+fn inventory(out, primitive) {
+  drop emit(out, text.table);
+  if primitive { drop emit(out, text.primitive_header); }
+  else { drop emit(out, text.effect_header); }
+  drop emit(out, text.body);
+  if primitive { drop primitives.rows(out); }
+  else { drop effects.rows(out); }
+  return emit(out, text.end_table);
+}
+
+# The canonical text is in English. Keep paragraphs, lists, link paths and
+# indentation visible, with inline code and fenced blocks set apart.
+fn prose(out, pos, end) {
+  let literal = 0;
+  while lt(pos, end) {
+    let next = until(pos, end, 96);
+    drop escape(out, pos, next);
+    if lt(next, end) {
+      if literal { drop emit(out, text.end_code); }
+      else { drop emit(out, text.code); }
+      literal = eq(literal, 0);
+    }
+    pos = add(next, 1);
+  }
+  if literal { drop emit(out, text.end_code); }
+  return 0;
+}
+
+fn spec(out, start, end) {
+  let section = 0;
+  let fenced = 0;
+  let continuing = 0;
+  let pos = start;
+  while lt(pos, end) {
+    let line = until(pos, end, 10);
+    if prefix(pos, line, text.fence) {
+      continuing = 0;
+      if fenced { drop emit(out, text.end_block); }
+      else { drop emit(out, text.block); }
+      fenced = eq(fenced, 0);
+    } else {
+      if fenced {
+        drop escape(out, pos, line);
+        drop byte(out, 10);
+      } else {
+        if heading(pos, line, text.level) {
+          continuing = 0;
+          if section { drop emit(out, text.end_section); }
+          section = add(section, 1);
+          drop emit(out, text.section);
+          drop number(out, section);
+          drop emit(out, text.summary);
+          drop escape(out, add(pos, 3), line);
+          drop emit(out, text.end_summary);
+        } else {
+          if heading(pos, line, text.sublevel) {
+            continuing = 0;
+            drop emit(out, text.subhead);
+            drop escape(out, add(pos, 4), line);
+            drop emit(out, text.end_subhead);
+          } else {
+            if lt(pos, line) {
+              if continuing {
+                let list = eq(load8(pos), 45);
+                if lt(add(pos, 1), line) {
+                  list = bitor(list, bitand(digit(load8(pos)), eq(load8(add(pos, 1)), 46)));
+                }
+                if list { drop byte(out, 10); } else { drop byte(out, 32); }
+              }
+              drop prose(out, pos, line);
+              continuing = 1;
+            } else {
+              if continuing { drop byte(out, 10); drop byte(out, 10); }
+              continuing = 0;
+            }
+          }
+        }
+      }
+    }
+    pos = add(line, 1);
+  }
+  if bitor(fenced, eq(section, 0)) { drop sys.message(text.spec); }
+  return emit(out, text.end_section);
+}

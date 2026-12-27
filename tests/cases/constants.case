@@ -1,0 +1,150 @@
+# Numeric and quoted constants in a later unit. Reuse one source on all targets.
+expect	안녕#\n
+run-source	tests/fixtures/constants
+request	linux	tests/fixtures/constants/gaut.project
+artifact	linux
+request	macos	tests/fixtures/constants/gaut.project
+artifact	macos
+request	gaut-os	tests/fixtures/constants/gaut.project
+artifact	board
+request	test	tests/fixtures/constants/gaut.project
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\n안녕#\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Equal spellings in different modules, a dotted forward reference, and
+# interleaved records whose padding must not leak into the emitted bytes.
+begin	test
+source	app
+line	const label = "a";
+line	fn main() {
+line	  let errors = sub(ui.labels.count(), ui.labels.label.size);
+line	  errors = bitor(errors, sub(load8(label), 97));
+line	  errors = bitor(errors, sub(load8(ui.labels.label), 98));
+line	  return bitor(errors, load8(add(ui.labels.label, 2)));
+line	}
+end-source
+source	ui.labels
+line	const empty = "";
+line	const length = 2;
+line	const label = "bc";
+line	fn count() { return add(length, empty.size); }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\ngaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# Reject invalid declarations and static writes without executing the images.
+begin	gaut-os
+source	app
+line	const label = "x"; fn main() { return label.size; }
+end-source
+source	label
+line	const size = 7;
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = 1; const a = "again"; fn main() { return 0; }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const bad = "\\q"; fn main() { return 0; }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = add(1, 2); fn main() { return a; }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = 1; fn main() { let a = 2; return a; }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = "x"; fn main() { store8(1, add(a, 1)); return 0; }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = "x"; fn main() { return fill(a, a.size); }
+line	fn fill(p, n) { return host.read(0, p, n); }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = "x"; fn main() { return load8(add(a, 2)); }
+end-source
+emit
+begin	gaut-os
+source	app
+line	const a = "x"; fn main() { store8(0, alias()); return 0; }
+line	fn alias() { return a; }
+end-source
+emit
+request	test	tests/fixtures/constants/gaut.project
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\n안녕#\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A changed constant must invalidate earlier callers even if its size is identical.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/constants/gaut.project	-	gaut.project
+stage	tests/fixtures/constants/main.gaut	-	main.gaut
+stage	tests/fixtures/constants/values.gaut	-	values.gaut
+begin	test
+source	fixture
+line	const capacity = 16;
+line	const greeting = "updated\\n";
+line	const empty = "";
+line	const escapes = "\\t\\r\\"\\\\";
+end-source
+save-source	updated.gaut
+begin	test
+source	fixture
+line	# The values are unchanged.
+line	const capacity = 8;
+line	const greeting = "안녕#\\n";
+line	const empty = "";
+line	const escapes = "\\t\\r\\"\\\\";
+line	fn unused() { return 1; }
+end-source
+save-source	commented.gaut
+enter-release
+expect	compile app\ncompile labels\n
+incremental	-	gaut.project	app
+expect	reuse app\nreuse labels\n
+incremental	-	gaut.project	app
+expect	안녕#\n
+execute	./app
+stage	commented.gaut	-	values.gaut
+compile	-	gaut.project	clean
+expect	reuse app\ncompile labels\n
+incremental	-	gaut.project	app
+same	app	clean
+stage	updated.gaut	-	values.gaut
+compile	-	gaut.project	clean
+expect	compile app\ncompile labels\n
+incremental	-	gaut.project	app
+same	app	clean
+expect	updated\n
+execute	./app

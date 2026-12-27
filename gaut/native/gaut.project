@@ -1,11 +1,14 @@
 [modules]
 compiler = ../compiler/compiler.gaut
+constants = ../compiler/constants.gaut
 emitter = ../compiler/emitter.gaut
 incremental = ../compiler/incremental.gaut
 lexer = ../compiler/lexer.gaut
+operands = ../compiler/operands.gaut
 parser = ../compiler/parser.gaut
 request = ../compiler/request.gaut
 symbols = ../compiler/symbols.gaut
+span = ../compiler/span.gaut
 sys = sys.gaut
 
 [targets.macos]
@@ -16,8 +19,9 @@ platform = ../adapters/linux/native.gaut
 
 [modules]
 files = files.gaut
-resources = resources.gaut
 inputs = inputs.gaut
 sha256 = sha256.gaut
 signature = signature.gaut
+macho = macho.gaut
+imports = imports.gaut
 main = main.gaut

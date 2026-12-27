@@ -1,0 +1,4 @@
+fn main() {
+  memory block 8;
+  return load64(add(block, 1));
+}

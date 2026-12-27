@@ -1,0 +1,16 @@
+# PL011. Echo the first byte, then combine its old value with the next read.
+fn main() {
+  let port = 0x09000000;
+  let byte = 0;
+  let i = 0;
+  while lt(i, 2) {
+    while bitand(load32(add(port, 24)), 16) {}
+    byte = load32(port);
+    store32(byte, port);
+    while bitand(load32(add(port, 24)), 16) {}
+    byte = bitxor(byte, load32(port));
+    store32(add(byte, 48), port);
+    i = add(i, 1);
+  }
+  return 0;
+}

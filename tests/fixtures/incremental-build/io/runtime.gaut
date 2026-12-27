@@ -1,0 +1,5 @@
+fn value(address) {
+  memory count 1;
+  store8(0, count);
+  return host.write(1, add(address, 5), load8(count));
+}

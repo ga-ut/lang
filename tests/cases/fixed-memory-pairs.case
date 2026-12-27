@@ -1,0 +1,143 @@
+# Invalid requests only build images. A child after each group proves recovery.
+request	gaut-os	tests/fixtures/fixed-memory-pairs/write_past.gaut
+request	gaut-os	tests/fixtures/fixed-memory-pairs/read_past.gaut
+request	test	tests/fixtures/fixed-memory-pairs/valid.gaut
+
+# Both arguments change position across modules. Only the second call overruns.
+begin	gaut-os
+source	app
+line	fn main() {
+line	  memory block 8;
+line	  drop relay.send(5, block);
+line	  return relay.send(6, block);
+line	}
+end-source
+source	relay
+line	fn send(count, base) { return output.emit(add(base, 2), count); }
+end-source
+source	output
+line	fn emit(address, bytes) { return host.write(1, address, add(bytes, 1)); }
+end-source
+emit
+
+# The count is the only argument. The callee owns the block.
+begin	gaut-os
+source	app
+line	fn main() { return send(9); }
+line	fn send(count) { memory block 8; return host.write(1, block, count); }
+end-source
+emit
+
+# Keep both facts across a nested call, including all 64 bits of the count.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return send(block, output(1), 0x100000001); }
+line	fn output(number) { return number; }
+line	fn send(base, descriptor, count) { return host.write(descriptor, base, count); }
+end-source
+emit
+
+# An empty transfer may start at the end of a block, never beyond it.
+begin	gaut-os
+source	app
+line	fn main() { memory block 8; return send(add(block, 9), 0); }
+line	fn send(base, count) { return host.write(1, base, count); }
+end-source
+emit
+request	test	tests/fixtures/fixed-memory-pairs/valid.gaut
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nABCDCDBCDA\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\nABCDCDBCDA\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+request	gaut-os	tests/fixtures/fixed-memory-pairs/uart.gaut
+artifact	uart
+kernel	uart
+console	abc
+expect	ab|c!
+boot
+
+# Sixty layers yield 2^60 paths. Each layer consumes one byte, either
+# by moving the address or by increasing the count. Build the images
+# without executing the calls. Four bytes fit and five must fail.
+kernel	resident
+begin	gaut-os
+source	fanout
+line	fn main() { memory block 64; return f0(block, 4); }
+range	0	1	60	fn f%(p, n) { drop f^(add(p, 1), n); return f^(p, add(n, 1)); }\n
+line	fn f60(p, n) { return host.write(1, p, n); }
+end-source
+emit
+artifact	fits
+begin	gaut-os
+source	fanout
+line	fn main() { memory block 64; return f0(block, 5); }
+range	0	1	60	fn f%(p, n) { drop f^(add(p, 1), n); return f^(p, add(n, 1)); }\n
+line	fn f60(p, n) { return host.write(1, p, n); }
+end-source
+emit
+# Put the address and count at opposite ends of the argument lookup
+# table. Exercise the last entry both as an address and as a count.
+begin	test
+source	wide
+line	fn send(n,
+range	0	1	254	unused%,
+line	p) { return host.write(1, p, n); }
+line	fn main() { memory block 8; return send(0,
+repeat	254	0,
+line	add(block, 8)); }
+end-source
+emit
+begin	gaut-os
+source	wide
+line	fn send(p,
+range	0	1	254	unused%,
+line	n) { return host.write(1, p, n); }
+line	fn main() { memory block 8; return send(block,
+repeat	254	0,
+line	9); }
+end-source
+emit
+shutdown
+expect	gaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+expect	gaut-os: received 1\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut: invalid source\ngaut-os: ready\n
+boot
+
+# Diagnostics name the call, including when the buffer is the second argument.
+mkdir	dist
+stage	dist/SHA256SUMS	dist	SHA256SUMS
+stage	dist/gaut	dist	gaut
+stage	dist/gaut-linux	dist	gaut-linux
+stage	dist/gaut.elf	dist	gaut.elf
+stage	dist/gaut-os.img	dist	gaut-os.img
+stage	tests/fixtures/fixed-memory-pairs/write_past.gaut	-	write_past.gaut
+stage	tests/fixtures/fixed-memory-pairs/read_past.gaut	-	read_past.gaut
+stage	tests/fixtures/fixed-memory-pairs/valid.gaut	-	valid.gaut
+enter-release
+compile	macos	valid.gaut	app
+compile	linux	valid.gaut	app
+compile	gaut-os	valid.gaut	app
+compile	child	valid.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	macos	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	linux	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	write_past.gaut	app
+expect	write_past.gaut:3:10: module app: fixed-block access is out of bounds\n
+compile	child	write_past.gaut	app
+expect	read_past.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	macos	read_past.gaut	app
+expect	read_past.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	linux	read_past.gaut	app
+expect	read_past.gaut:4:10: module app: fixed-block access is out of bounds\n
+compile	gaut-os	read_past.gaut	app

@@ -1,0 +1,5 @@
+fn main() {
+  memory block 8;
+  store64(1, add(block, 1));
+  return 0;
+}

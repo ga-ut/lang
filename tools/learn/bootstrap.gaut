@@ -1,0 +1,89 @@
+# Compile the real Gaut frontend and this Wasm backend into the page.
+# The build has its own zero-filled workspace, separate from page data.
+fn unit(project, path, cursor, limit) {
+  let length = sys.length(path);
+  let base = length;
+  let scanning = 1;
+  while scanning {
+    if eq(base, 0) { drop sys.message(path); }
+    if eq(load8(add(path, sub(base, 1))), 47) { scanning = 0; }
+    else { base = sub(base, 1); }
+  }
+  let size = files.read(path, cursor, sub(limit, cursor));
+  drop request.append(project, add(path, base), sub(sub(length, base), 5), cursor, size, path, length);
+  return add(cursor, size);
+}
+
+fn sources(project, cursor, limit) {
+  cursor = unit(project, text.compiler_path, cursor, limit);
+  cursor = unit(project, text.constants_path, cursor, limit);
+  cursor = unit(project, text.lexer_path, cursor, limit);
+  cursor = unit(project, text.parser_path, cursor, limit);
+  cursor = unit(project, text.span_path, cursor, limit);
+  cursor = unit(project, text.symbols_path, cursor, limit);
+  cursor = unit(project, text.binary_path, cursor, limit);
+  cursor = unit(project, text.emitter_path, cursor, limit);
+  cursor = unit(project, text.operands_path, cursor, limit);
+  cursor = unit(project, text.request_path, cursor, limit);
+  cursor = unit(project, text.incremental_path, cursor, limit);
+  cursor = unit(project, text.messages_path, cursor, limit);
+  cursor = unit(project, text.report_path, cursor, limit);
+  cursor = unit(project, text.runtime_path, cursor, limit);
+  return unit(project, text.browser_path, cursor, limit);
+}
+
+fn base64(out, data, size) {
+  let alphabet = text.alphabet;
+  let i = 0;
+  while lt(i, size) {
+    let bits = shl(load8(add(data, i)), 16);
+    let second = lt(add(i, 1), size);
+    let third = lt(add(i, 2), size);
+    if second { bits = bitor(bits, shl(load8(add(data, add(i, 1))), 8)); }
+    if third { bits = bitor(bits, load8(add(data, add(i, 2)))); }
+    drop render.byte(out, load8(add(alphabet, shr(bits, 18))));
+    drop render.byte(out, load8(add(alphabet, bitand(shr(bits, 12), 63))));
+    if second { drop render.byte(out, load8(add(alphabet, bitand(shr(bits, 6), 63)))); }
+    else { drop render.byte(out, 61); }
+    if third { drop render.byte(out, load8(add(alphabet, bitand(bits, 63)))); }
+    else { drop render.byte(out, 61); }
+    i = add(i, 3);
+  }
+  return 0;
+}
+
+# Static UTF-8 messages live in the trusted module, outside its fixed arena.
+fn static_data(state) {
+  memory data emitter.data_limit;
+  let size = constants.size(state);
+  if lt(emitter.data_limit, size) { drop sys.message(text.messages_path); }
+  drop constants.write(state, data);
+  let section = binary.section(state, 11);
+  drop binary.byte(state, 1);
+  drop binary.byte(state, 0);
+  drop binary.byte(state, 0x41);
+  drop binary.signed(state, emitter.data_address);
+  drop binary.byte(state, 0x0b);
+  drop binary.unsigned(state, size);
+  let i = 0;
+  while lt(i, size) {
+    drop binary.byte(state, load8(add(data, i)));
+    i = add(i, 1);
+  }
+  return binary.finish(state, section);
+}
+
+fn embed(out, editor) {
+  let state = platform.source_memory(6291456);
+  if bitor(sys.error(state), eq(state, 0)) { drop sys.message(text.page); }
+  let project = add(state, 65536);
+  let code = add(state, 1310720);
+  let pages = 96;
+  if editor {
+    pages = 4;
+    drop unit(project, text.editor_path, add(state, 131072), code);
+  } else { drop sources(project, add(state, 131072), code); }
+  drop request.build(state, project, add(state, 2097152), code, pages);
+  if eq(editor, 0) { drop static_data(state); }
+  return base64(out, code, sub(load64(add(state, compiler.at_output)), code));
+}

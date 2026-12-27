@@ -1,0 +1,23 @@
+fn read(base, index) { return load32(add(index, base)); }
+fn write(base, index, value) {
+  store32(value, add(base, index));
+  return 0;
+}
+
+fn echo(uart, packet, index) {
+  while bitand(read(uart, 24), 16) {}
+  let value = bitand(read(uart, 0), 255);
+  store8(value, add(packet, index));
+  drop write(uart, 0, value);
+  return value;
+}
+
+fn main() {
+  memory packet 2;
+  let uart = 0x09000000;
+  # Echo each input before writing the pair in reverse order.
+  let pair = bitor(shl(echo(uart, packet, 1), 8), echo(uart, packet, 0));
+  if eq(pair, 0x6162) { drop host.write(1, packet, 2); }
+  if eq(echo(uart, packet, 1), 99) { drop write(uart, 0, 33); }
+  return 0;
+}

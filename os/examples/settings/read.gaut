@@ -20,9 +20,11 @@ fn main() {
       # version=0x... value=0x...
       store64(0x3d6e6f6973726576, line);
       store32(0x7830, add(line, 8));
+      # The two hex fields fill bytes 10..25 and 35..50 after the aligned
+      # stores have placed " value=0x" between them.
+      store64(0x65756c6176200000, add(line, 24));
+      store32(0x78303d, add(line, 32));
       drop hex(add(line, 10), exchange.version());
-      store64(0x303d65756c617620, add(line, 26));
-      store8(120, add(line, 34));
       drop hex(add(line, 35), exchange.value());
       store8(10, add(line, 51));
       drop host.write(1, line, 52);

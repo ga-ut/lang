@@ -1,0 +1,10 @@
+fn limit() { return 2; }
+
+fn main() {
+  memory block 16;
+  let offset = 4;
+  let address = add(block, offset);
+  let index = 0;
+  while lt(index, limit()) { index = add(index, 1); }
+  return load64(address);
+}

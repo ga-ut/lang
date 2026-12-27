@@ -1,0 +1,182 @@
+# Divide length * part by total without forming a double-width product.
+# For each successive bit of length, double the quotient and remainder,
+# then add part if the bit is set. Subtract before adding at a carry.
+fn ratio(length, part, total, nearest) {
+  let result = 0;
+  if total {
+    if lt(total, part) { part = total; }
+    let remainder = 0;
+    let bits = 64;
+    while bits {
+      bits = sub(bits, 1);
+      result = shl(result, 1);
+      let gap = sub(total, remainder);
+      if lt(remainder, gap) { remainder = add(remainder, remainder); }
+      else { remainder = sub(remainder, gap); result = add(result, 1); }
+      if bitand(shr(length, bits), 1) {
+        gap = sub(total, remainder);
+        if lt(part, gap) { remainder = add(remainder, part); }
+        else { remainder = sub(part, gap); result = add(result, 1); }
+      }
+    }
+    if nearest {
+      if eq(lt(remainder, sub(total, remainder)), 0) { result = add(result, 1); }
+    }
+  }
+  return result;
+}
+
+fn divide(value, divisor) { return ratio(value, 1, divisor, 0); }
+fn share(part, total) { return ratio(1000, part, total, 1); }
+
+# Called only on a side with at least two pixels.
+fn cut(length, part, total) {
+  let extent = ratio(length, part, total, 1);
+  if eq(extent, 0) { extent = 1; }
+  if eq(extent, length) { extent = sub(length, 1); }
+  return extent;
+}
+
+fn rect(out, x, y, width, height) {
+  store64(x, out);
+  store64(y, add(out, 8));
+  store64(width, add(out, 16));
+  store64(height, add(out, 24));
+  return 0;
+}
+
+# Each nonempty row carries its output address and its weight. The first
+# row of a group also holds its total, exclusive end and current bounds.
+# Dividing it makes two adjacent groups. Visit the left group again first.
+fn split(first, end) {
+  let total = load64(add(first, 16));
+  let left = load64(add(first, 8));
+  let middle = add(first, 32);
+  # Moving the next row left improves balance exactly when the remaining
+  # right side would outweigh the old left. Ties keep the earlier cut.
+  while lt(left, sub(total, add(left, load64(add(middle, 8))))) {
+    left = add(left, load64(add(middle, 8)));
+    middle = add(middle, 32);
+  }
+  store64(left, add(first, 16));
+  store64(middle, add(first, 24));
+  store64(sub(total, left), add(middle, 16));
+  store64(end, add(middle, 24));
+
+  let box = load64(first);
+  let x = load64(box);
+  let y = load64(add(box, 8));
+  let width = load64(add(box, 16));
+  let height = load64(add(box, 24));
+  if lt(width, height) {
+    let top = cut(height, left, total);
+    store64(top, add(box, 24));
+    drop rect(load64(middle), x, add(y, top), width, sub(height, top));
+  } else {
+    let span = cut(width, left, total);
+    store64(span, add(box, 16));
+    drop rect(load64(middle), add(x, span), y, sub(width, span), height);
+  }
+  return 0;
+}
+
+# One pixel cannot be split. Give it to the largest item in this group.
+fn pixel(first, end) {
+  let winner = first;
+  let row = add(first, 32);
+  while lt(row, end) {
+    if lt(load64(add(winner, 8)), load64(add(row, 8))) { winner = row; }
+    row = add(row, 32);
+  }
+  if lt(first, winner) {
+    let box = load64(first);
+    drop rect(load64(winner), load64(box), load64(add(box, 8)), 1, 1);
+    drop rect(box, 0, 0, 0, 0);
+  }
+  return 0;
+}
+
+# Up to 200 ranked items plus one remainder. Supply distinct aligned
+# buffers of count words and count rectangles, both in original row order.
+# Coordinates start at the top left. Zero weights have empty rectangles.
+fn build(weights, count, rects, width, height) {
+  memory rows 6432;
+  let invalid = bitor(lt(201, count), bitor(eq(width, 0), eq(height, 0)));
+  if count {
+    if bitor(eq(weights, 0), eq(rects, 0)) { invalid = 1; }
+    if bitand(bitor(weights, rects), 7) { invalid = 1; }
+  }
+  let total = 0;
+  let end = rows;
+  let i = 0;
+  while bitand(eq(invalid, 0), lt(i, count)) {
+    let weight = load64(add(weights, mul(i, 8)));
+    let box = add(rects, mul(i, 32));
+    drop rect(box, 0, 0, 0, 0);
+    if weight {
+      total = add(total, weight);
+      if lt(total, weight) { invalid = 1; }
+      store64(box, end);
+      store64(weight, add(end, 8));
+      end = add(end, 32);
+    }
+    i = add(i, 1);
+  }
+  if bitand(eq(invalid, 0), lt(0, total)) {
+    drop rect(load64(rows), 0, 0, width, height);
+    store64(total, add(rows, 16));
+    store64(end, add(rows, 24));
+    let first = rows;
+    while lt(first, end) {
+      let limit = load64(add(first, 24));
+      let bounds = load64(first);
+      if eq(add(first, 32), limit) { first = limit; }
+      else {
+        if bitand(eq(load64(add(bounds, 16)), 1), eq(load64(add(bounds, 24)), 1)) {
+          drop pixel(first, limit);
+          first = limit;
+        } else { drop split(first, limit); }
+      }
+    }
+  }
+  return invalid;
+}
+
+# The list has a 357 point viewport and a 38 point row pitch. A partial
+# row at each edge can make eleven rows visible at once.
+fn pitch() { return 38; }
+fn viewport() { return 357; }
+fn capacity() { return 11; }
+
+fn document_height(count) {
+  let height = mul(count, pitch());
+  if lt(height, viewport()) { height = viewport(); }
+  return height;
+}
+
+# NSClipView uses an unflipped document. Its bounds origin is a binary64
+# distance from the bottom. Clamp overscroll at either end. Keep half
+# points on Retina displays so a row at the bottom is never skipped.
+fn visible_rows(out, count, origin) {
+  let limit = mul(sub(document_height(count), viewport()), 2);
+  let bottom = 0;
+  let exponent = shr(origin, 52);
+  if bitand(lt(1021, exponent), lt(exponent, 2048)) {
+    bottom = limit;
+    if lt(exponent, 1036) {
+      let mantissa = bitor(bitand(origin, 0xfffffffffffff), 0x10000000000000);
+      bottom = shr(mantissa, sub(1074, exponent));
+      if lt(limit, bottom) { bottom = limit; }
+    }
+  }
+  let offset = sub(limit, bottom);
+  let step = mul(pitch(), 2);
+  let first = divide(offset, step);
+  let end = divide(add(add(offset, mul(viewport(), 2)), sub(step, 1)), step);
+  if lt(count, end) { end = count; }
+  store64(first, out);
+  store64(end, add(out, 8));
+  return sub(end, first);
+}
+
+fn slot(index) { return sub(index, mul(capacity(), divide(index, capacity()))); }

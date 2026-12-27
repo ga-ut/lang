@@ -1,0 +1,9 @@
+fn main() {
+  return load64(make());
+}
+
+fn make() {
+  memory block 8;
+  store64(42, block);
+  return block;
+}

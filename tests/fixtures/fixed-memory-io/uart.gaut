@@ -1,0 +1,27 @@
+# Profile 2 only. Direct PL011 writes bracket two reads into the same buffer.
+fn marker(byte) {
+  while bitand(load32(0x09000018), 32) {}
+  store32(byte, 0x09000000);
+  return 0;
+}
+
+fn emit(end) {
+  return host.write(1, sub(end, 4), 4);
+}
+
+fn main() {
+  memory packet 9;
+  let end = add(packet, 9);
+  # The raw reader accepts an empty range. The framed reader needs a header.
+  let failed = host.read(3, end, 0);
+  failed = bitor(failed, bitxor(host.read(0, end, 0), 0xffffffffffffffff));
+  drop marker(91);
+  # A four-byte transfer at byte five has no word alignment requirement.
+  failed = bitor(failed, bitxor(host.read(3, sub(end, 4), 4), 4));
+  failed = bitor(failed, bitxor(emit(end), 4));
+  store8(1, packet);
+  failed = bitor(failed, bitxor(host.read(3, sub(end, 1), load8(packet)), 1));
+  failed = bitor(failed, bitxor(host.write(1, sub(end, 1), 1), 1));
+  if eq(failed, 0) { drop marker(93); }
+  return failed;
+}

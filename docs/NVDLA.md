@@ -69,7 +69,9 @@ with bias −3 and prints `02 03 06 07` from the reply. [Example app](../os/exam
 The client selects target `0x414c44564e` and interface version 1. Its
 payload is an unsigned byte offset from the sender's exchange record. The
 supervisor accepts the complete 27-byte span only at offsets 48 through
-917477 inclusive. It checks the version, span and deadline before staging
+917477 inclusive. The board excludes its exchange prefix and calls
+`span.contains` with the cell extent, the supplied offset and the packet
+size. It checks the version, span and deadline before staging
 any bytes. On return, `exchange.status()` is 1 for success, 2 for a
 rejected request or failed probe, or 4 for a timeout. `exchange.value()`
 contains four row-major bytes packed least significant byte first on
@@ -153,6 +155,9 @@ verification tools. All guest code, including the CPU oracle, is Gaut.
 One 32-request run under user-mode translation emitted every expected byte
 but failed during simulator exit. The same workload completed with exit
 status zero on a full x86-64 Linux guest running the official simulator.
+During the AArch64 address-selection tests a service run in a full
+guest also exited with status 139 after emitting the expected reply.
+Two subsequent boots with the same images passed all four scenarios.
 The acceptance includes both the UART comparison and the simulator status.
 [Recorded build and execution results](../os/VERIFIED)
 
@@ -160,6 +165,8 @@ The acceptance includes both the UART comparison and the simulator status.
 
 From the repository root, assemble the application session. The same Gaut
 compiler and repository tools run on AArch64 Linux using `dist/gaut-linux`.
+The session driver uses the same request encoder as the repository tools.
+It writes the requests and a final shutdown frame to standard output.
 
 ```sh
 work=$(mktemp -d)
@@ -168,11 +175,7 @@ board=os/boards/nvdla-vp/resident
 ./dist/gaut run . build dist/gaut-os.img gaut-os "$board" "$work/guest.img"
 ./dist/gaut build . "$work/tools"
 cp tests/fixtures/nvdla-v1/platform.lua "$work/platform.lua"
-while read -r mode source; do
-  "$work/tools" request "$mode" "$source" "$work/frame" || exit 1
-  cat "$work/frame"
-done < "$fixture/session.tsv" > "$work/input.bin"
-dd if=/dev/zero bs=16 count=1 >> "$work/input.bin" 2>/dev/null
+./dist/gaut run "$fixture" > "$work/input.bin"
 vp=nvdla/vp@sha256:3c6e810dcc0ebf3321c01c47828a8bbf51cf12c515618d9176130f8f93d5d874
 ```
 
@@ -182,12 +185,12 @@ compiler diagnostic, three successful center-tap runs, one signed filter
 compared byte by byte to the Gaut CPU implementation at the last legal
 packet offset, two rejected offsets, a zero-deadline timeout, two EL0
 device-access faults and a successful ordinary counter request.
-[Session inputs](../tests/fixtures/nvdla-resident/session.tsv) ·
+[Gaut session driver](../tests/fixtures/nvdla-resident/session.gaut) ·
 [Expected UART](../tests/fixtures/nvdla-resident/expected.txt) ·
 [CPU comparison in the app](../tests/fixtures/nvdla-resident/boundary/app.gaut)
 
 For the compiler fixed point, give a fresh boot the following input. The
-first request stream stores all 19 modules and selects them in manifest
+first request stream stores all compiler modules and selects them in manifest
 order. The 24-byte second request selects the same catalog in storage
 order. The generated compiler builds and compares the next image inside
 Gaut OS. It then compiles and runs the accelerator app.

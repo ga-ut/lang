@@ -1,0 +1,146 @@
+# Page zero holds the worker mailbox, UTF-8 messages and compiler log.
+# A failure unwinds to the worker before a message reuses page 20.
+fn fail(hint, offset) {
+  store64(hint, 4120);
+  store64(offset, 4128);
+  host.exit(2);
+  return 0;
+}
+
+fn exit(status) {
+  host.exit(status);
+  return 0;
+}
+
+fn copy(out, start, end) {
+  while lt(start, end) {
+    store8(load8(start), out);
+    start = add(start, 1);
+    out = add(out, 1);
+  }
+  return out;
+}
+
+fn log(fd, address, size) {
+  let used = load64(4144);
+  if bitor(eq(eq(fd, 2), 0), lt(sub(49152, used), size)) { drop fail(messages.log_error, 0); }
+  if eq(span.contains(6291456, address, size), 0) { drop fail(messages.log_error, 0); }
+  drop copy(add(16384, used), address, add(address, size));
+  store64(add(used, size), 4144);
+  return size;
+}
+
+# Textarea columns use UTF-16. Count each UTF-8 lead byte once, or twice
+# for a supplementary character, and skip its continuation bytes.
+fn locate(offset) {
+  let line = 1;
+  let column = 1;
+  let i = 0;
+  while bitand(lt(i, offset), lt(i, load64(4136))) {
+    let ch = load8(add(1179648, i));
+    if eq(ch, 10) { line = add(line, 1); column = 1; }
+    else {
+      if eq(eq(bitand(ch, 192), 128), 0) { column = add(column, add(1, lt(239, ch))); }
+    }
+    i = add(i, 1);
+  }
+  store64(line, 4152);
+  store64(column, 4160);
+  return 0;
+}
+
+fn until(at, end, delimiter) {
+  while bitand(lt(at, end), eq(eq(load8(at), delimiter), 0)) { at = add(at, 1); }
+  return at;
+}
+
+fn number(at, end) {
+  let n = 0;
+  while lt(at, end) {
+    n = add(mul(n, 10), sub(load8(at), 48));
+    at = add(at, 1);
+  }
+  return n;
+}
+
+fn append(out, hint) {
+  return copy(out, hint, until(hint, 16384, 0));
+}
+
+fn matches(reason, end, prefix, size) {
+  let match = 0;
+  if eq(lt(sub(end, reason), size), 0) {
+    match = symbols.span_equal(reason, size, prefix, size);
+  }
+  return match;
+}
+
+fn arity(out, name, end) {
+  let after = until(name, end, 32);
+  let expected = add(after, 11);  # " (expected "
+  let comma = until(expected, end, 44);
+  let actual = add(comma, 6);      # ", got "
+  out = append(copy(out, name, after), messages.arity);
+  store8(32, out);
+  out = append(copy(add(out, 1), expected, comma), messages.expected);
+  store8(32, out);
+  return append(copy(add(out, 1), actual, until(actual, end, 41)), messages.actual);
+}
+
+fn explain(out, reason, end, hint) {
+  if matches(reason, end, messages.unknown_prefix, messages.unknown_prefix.size) { hint = messages.unknown; }
+  if matches(reason, end, messages.bounds_prefix, messages.bounds_prefix.size) { hint = messages.bounds; }
+  if matches(reason, end, messages.alignment_prefix, messages.alignment_prefix.size) { hint = messages.alignment; }
+  if matches(reason, end, messages.expired_prefix, messages.expired_prefix.size) { hint = messages.expired; }
+  if matches(reason, end, messages.workspace_prefix, messages.workspace_prefix.size) { hint = messages.workspace; }
+  if matches(reason, end, messages.read_only_prefix, messages.read_only_prefix.size) { hint = messages.read_only; }
+  if matches(reason, end, messages.arity_prefix, messages.arity_prefix.size) {
+    out = arity(out, add(reason, add(messages.arity_prefix.size, 1)), end);
+  } else { out = append(out, hint); }
+  if lt(reason, end) {
+    store8(32, out);
+    store8(40, add(out, 1));
+    out = copy(add(out, 2), reason, end);
+    store8(41, out);
+    out = add(out, 1);
+  }
+  return out;
+}
+
+fn diagnostic(out) {
+  let hint = messages.syntax;
+  let reason = 16384;
+  let end = until(reason, add(reason, load64(4144)), 10);
+  # A deferred compiler error starts with main.gaut:line:column: module app:
+  if matches(reason, end, browser.filename, browser.filename.size) {
+    let line = add(reason, add(browser.filename.size, 1));
+    let column = add(until(line, end, 58), 1);
+    let stop = until(column, end, 58);
+    let row = number(line, sub(column, 1));
+    let source = 1179648;
+    while lt(1, row) {
+      source = add(until(source, add(1179648, load64(4136)), 10), 1);
+      row = sub(row, 1);
+    }
+    drop locate(add(sub(source, 1179648), sub(number(column, stop), 1)));
+    reason = add(until(add(stop, 1), end, 58), 2);
+  } else {
+    let cursor = load64(add(1048576, compiler.at_source));
+    if load64(add(1048576, compiler.at_token_kind)) { cursor = load64(add(1048576, compiler.at_token_start)); }
+    if lt(sub(cursor, 1179648), load64(4136)) {
+      if lt(127, load8(cursor)) { hint = messages.ascii; }
+    }
+    drop locate(sub(cursor, 1179648));
+  }
+  return explain(out, reason, end, hint);
+}
+
+fn message() {
+  let hint = load64(4120);
+  let out = 1310720;
+  if hint {
+    drop locate(load64(4128));
+    out = append(out, hint);
+  } else { out = diagnostic(out); }
+  return sub(out, 1310720);
+}

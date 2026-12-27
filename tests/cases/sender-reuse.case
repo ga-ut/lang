@@ -1,0 +1,70 @@
+# The test compiler prints "build" once per request.build call.
+request	gaut-os	tests/fixtures/sender-builds
+artifact	observed
+kernel	observed
+
+# Each installation must start clean while the counter survives every request.
+request	cell-owner-v2	os/examples/counter/owner.gaut
+request	cell-request-v2	tests/fixtures/sender-reuse
+request	cell-request-v2	tests/fixtures/sender-reuse
+
+# Change one byte in the second module at the same length, then restore it.
+begin	cell-request-v2
+file	sender	tests/fixtures/sender-reuse/sender.gaut
+source	step
+line	fn amount() { return 3; }
+end-source	26
+emit
+request	cell-request-v2	tests/fixtures/sender-reuse
+
+# Another command replaces the compiler output before this sender returns.
+request	test	tests/fixtures/native-test/success.gaut
+request	cell-request-v2	tests/fixtures/sender-reuse
+
+# Reject a one-byte source error, then run the valid sender twice more.
+begin	cell-request-v2
+file	sender	tests/fixtures/sender-reuse/sender.gaut
+source	step
+line	fn amount() { return ?; }
+end-source	26
+emit
+request	cell-request-v2	tests/fixtures/sender-reuse
+request	cell-request-v2	tests/fixtures/sender-reuse
+shutdown
+
+expect	gaut-os: ready\n
+expect	build\ngaut-os: test passed\ngaut-os: ready\n
+expect	build\n1\ngaut-os: test passed\ngaut-os: ready\n
+expect	2\ngaut-os: test passed\ngaut-os: ready\n
+expect	build\n5\ngaut-os: test passed\ngaut-os: ready\n
+expect	build\n6\ngaut-os: test passed\ngaut-os: ready\n
+expect	gaut-os: received 1\nbuild\ngaut-os: test passed\ngaut-os: ready\n
+expect	build\n7\ngaut-os: test passed\ngaut-os: ready\n
+expect	build\ngaut: invalid source\ngaut-os: ready\n
+expect	build\n8\ngaut-os: test passed\ngaut-os: ready\n
+expect	9\ngaut-os: test passed\ngaut-os: ready\n
+boot
+
+# A real command-19 warm build must reload its old bank after a sender
+# occupied it. Compare both exported images with an independent clean build.
+kernel	resident
+begin	gaut-os
+source	demo
+line	fn main() { return 0; }
+end-source
+emit
+artifact	clean
+flash	workspace.flash
+console	store demo\nfn main() { return 0; }\n.\nrebuild\nexit\n
+expect	gaut-os: ready\ngaut-os: stored demo\ngaut-os: ready\n
+expect	compile demo\ngaut-os: image\n
+export	clean
+request	cell-owner-v2	os/examples/counter/owner.gaut
+request	cell-request-v2	tests/fixtures/sender-reuse
+request	cell-request-v2	tests/fixtures/sender-reuse
+console	rebuild\nexit\n
+expect	gaut-os: ready\ngaut-os: test passed\ngaut-os: ready\n
+expect	1\ngaut-os: test passed\ngaut-os: ready\n
+expect	2\ngaut-os: test passed\ngaut-os: ready\n
+expect	reuse demo\ngaut-os: image\n
+export	clean

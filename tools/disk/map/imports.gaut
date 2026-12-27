@@ -1,0 +1,61 @@
+const module = "api";
+
+const library_1 = "/System/Library/Frameworks/AppKit.framework/AppKit";
+const library_2 = "/usr/lib/libobjc.A.dylib";
+
+const class_named = "objc_getClass";
+const class_named_abi = "w:w";
+
+const selector = "sel_registerName";
+const selector_abi = "w:w";
+
+const get = "objc_msgSend";
+const get_abi = "w:ww";
+
+const get_with = "objc_msgSend";
+const get_with_abi = "w:www";
+
+const get_pair = "objc_msgSend";
+const get_pair_abi = "w:wwww";
+
+const get_button = "objc_msgSend";
+const get_button_abi = "w:wwwww";
+
+const get_scalar = "objc_msgSend";
+const get_scalar_abi = "w:wwd";
+
+const init_window = "objc_msgSend";
+const init_window_abi = "w:wwrwwb";
+
+const check = "objc_msgSend";
+const check_abi = "b:ww";
+
+const accept = "objc_msgSend";
+const accept_abi = "b:www";
+
+const send = "objc_msgSend";
+const send_abi = "v:ww";
+
+const set = "objc_msgSend";
+const set_abi = "v:www";
+
+const set_flag = "objc_msgSend";
+const set_flag_abi = "v:wwb";
+
+const set_frame = "objc_msgSend";
+const set_frame_abi = "v:wwr";
+
+const next_event = "objc_msgSend";
+const next_event_abi = "w:wwwwwb";
+
+const color = "objc_msgSend";
+const color_abi = "w:wwdddd";
+
+const set_scalar = "objc_msgSend";
+const set_scalar_abi = "v:wwd";
+
+const set_point = "objc_msgSend";
+const set_point_abi = "v:wwdd";
+
+const copy_value = "objc_msgSend";
+const copy_value_abi = "v:wwww";

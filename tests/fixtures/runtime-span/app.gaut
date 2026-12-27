@@ -1,0 +1,46 @@
+const zero = "0";
+const prefix = "42x";
+const maximum = "18446744073709551615";
+const overflow = "18446744073709551616";
+
+fn numbers() {
+  memory out 8;
+  let ok = span.parse(zero, zero.size, out);
+  ok = bitand(ok, eq(load64(out), 0));
+  ok = bitand(ok, span.parse(maximum, maximum.size, out));
+  ok = bitand(ok, eq(load64(out), 0xffffffffffffffff));
+  ok = bitand(ok, span.parse(prefix, 2, out));
+  ok = bitand(ok, eq(span.parse(prefix, prefix.size, out), 0));
+  ok = bitand(ok, eq(span.parse(overflow, overflow.size, out), 0));
+  ok = bitand(ok, eq(span.parse(zero, 0, out), 0));
+  ok = bitand(ok, eq(span.parse(add(prefix, 2), 1, out), 0));
+  return bitand(ok, eq(load64(out), 42));
+}
+
+fn regions() {
+  let ok = span.words(16, 8, 8);
+  ok = bitand(ok, span.words(16, 16, 0));
+  ok = bitand(ok, eq(span.words(16, 4, 8), 0));
+  ok = bitand(ok, eq(span.words(16, 8, 7), 0));
+  return bitand(ok, eq(span.words(0xffffffffffffffff, 0xfffffffffffffff8, 8), 0));
+}
+
+fn main() {
+  memory block 16;
+  memory control 8;
+  let fits = bitand(span.contains(16, 8, 8), span.contains(16, 16, 0));
+  fits = bitand(fits, bitand(numbers(), regions()));
+  let overrun = bitor(span.contains(16, 17, 0), span.contains(16, 8, 9));
+  let wraps = span.contains(0xffffffffffffffff, 0xfffffffffffffff8, 16);
+
+  store64(8, control);
+  let offset = load64(control);
+  let value = 0;
+  if span.contains(16, offset, 8) {
+    let address = add(block, offset);
+    store64(42, address);
+    value = load64(address);
+  }
+
+  return bitor(bitor(overrun, wraps), eq(bitand(fits, eq(value, 42)), 0));
+}

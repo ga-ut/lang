@@ -1,0 +1,205 @@
+# One literal per declaration. The adapter for platform imports uses the
+# same decoder without opening a project or allocating symbol tables.
+const keyword = "const";
+const suffix = ".size";
+const record_size = 40;
+const byte_limit = 65536;
+
+fn is_declaration(state) {
+  let found = 0;
+  if eq(load64(add(state, compiler.at_token_kind)), 1) {
+    found = symbols.span_equal(load64(add(state, compiler.at_token_start)), load64(add(state, compiler.at_token_size)), keyword, keyword.size);
+  }
+  return found;
+}
+
+fn escaped(state, byte) {
+  let value = 0;
+  if eq(byte, 110) { value = 10; }
+  if eq(byte, 114) { value = 13; }
+  if eq(byte, 116) { value = 9; }
+  if bitor(eq(byte, 34), eq(byte, 92)) { value = byte; }
+  if eq(value, 0) { drop compiler.fail(state); }
+  return value;
+}
+
+# Keep UTF-8 verbatim. Restrict the first continuation byte to exclude
+# overlong encodings, surrogate code points and values above U+10FFFF.
+fn read_string(state, out, limit) {
+  let cursor = load64(state);
+  let end = load64(add(state, compiler.at_source_end));
+  let start = out;
+  let reading = 1;
+  let left = 0;
+  let low = 128;
+  let high = 191;
+  while reading {
+    store64(cursor, add(state, compiler.at_token_start));
+    if bitor(eq(cursor, end), eq(out, limit)) { drop compiler.fail(state); }
+    let byte = load8(cursor);
+    cursor = add(cursor, 1);
+    if left {
+      if bitor(lt(byte, low), lt(high, byte)) { drop compiler.fail(state); }
+      low = 128;
+      high = 191;
+      left = sub(left, 1);
+    } else {
+      if lt(byte, 128) {
+        if bitor(lt(byte, 32), eq(byte, 127)) { drop compiler.fail(state); }
+        if eq(byte, 34) { reading = 0; byte = 0; }
+        if eq(byte, 92) {
+          if eq(cursor, end) { drop compiler.fail(state); }
+          byte = escaped(state, load8(cursor));
+          cursor = add(cursor, 1);
+        }
+      } else {
+        if bitor(lt(byte, 194), lt(244, byte)) { drop compiler.fail(state); }
+        left = add(1, add(lt(223, byte), lt(239, byte)));
+        if eq(byte, 224) { low = 160; }
+        if eq(byte, 237) { high = 159; }
+        if eq(byte, 240) { low = 144; }
+        if eq(byte, 244) { high = 143; }
+      }
+    }
+    store8(byte, out);
+    out = add(out, 1);
+  }
+  store64(cursor, state);
+  drop lexer.next_token(state);
+  return sub(out, start);
+}
+
+fn read_declaration(state, record, out, limit) {
+  if eq(is_declaration(state), 0) { drop compiler.fail(state); }
+  drop lexer.next_token(state);
+  drop lexer.require_kind(state, 1);
+  let name = load64(add(state, compiler.at_token_start));
+  let length = load64(add(state, compiler.at_token_size));
+  if symbols.span_has_dot(name, length) { drop compiler.fail(state); }
+  store64(name, record);
+  store64(length, add(record, 8));
+  drop lexer.next_token(state);
+  drop lexer.consume(state, 8);
+  let bytes = 0;
+  if eq(load64(add(state, compiler.at_token_kind)), 2) {
+    store64(load64(add(state, compiler.at_token_word)), add(record, 16));
+    drop lexer.next_token(state);
+  } else {
+    drop lexer.require_kind(state, 10);
+    bytes = read_string(state, out, limit);
+  }
+  drop lexer.consume(state, 9);
+  return bytes;
+}
+
+fn size(state) { return load64(add(state, compiler.at_byte_count)); }
+
+# Collection owns a contiguous run of records. Only byte literals have
+# a tail. Omit table alignment padding from the packed program data.
+fn write(state, destination) {
+  let item = load64(add(state, compiler.at_constants));
+  let end = add(destination, size(state));
+  while lt(destination, end) {
+    let data = add(item, record_size);
+    let bytes = load64(add(item, 24));
+    item = add(data, compiler.aligned(bytes));
+    while bytes {
+      store8(load8(data), destination);
+      data = add(data, 1);
+      destination = add(destination, 1);
+      bytes = sub(bytes, 1);
+    }
+  }
+  return 0;
+}
+
+fn body_slot(state, index) { return add(symbols.module_at(state, index), 24); }
+fn body(state, index) { return load64(body_slot(state, index)); }
+
+fn declare(state, index) {
+  let item = compiler.table_space(state, record_size);
+  let data = add(item, record_size);
+  let limit = add(data, sub(byte_limit, size(state)));
+  let end = load64(add(state, compiler.at_table_end));
+  if lt(end, limit) { limit = end; }
+  let bytes = read_declaration(state, item, data, limit);
+  let name = load64(item);
+  let length = load64(add(item, 8));
+  if bitor(symbols.canonical_find(state, name, length), symbols.find(state, name, length, index, symbols.constant_link)) {
+    store64(name, add(state, compiler.at_token_start));
+    drop compiler.fail(state);
+  }
+  if bytes {
+    drop compiler.table_space(state, bytes);
+    store64(size(state), add(item, 16));
+    store64(add(size(state), bytes), add(state, compiler.at_byte_count));
+  }
+  store64(bytes, add(item, 24));
+  return symbols.bind(state, item, name, length, index, symbols.constant_link);
+}
+
+# Resolve forward references without registering any function out of order.
+# Preserve each original source span for diagnostics and cache comparisons.
+fn collect(state, project) {
+  store64(compiler.table_space(state, 0), add(state, compiler.at_constants));
+  store64(0, add(state, compiler.at_byte_count));
+  let mask = 0;
+  let index = 0;
+  if lt(64, load64(add(project, 24))) { drop compiler.fail(state); }
+  while lt(index, load64(add(project, 24))) {
+    let unit = request.entry(project, index);
+    drop symbols.module_add(state, load64(unit), load64(add(unit, 8)));
+    let source = load64(add(unit, 16));
+    let end = add(source, load64(add(unit, 24)));
+    store64(index, add(state, compiler.at_unit));
+    store64(source, state);
+    store64(end, add(state, compiler.at_source_end));
+    drop lexer.next_token(state);
+    if eq(load64(add(state, compiler.at_token_kind)), 0) { drop compiler.fail(state); }
+    while is_declaration(state) {
+      mask = bitor(mask, shl(1, index));
+      drop declare(state, index);
+    }
+    if load64(add(state, compiler.at_token_kind)) { end = load64(add(state, compiler.at_token_start)); }
+    store64(end, body_slot(state, index));
+    index = add(index, 1);
+  }
+  store64(mask, add(state, compiler.at_const_mask));
+  store64(0, add(state, compiler.at_unit));
+  return 0;
+}
+
+fn named(state, name, length) {
+  return symbols.resolve(state, name, length, load64(add(state, compiler.at_unit)), symbols.constant_link);
+}
+
+# Return the same token kind as a word literal or a static address (11).
+# A size refers to the payload only. The zero terminator is addressable.
+fn resolve(state) {
+  let kind = load64(add(state, compiler.at_token_kind));
+  if bitand(eq(kind, 1), lt(0, load64(add(state, compiler.at_const_mask)))) {
+    let name = load64(add(state, compiler.at_token_start));
+    let length = load64(add(state, compiler.at_token_size));
+    let item = named(state, name, length);
+    if item {
+      store64(load64(add(item, 16)), add(state, compiler.at_token_word));
+      let bytes = load64(add(item, 24));
+      kind = 2;
+      if bytes { kind = 11; store64(bytes, add(state, compiler.at_extent)); }
+    }
+    if lt(suffix.size, length) {
+      let prefix = sub(length, suffix.size);
+      if symbols.span_equal(add(name, prefix), suffix.size, suffix, suffix.size) {
+        let owner = named(state, name, prefix);
+        if owner {
+          if load64(add(owner, 24)) {
+            if item { drop compiler.fail(state); }
+            kind = 2;
+            store64(sub(load64(add(owner, 24)), 1), add(state, compiler.at_token_word));
+          }
+        }
+      }
+    }
+  }
+  return kind;
+}

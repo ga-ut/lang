@@ -9,6 +9,24 @@ one runtime value type (`word`), named functions and values, structured
 conditions and loops, fixed memory, explicit platform effects, and no hidden
 allocation or foreign runtime.
 
+## Gaut 0.6
+
+[Download v0.6.0](https://github.com/ga-ut/lang/releases/tag/v0.6.0) ·
+[Korean guide](https://ga-ut.github.io/lang/) ·
+[Playground](https://ga-ut.github.io/lang/#playground) ·
+[Language specification](docs/GAUT-SPEC.md)
+
+The 0.6 language is frozen for product development. The release archive
+contains the sources, examples, verification suite and four retained
+artifacts. From the extracted directory, check them with
+`(cd dist && shasum -a 256 -c SHA256SUMS)` or
+`(cd dist && sha256sum -c SHA256SUMS)`.
+
+The Playground compiles a single file in the browser. To build the guide
+and its embedded WebAssembly tools locally on Apple Silicon, run
+`./dist/gaut run tools/learn /tmp/index.html` from the repository root.
+Use `./dist/gaut-linux` on AArch64 Linux.
+
 ## Build and run a Gaut program
 
 Use `dist/gaut` on Apple Silicon or `dist/gaut-linux` on AArch64 Linux.
@@ -39,6 +57,36 @@ can run the same directory. The program copies up to 64 KiB.
 
 [Copy project](gaut/examples/copy/gaut.project) · [File-copy program](gaut/examples/copy/copy.gaut)
 
+## Open a macOS window
+
+On an Apple Silicon Mac running macOS 12 or later, run the following
+command from a graphical login session. Click the button to close the window.
+
+```sh
+./dist/gaut run gaut/examples/window
+```
+
+The [window example](gaut/examples/window/README.md) calls AppKit from
+Gaut. Its [macOS import table](docs/HOST-TOOLS.md#macos-function-imports)
+describes the native calls. The compiler writes the arm64 call adapters,
+dynamic bindings and executable signature directly. This example uses
+Apple's system frameworks and requires no Swift source or external linker.
+
+## Inspect a directory on Apple Silicon
+
+[Gaut Disk](tools/disk/README.md) reports disk usage, ranks large files and
+searches file names. It reads directory metadata and supports JSON output.
+
+```text
+./dist/gaut run tools/disk du gaut 10
+./dist/gaut run tools/disk find gaut .gaut 5 --json
+./dist/gaut run tools/disk --stats summary tests
+```
+
+Disk and a [sum example](gaut/examples/range-sum/sum.gaut) share the
+[parallel range runner](gaut/native/RANGES.md). Each project supplies
+the work for one range and the rule for merging its result.
+
 ## Run the repository checks
 
 The repository automation is an ordinary Gaut program. From the checkout root,
@@ -65,6 +113,23 @@ Linguist definition for it.
 [Linguist statistics and overrides](https://github.com/github-linguist/linguist/blob/main/docs/overrides.md#detectable)
 
 ## Compiler
+
+Define numeric values and static UTF-8 bytes with [module constants](docs/GAUT-SPEC.md#62-module-constants).
+`greeting` is a read-only address. `greeting.size` counts bytes before the final zero.
+
+```gaut
+const stdout = 1;
+const greeting = "Hello, Gaut!\n";
+
+fn main() {
+  drop host.write(stdout, greeting, greeting.size);
+  return 0;
+}
+```
+
+For a shared module, put the declarations in `strings.gaut`, list
+`text = strings.gaut` under `[modules]` and use `text.greeting` and
+`text.greeting.size`. [Complete example](tests/fixtures/constants)
 
 Unsigned `word` literals use ordinary decimal notation for quantities and a
 lowercase `0x` hexadecimal notation for addresses, masks, flags, and instruction
@@ -197,6 +262,12 @@ and checksums and decides whether the restored workspace is usable.
 The NVIDIA QBox board also boots the resident Gaut OS compiler. An isolated
 Gaut app can submit a 4×4 INT8 input and a 3×3 filter to NVDLA and read the
 four output bytes from its own exchange record. [Build and boot the NVDLA image](docs/NVDLA.md#reproduce-the-resident-os-boots) · [Example app](os/examples/nvdla-cell/app.gaut)
+
+The optional `virt-net` board runs the resident compiler with two Ethernet
+ports on a private QEMU hub. Run `./dist/gaut run . test ethernet` to build
+two generations of the board image, compare them and exercise the link.
+Cells send and receive raw frames through the supervisor.
+[Ethernet interface and memory layout](docs/OS.md#local-ethernet)
 
 ## Run a stateful cell
 
@@ -359,8 +430,8 @@ an output file.
 - `dist/gaut.elf`: retained hosted AArch64 compiler for fixed-point rebuilds
 - `dist/gaut-os.img`: retained freestanding compiler image
 - `docs/GAUT-SPEC.md`: language semantics and grammar
-- `docs/PRIMITIVES.tsv`: canonical value and memory primitives
-- `docs/EFFECTS.tsv`: canonical platform effects
+- `docs/PRIMITIVES.gaut`: canonical value and memory primitives
+- `docs/EFFECTS.gaut`: canonical platform effects
 - `docs/OS.md`: current machine and runtime boundary
 - `docs/ROADMAP.md`: next implementation gates
 - `os/VERIFIED`: current fixed-point and machine verification
@@ -387,9 +458,11 @@ compiler can now wait for delayed serial input through `WFI` without consuming
 a host CPU core. A rejected Gaut source emits the canonical compiler diagnostic
 and returns to `ready` without rebooting. Named sources, replacement order, and
 the compiler workspace survive clean shutdown through the profile-supplied CFI
-adapter. The emitter now retains one pending expression value in an existing
-register and uses the previous evaluation stack only when that bounded contract
-is insufficient. The compiler now assigns fixed local ranges from its acyclic
+adapter. The emitter can keep six expression operands in registers and
+spills live values at calls and on overflow. A load or store can use an
+[immediate or indexed address](docs/PERFORMANCE.md#aarch64-memory-operands)
+while preserving the order of explicit device accesses.
+The compiler assigns fixed local ranges from its acyclic
 call graph, so non-overlapping functions reuse storage without runtime work. The
 bounded catalog now keeps source payloads out of resident RAM and supports the
 full 64-unit request inventory. Full validation now precedes reachable-only

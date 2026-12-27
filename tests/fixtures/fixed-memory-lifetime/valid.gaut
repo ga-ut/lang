@@ -1,0 +1,18 @@
+fn main() {
+  memory block 8;
+  # The block belongs to main, so the returned address is still usable.
+  let edge = relay(block);
+  store8(42, sub(edge, 1));
+  let failed = bitxor(load8(last(block)), 42);
+  # A value read while the callee's own block was live can also escape.
+  return bitor(failed, bitxor(copy(last(block)), 42));
+}
+
+fn relay(p) { return end(p); }
+fn end(p) { return add(p, 8); }
+fn last(p) { return sub(relay(p), 1); }
+fn copy(p) {
+  memory scratch 1;
+  store8(load8(p), scratch);
+  return load8(scratch);
+}

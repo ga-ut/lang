@@ -1,0 +1,89 @@
+# A failed TX or invalid descriptor leaves DMA ownership uncertain.
+# Reinitialize before reuse. An idle RX stays posted across a timeout.
+fn online() {
+  if eq(load64(board.ready), 0) {
+    if net.initialize(0) { store64(net.initialize(1), board.ready); }
+  }
+  return load64(board.ready);
+}
+
+fn receive(port, action, destination, capacity, result) {
+  let queue = board.receive_queue(port);
+  let immediate = eq(action, protocol.try_receive());
+  let completion = net.completion(queue);
+  if eq(bitor(immediate, completion), 0) { completion = interrupt.receive(port); }
+  let status = protocol.unavailable();
+  if eq(completion, 0) {
+    status = protocol.timeout();
+    if immediate { status = protocol.empty(); }
+  }
+  if eq(completion, 1) {
+    let length = net.frame_length(load32(add(board.used(queue), 8)));
+    status = protocol.dropped();
+    if length {
+      if eq(action, protocol.reflect()) {
+        status = protocol.unavailable();
+        if net.reflect(port, length) { status = protocol.ok(); }
+      } else {
+        if span.contains(capacity, 0, length) {
+          drop net.copy(destination, net.frame(queue), length);
+          status = protocol.ok();
+        }
+      }
+      if eq(status, protocol.ok()) { store64(length, result); }
+    }
+    if bitor(eq(status, protocol.ok()), eq(status, protocol.dropped())) { drop net.post_receive(port); }
+  }
+  return status;
+}
+
+fn transfer(sender, value, result) {
+  let port = shr(value, 56);
+  let action = bitand(shr(value, 48), 255);
+  let count = bitand(shr(value, 32), 65535);
+  let offset = bitand(value, 0xffffffff);
+  let sending = eq(action, protocol.send());
+  let reading = bitor(eq(action, protocol.receive()), eq(action, protocol.try_receive()));
+  let valid = bitor(sending, reading);
+  if eq(action, protocol.reflect()) {
+    valid = eq(bitor(count, offset), 0);
+  } else {
+    valid = bitand(valid, bitand(lt(0, count), eq(lt(protocol.maximum(), count), 0)));
+    valid = bitand(valid, eq(lt(offset, cell.exchange_prefix_size()), 0));
+    valid = bitand(valid, span.contains(917504, offset, count));
+  }
+  let status = protocol.rejected();
+  if bitand(valid, lt(port, 2)) {
+    status = protocol.unavailable();
+    if online() {
+      if sending {
+        let queue = board.transmit_queue(port);
+        drop net.copy(net.frame(queue), add(sender, offset), count);
+        if net.transmit(port, board.buffer(queue), count) {
+          store64(count, result);
+          status = protocol.ok();
+        }
+      } else {
+        status = receive(port, action, add(sender, offset), count, result);
+      }
+    }
+    if eq(status, protocol.unavailable()) { store64(0, board.ready); }
+  }
+  return status;
+}
+
+fn request(sender) {
+  let mine = eq(load64(add(sender, 8)), protocol.target());
+  if mine {
+    let result = add(sender, 24);
+    let value = load64(result);
+    store64(0, result);
+    let status = protocol.rejected();
+    if eq(load64(add(sender, 16)), protocol.version()) {
+      status = transfer(sender, value, result);
+    }
+    store64(status, sender);
+    store64(protocol.version(), add(sender, 16));
+  }
+  return mine;
+}

@@ -1,0 +1,7 @@
+[targets.macos]
+@imports = imports.gaut
+text = strings.gaut
+span = ../../compiler/span.gaut
+sys = ../../native/sys.gaut
+appkit = ../../adapters/macos/appkit.gaut
+app = main.gaut

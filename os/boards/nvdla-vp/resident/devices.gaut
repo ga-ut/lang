@@ -12,8 +12,7 @@ fn request(sender) {
     # Offsets are relative to the installed cell's inbox. Check the complete
     # byte span before addition, excluding the message and persistent words.
     let low = cell.exchange_prefix_size();
-    let last = sub(917504, nvdla.packet_bytes());
-    let inside = eq(bitor(lt(offset, low), lt(last, offset)), 0);
+    let inside = bitand(eq(lt(offset, low), 0), span.contains(917504, offset, nvdla.packet_bytes()));
     if bitand(eq(version, nvdla.version()), inside) {
       let packet = add(sender, offset);
       let seconds = load8(packet);
