@@ -6,7 +6,18 @@ setting after upgrade and rollback. The preceding release also recovered a
 new value committed by its successor.
 [Deployment and operating limits](SETTINGS-RELEASE.md) · [Production milestones](#route-to-a-first-production-deployment)
 
-## Draft 0.6 module constants
+## Product development on Gaut 0.6
+
+The [0.6 language](GAUT-SPEC.md), [primitives](PRIMITIVES.gaut) and
+[platform effects](EFFECTS.gaut) are frozen at v0.6.0. Build products with
+ordinary Gaut source units and explicit platform adapters. Keep compiler
+fixes compatible with this baseline. Record a concrete application or
+kernel limitation and a reproducer before proposing a future revision.
+
+Use shipped applications to evaluate compatibility, recovery, resource
+use and performance on their actual targets before deciding on 1.0.
+
+## Gaut 0.6 module constants
 
 The host tools and compiler needed to name byte data and word values
 without generated address functions or hand-packed diagnostic words.
@@ -22,7 +33,7 @@ now keeps other modules eligible for reuse when a declaring module changes
 but its constants stay identical. Measure real value edits before considering
 per-user dependency tracking.
 
-## Draft 0.6 validation and diagnostics
+## Gaut 0.6 validation and diagnostics
 
 [Checked decimal input and aligned spans](HOST-TOOLS.md#checked-inputs-in-ordinary-gaut)
 are ordinary functions. Cache replay now checks the placement of each

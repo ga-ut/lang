@@ -9,6 +9,24 @@ one runtime value type (`word`), named functions and values, structured
 conditions and loops, fixed memory, explicit platform effects, and no hidden
 allocation or foreign runtime.
 
+## Gaut 0.6
+
+[Download v0.6.0](https://github.com/ga-ut/lang/releases/tag/v0.6.0) ·
+[Korean guide](https://ga-ut.github.io/lang/) ·
+[Playground](https://ga-ut.github.io/lang/#playground) ·
+[Language specification](docs/GAUT-SPEC.md)
+
+The 0.6 language is frozen for product development. The release archive
+contains the sources, examples, verification suite and four retained
+artifacts. From the extracted directory, check them with
+`(cd dist && shasum -a 256 -c SHA256SUMS)` or
+`(cd dist && sha256sum -c SHA256SUMS)`.
+
+The Playground compiles a single file in the browser. To build the guide
+and its embedded WebAssembly tools locally on Apple Silicon, run
+`./dist/gaut run tools/learn /tmp/index.html` from the repository root.
+Use `./dist/gaut-linux` on AArch64 Linux.
+
 ## Build and run a Gaut program
 
 Use `dist/gaut` on Apple Silicon or `dist/gaut-linux` on AArch64 Linux.

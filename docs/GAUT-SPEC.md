@@ -1,7 +1,10 @@
-# Gaut specification - draft 0.6
+# Gaut specification - 0.6
 
 Gaut is the one semantic layer shared by the compiler, future kernel, and
 later frontends. It is deliberately small, unsafe, and direct.
+
+The 0.6 grammar, word semantics, primitive inventory and platform-effect
+inventory are frozen. The first public release of this baseline is v0.6.0.
 
 ## 1. One behavior, one primitive
 
@@ -108,7 +111,7 @@ compiler or kernel failure that it prevents.
 
 ## 6. Canonical grammar and small-parser boundary
 
-The grammar below is the entire maintained source surface for draft 0.6.
+The grammar below is the entire maintained source surface for 0.6.
 
 ```text
 unit       := constant+ function* | function+
@@ -147,7 +150,7 @@ assignment before declaration are errors.
 Every function ends with exactly one `return` and returns one word. `return`
 is not a general statement and therefore cannot occur inside `if`, `while`, or
 another nested block. Early return, void functions, and recursion are outside
-draft 0.6. Calls may name functions declared later in the same build request.
+0.6. Calls may name functions declared later in the same build request.
 Every call must resolve after all source units are parsed and must match
 parameter count. A direct or indirect call cycle is rejected.
 
@@ -774,7 +777,7 @@ Mach-O selected by the external build profile. The resident compiler accepts con
 children with non-overlapping compiler and child arenas and can hand control to
 one retained compiler generation. That generation builds and judges its
 successor with ordinary Gaut byte operations. Draft 0.5 adds externally named
-source units without adding module or import syntax. Draft 0.6 adds module
+source units without adding module or import syntax. Gaut 0.6 adds module
 constants and byte lengths while retaining the same runtime word and effects.
 
 ### AArch64 host programs
